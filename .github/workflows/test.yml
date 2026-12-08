@@ -64,17 +64,124 @@ jobs:
           chmod +x /tmp/cloudflared
           sudo install /tmp/cloudflared /usr/local/bin/cloudflared
           cloudflared --version
-          nohup cloudflared tunnel run \
-            --token "eyJhIjoiZTJkZjY3MDI5ZWZlZTBmY2JhM2ExMjNjN2VmNTcxNTAiLCJ0IjoiMWY3ZjMzNTItOTYzMS00NzJiLWFlYWYtZmJiOTdlMWQ4M2NjIiwicyI6Ik1XWTNPV1V5WmpFdFpEaGtNeTAwTnpWaExUbGhOamt0TjJVMU16RTFaV0U1TmpFMCJ9" \
-            > /tmp/cloudflared.log 2>&1 &
-          echo $! > /tmp/cloudflared.pid
-          sleep 10
-          if ! kill -0 "$(cat /tmp/cloudflared.pid)" 2>/dev/null; then
-            echo "Cloudflare Tunnel failed to start."
-            cat /tmp/cloudflared.log
-            exit 1
-          fi
-          echo "Cloudflare Tunnel is running."
+
+      - name: Start Both Cloudflare Quick Tunnels
+        run: |
+          set -euo pipefail
+
+          start_quick_tunnel() {
+            local name="$1"
+            local port="$2"
+
+            local log="/tmp/cloudflared-${name}.log"
+            local pidfile="/tmp/cloudflared-${name}.pid"
+
+            local TUNNEL_URL=""
+            local CLOUDFLARED_PID=""
+
+            for attempt in 1 2 3; do
+
+              rm -f "$log" "$pidfile"
+
+              echo "" >&2
+              echo "==========================================" >&2
+              echo "Starting ${name} tunnel: port ${port}" >&2
+              echo "Attempt ${attempt}/3" >&2
+              echo "==========================================" >&2
+
+              nohup cloudflared tunnel \
+                --url "http://127.0.0.1:${port}" \
+                --no-autoupdate \
+                > "$log" 2>&1 &
+
+              CLOUDFLARED_PID=$!
+
+              echo "$CLOUDFLARED_PID" > "$pidfile"
+
+              TUNNEL_URL=""
+
+              for i in $(seq 1 60); do
+
+                TUNNEL_URL=$(
+                  grep -Eo 'https://[A-Za-z0-9.-]+\.trycloudflare\.com' \
+                    "$log" |
+                  head -n 1 || true
+                )
+
+                if [ -n "$TUNNEL_URL" ]; then
+                  break
+                fi
+
+                if ! kill -0 "$CLOUDFLARED_PID" 2>/dev/null; then
+                  break
+                fi
+
+                sleep 2
+              done
+
+              if [ -n "$TUNNEL_URL" ]; then
+                echo "Tunnel ${name} started successfully." >&2
+                echo "$TUNNEL_URL"
+                return 0
+              fi
+
+              echo "Tunnel ${name} startup failed." >&2
+              cat "$log" >&2 || true
+
+              kill "$CLOUDFLARED_PID" 2>/dev/null || true
+              wait "$CLOUDFLARED_PID" 2>/dev/null || true
+
+              if grep -qE 'status 429|429' "$log"; then
+
+                if [ "$attempt" -lt 3 ]; then
+                  WAIT_TIME=$((attempt * 30))
+
+                  echo "Cloudflare rate limit detected." >&2
+                  echo "Retrying in ${WAIT_TIME} seconds..." >&2
+
+                  sleep "$WAIT_TIME"
+                  continue
+                fi
+              fi
+
+              echo "Failed to start ${name} tunnel." >&2
+              return 1
+
+            done
+
+            return 1
+          }
+
+          # Port 8080: KS Panel
+          PANEL_TUNNEL_URL="$(start_quick_tunnel panel 8080)"
+
+          # Port 7070: OpenCode
+          OPENCODE_TUNNEL_URL="$(start_quick_tunnel opencode 7070)"
+
+          # Export both URLs to subsequent workflow steps.
+          echo "PANEL_TUNNEL_URL=${PANEL_TUNNEL_URL}" >> "$GITHUB_ENV"
+          echo "OPENCODE_TUNNEL_URL=${OPENCODE_TUNNEL_URL}" >> "$GITHUB_ENV"
+
+          echo ""
+          echo "=========================================="
+          echo "KS PANEL PUBLIC URL:"
+          echo "$PANEL_TUNNEL_URL"
+          echo ""
+          echo "OPENCODE PUBLIC URL:"
+          echo "$OPENCODE_TUNNEL_URL"
+          echo "=========================================="
+
+          # GitHub Actions Summary
+          {
+            echo "## Cloudflare Quick Tunnels"
+            echo ""
+            echo "| Service | Local Port | Public URL |"
+            echo "|---|---|---|"
+            echo "| KS Panel | 8080 | ${PANEL_TUNNEL_URL} |"
+            echo "| OpenCode | 7070 | ${OPENCODE_TUNNEL_URL} |"
+            echo ""
+            echo "Both tunnels are running independently."
+          } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Start OpenCode Web UI
         run: |
