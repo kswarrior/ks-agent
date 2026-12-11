@@ -755,11 +755,11 @@ func (s *Store) ListKnowledge(scope model.KnowledgeScope, projectID string) ([]m
 	var rows *sql.Rows
 	var err error
 	if scope == model.KnowledgeProject {
-		rows, err = s.db.Query(query+` WHERE scope = 'project' AND project_id = ? ORDER BY created_at ASC`, projectID)
+		rows, err = s.db.Query(query+` WHERE scope = 'project' AND project_id = ? ORDER BY updated_at DESC`, projectID)
 	} else if scope == model.KnowledgeGlobal {
-		rows, err = s.db.Query(query + ` WHERE scope = 'global' ORDER BY created_at ASC`)
+		rows, err = s.db.Query(query + ` WHERE scope = 'global' ORDER BY updated_at DESC`)
 	} else {
-		rows, err = s.db.Query(query + ` ORDER BY created_at ASC`)
+		rows, err = s.db.Query(query + ` ORDER BY scope ASC, updated_at DESC`)
 	}
 	if err != nil {
 		return nil, err

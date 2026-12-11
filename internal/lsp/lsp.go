@@ -146,12 +146,12 @@ func statusFor(command string) (string, string) {
 	if _, err := exec.LookPath(command); err != nil {
 		if filepath.IsAbs(command) {
 			if st, statErr := os.Stat(command); statErr == nil && !st.IsDir() {
-				return "available", ""
+				return "stopped", ""
 			}
 		}
-		return "missing", "command not found: " + command
+		return "error", "Command not found: " + command
 	}
-	return "available", ""
+	return "stopped", ""
 }
 
 func (m *Manager) ListForProject(projectID string) []model.LspServerInfo {

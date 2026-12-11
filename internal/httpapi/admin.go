@@ -679,12 +679,12 @@ func (s *Server) createMCP(w http.ResponseWriter, r *http.Request) {
 		}
 		body["projects"] = ids
 	}
-	detail, err := s.mcp.Add(body)
-	if err != nil {
+	if _, err := s.mcp.Add(body); err != nil {
 		writeError(w, err)
 		return
 	}
-	writeJSON(w, 201, detail)
+	go s.mcp.Ready("")
+	writeJSON(w, 201, s.mcp.List())
 }
 
 func (s *Server) getMCP(w http.ResponseWriter, r *http.Request) {
@@ -709,12 +709,12 @@ func (s *Server) updateMCP(w http.ResponseWriter, r *http.Request) {
 		}
 		body["projects"] = ids
 	}
-	detail, err := s.mcp.Update(r.PathValue("name"), body)
-	if err != nil {
+	if _, err := s.mcp.Update(r.PathValue("name"), body); err != nil {
 		writeError(w, err)
 		return
 	}
-	writeJSON(w, 200, detail)
+	go s.mcp.Ready("")
+	writeJSON(w, 200, s.mcp.List())
 }
 
 func (s *Server) deleteMCP(w http.ResponseWriter, r *http.Request) {
@@ -722,7 +722,7 @@ func (s *Server) deleteMCP(w http.ResponseWriter, r *http.Request) {
 		writeError(w, err)
 		return
 	}
-	writeJSON(w, 200, map[string]bool{"ok": true})
+	writeJSON(w, 200, s.mcp.List())
 }
 
 func (s *Server) installMCP(w http.ResponseWriter, r *http.Request) {
@@ -740,11 +740,18 @@ func (s *Server) installMCP(w http.ResponseWriter, r *http.Request) {
 		writeError(w, err)
 		return
 	}
-	writeJSON(w, 200, out)
+	if ok, _ := out["ok"].(bool); !ok {
+		writeJSON(w, 500, map[string]any{"error": "install failed for " + r.PathValue("name"), "output": out["output"]})
+		return
+	}
+	go s.mcp.Ready("")
+	writeJSON(w, 200, s.mcp.List())
 }
 
 func (s *Server) reloadMCP(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, 200, s.mcp.Reload())
+	out := s.mcp.Reload()
+	go s.mcp.Ready("")
+	writeJSON(w, 200, out)
 }
 
 // LSP
@@ -765,12 +772,11 @@ func (s *Server) createLSP(w http.ResponseWriter, r *http.Request) {
 		}
 		body["projects"] = ids
 	}
-	detail, err := s.lsp.Add(body)
-	if err != nil {
+	if _, err := s.lsp.Add(body); err != nil {
 		writeError(w, err)
 		return
 	}
-	writeJSON(w, 201, detail)
+	writeJSON(w, 201, s.lsp.List())
 }
 
 func (s *Server) getLSP(w http.ResponseWriter, r *http.Request) {
@@ -795,12 +801,11 @@ func (s *Server) updateLSP(w http.ResponseWriter, r *http.Request) {
 		}
 		body["projects"] = ids
 	}
-	detail, err := s.lsp.Update(r.PathValue("name"), body)
-	if err != nil {
+	if _, err := s.lsp.Update(r.PathValue("name"), body); err != nil {
 		writeError(w, err)
 		return
 	}
-	writeJSON(w, 200, detail)
+	writeJSON(w, 200, s.lsp.List())
 }
 
 func (s *Server) deleteLSP(w http.ResponseWriter, r *http.Request) {
@@ -808,7 +813,7 @@ func (s *Server) deleteLSP(w http.ResponseWriter, r *http.Request) {
 		writeError(w, err)
 		return
 	}
-	writeJSON(w, 200, map[string]bool{"ok": true})
+	writeJSON(w, 200, s.lsp.List())
 }
 
 func (s *Server) installLSP(w http.ResponseWriter, r *http.Request) {
@@ -817,7 +822,11 @@ func (s *Server) installLSP(w http.ResponseWriter, r *http.Request) {
 		writeError(w, err)
 		return
 	}
-	writeJSON(w, 200, out)
+	if ok, _ := out["ok"].(bool); !ok {
+		writeJSON(w, 500, map[string]any{"error": "install failed for " + r.PathValue("name"), "output": out["output"]})
+		return
+	}
+	writeJSON(w, 200, s.lsp.List())
 }
 
 func (s *Server) reloadLSP(w http.ResponseWriter, r *http.Request) {

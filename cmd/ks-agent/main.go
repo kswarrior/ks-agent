@@ -38,6 +38,7 @@ func main() {
 
 	sk := skills.New(cfg)
 	mc := mcp.New(cfg)
+	go mc.Ready("")
 	ls := lsp.New(cfg)
 	pv := preview.New(cfg)
 	bk := &backup.Service{Store: st}
