@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -25,6 +26,21 @@ type Message struct {
 	Error  *struct {
 		Message string `json:"message"`
 	} `json:"error,omitempty"`
+}
+
+func decodeID(raw json.RawMessage) string {
+	text := strings.TrimSpace(string(raw))
+	if text == "" || text == "null" {
+		return ""
+	}
+	if text[0] == '"' {
+		var id string
+		if err := json.Unmarshal(raw, &id); err != nil {
+			return ""
+		}
+		return id
+	}
+	return text
 }
 
 type Handler func(ctx context.Context, method string, params json.RawMessage) (any, error)
@@ -97,8 +113,8 @@ func (c *Client) readLoop(stdout io.Reader) {
 		if err := json.Unmarshal(line, &msg); err != nil {
 			continue
 		}
-		id := string(msg.ID)
-		if id != "" && id != "null" && len(msg.Method) == 0 {
+		id := decodeID(msg.ID)
+		if id != "" && len(msg.Method) == 0 {
 			c.mu.Lock()
 			ch := c.pending[id]
 			if ch != nil {
@@ -117,7 +133,7 @@ func (c *Client) readLoop(stdout io.Reader) {
 			}
 			continue
 		}
-		if msg.Method != "" && id != "" && id != "null" {
+		if msg.Method != "" && id != "" {
 			go c.handleRequest(id, msg.Method, msg.Params)
 		}
 	}
