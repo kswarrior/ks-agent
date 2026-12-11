@@ -1,0 +1,297 @@
+import * as api from './api'
+import type { ModelEntry, ProviderPublic } from './types'
+
+const MODE_KEY = 'ks.security.browserProviderStorage.v1'
+const PROVIDERS_KEY = 'ks.security.providers.v1'
+const MODELS_KEY = 'ks.security.models.v1'
+
+interface StoredProvider {
+  id: string
+  name: string
+  baseUrl: string
+  apiKey: string
+  createdAt: number
+}
+
+export interface BrowserRunConfig {
+  provider: { baseUrl: string; apiKey: string }
+  model: { id: string; name: string; modelId: string; contextWindow: number }
+}
+
+function readRaw(key: string): string | null {
+  try {
+    return localStorage.getItem(key)
+  } catch {
+    return null
+  }
+}
+
+function writeRaw(key: string, value: string): void {
+  try {
+    localStorage.setItem(key, value)
+  } catch {
+    // ignore storage failures
+  }
+}
+
+function readArray<T>(key: string): T[] {
+  const raw = readRaw(key)
+  if (!raw) return []
+  try {
+    const parsed = JSON.parse(raw)
+    return Array.isArray(parsed) ? (parsed as T[]) : []
+  } catch {
+    return []
+  }
+}
+
+function writeArray(key: string, value: unknown[]): void {
+  writeRaw(key, JSON.stringify(value))
+}
+
+function newLocalId(prefix: string): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return `${prefix}-${crypto.randomUUID()}`
+  }
+  return `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`
+}
+
+function trimBaseUrl(value: string): string {
+  return value.trim().replace(/\/+$/, '')
+}
+
+function readProviders(): StoredProvider[] {
+  return readArray<StoredProvider>(PROVIDERS_KEY).filter(
+    (entry) => entry && typeof entry.id === 'string' && typeof entry.baseUrl === 'string'
+  )
+}
+
+function readModels(): ModelEntry[] {
+  return readArray<ModelEntry>(MODELS_KEY).filter(
+    (entry) => entry && typeof entry.id === 'string' && typeof entry.providerId === 'string'
+  )
+}
+
+function providerPublic(provider: StoredProvider): ProviderPublic {
+  return {
+    id: provider.id,
+    name: provider.name,
+    baseUrl: provider.baseUrl,
+    hasKey: Boolean(provider.apiKey),
+    createdAt: provider.createdAt
+  }
+}
+
+function modelsWithProviderNames(models: ModelEntry[], providers: StoredProvider[]): ModelEntry[] {
+  const names = new Map(providers.map((provider) => [provider.id, provider.name]))
+  return models.map((model) => ({ ...model, providerName: names.get(model.providerId) ?? model.providerName }))
+}
+
+export function isBrowserProviderStorage(): boolean {
+  return readRaw(MODE_KEY) === '1'
+}
+
+export async function setBrowserProviderStorage(
+  enabled: boolean,
+  current: { providers: ProviderPublic[]; models: ModelEntry[] }
+): Promise<void> {
+  if (enabled) {
+    if (readProviders().length === 0 && current.providers.length > 0) {
+      writeArray(
+        PROVIDERS_KEY,
+        current.providers.map((provider) => ({
+          id: provider.id,
+          name: provider.name,
+          baseUrl: provider.baseUrl,
+          apiKey: '',
+          createdAt: provider.createdAt
+        }))
+      )
+    }
+    if (readModels().length === 0 && current.models.length > 0) {
+      writeArray(MODELS_KEY, current.models.map((model) => ({ ...model })))
+    }
+    writeRaw(MODE_KEY, '1')
+    return
+  }
+
+  const localProviders = readProviders()
+  const localModels = readModels()
+  if (localProviders.length > 0 || localModels.length > 0) {
+    const hostProviders = await api.listProviders()
+    const hostModels = await api.listModels()
+    const idMap = new Map<string, string>()
+    for (const provider of localProviders) {
+      const existing =
+        hostProviders.find((entry) => entry.id === provider.id) ??
+        hostProviders.find(
+          (entry) => entry.name === provider.name && trimBaseUrl(entry.baseUrl) === trimBaseUrl(provider.baseUrl)
+        )
+      if (existing) {
+        idMap.set(provider.id, existing.id)
+        if (provider.apiKey) {
+          await api.updateProvider(existing.id, {
+            name: provider.name,
+            baseUrl: provider.baseUrl,
+            apiKey: provider.apiKey
+          })
+        }
+      } else {
+        const created = await api.createProvider({
+          name: provider.name,
+          baseUrl: provider.baseUrl,
+          apiKey: provider.apiKey
+        })
+        idMap.set(provider.id, created.id)
+      }
+    }
+    for (const model of localModels) {
+      const providerId = idMap.get(model.providerId) ?? model.providerId
+      const existing =
+        hostModels.find((entry) => entry.id === model.id) ??
+        hostModels.find((entry) => entry.providerId === providerId && entry.modelId === model.modelId)
+      if (!existing) {
+        await api.createModel({
+          providerId,
+          name: model.name,
+          modelId: model.modelId,
+          contextWindow: model.contextWindow
+        })
+      }
+    }
+  }
+  writeRaw(MODE_KEY, '0')
+}
+
+export async function listProviders(): Promise<ProviderPublic[]> {
+  if (!isBrowserProviderStorage()) return api.listProviders()
+  return readProviders()
+    .slice()
+    .sort((a, b) => a.createdAt - b.createdAt)
+    .map(providerPublic)
+}
+
+export async function createProvider(body: { name: string; baseUrl: string; apiKey: string }): Promise<ProviderPublic> {
+  if (!isBrowserProviderStorage()) return api.createProvider(body)
+  const provider: StoredProvider = {
+    id: newLocalId('provider'),
+    name: body.name.trim(),
+    baseUrl: trimBaseUrl(body.baseUrl),
+    apiKey: body.apiKey.trim(),
+    createdAt: Date.now()
+  }
+  writeArray(PROVIDERS_KEY, [...readProviders(), provider])
+  return providerPublic(provider)
+}
+
+export async function updateProvider(
+  id: string,
+  body: { name?: string; baseUrl?: string; apiKey?: string }
+): Promise<ProviderPublic> {
+  if (!isBrowserProviderStorage()) return api.updateProvider(id, body)
+  const providers = readProviders()
+  const index = providers.findIndex((provider) => provider.id === id)
+  if (index < 0) throw new Error('provider not found')
+  const current = providers[index]
+  const updated: StoredProvider = {
+    ...current,
+    name: body.name?.trim() || current.name,
+    baseUrl: body.baseUrl !== undefined ? trimBaseUrl(body.baseUrl) : current.baseUrl,
+    apiKey: body.apiKey !== undefined ? body.apiKey.trim() : current.apiKey
+  }
+  providers[index] = updated
+  writeArray(PROVIDERS_KEY, providers)
+  return providerPublic(updated)
+}
+
+export async function deleteProvider(id: string): Promise<{ ok: true }> {
+  if (!isBrowserProviderStorage()) return api.deleteProvider(id)
+  writeArray(
+    PROVIDERS_KEY,
+    readProviders().filter((provider) => provider.id !== id)
+  )
+  writeArray(
+    MODELS_KEY,
+    readModels().filter((model) => model.providerId !== id)
+  )
+  return { ok: true }
+}
+
+export async function listModels(): Promise<ModelEntry[]> {
+  if (!isBrowserProviderStorage()) return api.listModels()
+  return modelsWithProviderNames(readModels(), readProviders())
+    .slice()
+    .sort((a, b) => a.createdAt - b.createdAt)
+}
+
+export async function createModel(body: {
+  providerId: string
+  name: string
+  modelId: string
+  contextWindow?: number
+}): Promise<ModelEntry> {
+  if (!isBrowserProviderStorage()) return api.createModel(body)
+  const model: ModelEntry = {
+    id: newLocalId('model'),
+    providerId: body.providerId,
+    name: body.name.trim(),
+    modelId: body.modelId.trim(),
+    contextWindow: body.contextWindow ?? 128_000,
+    createdAt: Date.now()
+  }
+  writeArray(MODELS_KEY, [...readModels(), model])
+  return modelsWithProviderNames([model], readProviders())[0]
+}
+
+export async function updateModel(
+  id: string,
+  body: { providerId?: string; name?: string; modelId?: string; contextWindow?: number }
+): Promise<ModelEntry> {
+  if (!isBrowserProviderStorage()) return api.updateModel(id, body)
+  const models = readModels()
+  const index = models.findIndex((model) => model.id === id)
+  if (index < 0) throw new Error('model not found')
+  const current = models[index]
+  const updated: ModelEntry = {
+    ...current,
+    providerId: body.providerId ?? current.providerId,
+    name: body.name?.trim() || current.name,
+    modelId: body.modelId?.trim() || current.modelId,
+    contextWindow: body.contextWindow ?? current.contextWindow
+  }
+  models[index] = updated
+  writeArray(MODELS_KEY, models)
+  return modelsWithProviderNames([updated], readProviders())[0]
+}
+
+export async function updateModelContext(id: string, contextWindow: number): Promise<ModelEntry> {
+  return updateModel(id, { contextWindow })
+}
+
+export async function deleteModel(id: string): Promise<{ ok: true }> {
+  if (!isBrowserProviderStorage()) return api.deleteModel(id)
+  writeArray(
+    MODELS_KEY,
+    readModels().filter((model) => model.id !== id)
+  )
+  return { ok: true }
+}
+
+export function browserRunConfig(modelId: string): BrowserRunConfig | null {
+  if (!isBrowserProviderStorage()) return null
+  const providerMap = new Map(readProviders().map((provider) => [provider.id, provider]))
+  const model = readModels().find((entry) => entry.id === modelId)
+  const provider = model ? providerMap.get(model.providerId) : undefined
+  if (!model || !provider) {
+    throw new Error('The selected model is not stored in this browser. Add it again in Settings → Models.')
+  }
+  return {
+    provider: { baseUrl: provider.baseUrl, apiKey: provider.apiKey },
+    model: {
+      id: model.id,
+      name: model.name,
+      modelId: model.modelId,
+      contextWindow: model.contextWindow
+    }
+  }
+}

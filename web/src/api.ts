@@ -147,9 +147,11 @@ export const projectBackupDownloadUrl = (projectId: string, backupId: string) =>
   `/api/projects/${projectId}/backups/${backupId}/download`
 
 export const listChats = (projectId: string) => req<Chat[]>(`/api/projects/${projectId}/chats`)
-export const createChat = (projectId: string, body: { title?: string; modelId?: string | null } = {}) =>
-  req<Chat>(`/api/projects/${projectId}/chats`, json('POST', body))
-export const updateChat = (id: string, body: { title?: string; modelId?: string | null }) =>
+export const createChat = (
+  projectId: string,
+  body: { title?: string; modelId?: string | null; clientModel?: boolean } = {}
+) => req<Chat>(`/api/projects/${projectId}/chats`, json('POST', body))
+export const updateChat = (id: string, body: { title?: string; modelId?: string | null; clientModel?: boolean }) =>
   req<Chat>(`/api/chats/${id}`, json('PATCH', body))
 export const deleteChat = (id: string) => req<{ ok: true }>(`/api/chats/${id}`, { method: 'DELETE' })
 
