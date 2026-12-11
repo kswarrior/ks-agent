@@ -85,6 +85,7 @@ export default function App() {
   const [summaryBusy, setSummaryBusy] = useState(false)
   const [summaryError, setSummaryError] = useState<string | null>(null)
   const [modelId, setModelId] = useState('')
+  const [browserProviderStorage, setBrowserProviderStorage] = useState(providerStore.isBrowserProviderStorage)
   const [live, setLive] = useState<LiveState | null>(null)
   const [steps, setSteps] = useState<RunStep[]>([])
   const [questions, setQuestions] = useState<Question[]>([])
@@ -120,6 +121,8 @@ export default function App() {
   const activeChatIdRef = useRef<string | null>(null)
   const chatExtensionsSeq = useRef(0)
   const subscriptionRef = useRef<{ chatId: string; controller: AbortController; cancelled: boolean } | null>(null)
+  const savedSelectionRef = useRef<{ projectId?: string; chatId?: string } | null>(null)
+  const uiReadyRef = useRef(false)
 
   useEffect(() => {
     activeChatIdRef.current = activeChatId
@@ -155,8 +158,8 @@ export default function App() {
     }
   }, [activeProjectId])
 
-  const refreshProviders = useCallback(async () => setProviders(await api.listProviders()), [])
-  const refreshModels = useCallback(async () => setModels(await api.listModels()), [])
+  const refreshProviders = useCallback(async () => setProviders(await providerStore.listProviders()), [])
+  const refreshModels = useCallback(async () => setModels(await providerStore.listModels()), [])
   const refreshExtensions = useCallback(async () => setExtensions(await api.listExtensions()), [])
   const refreshSkills = useCallback(async () => setSkills(await api.listSkills()), [])
   const refreshMcp = useCallback(async () => setMcpServers(await api.listMcpServers()), [])
@@ -474,15 +477,16 @@ export default function App() {
     let cancelled = false
     void (async () => {
       try {
-        const [projectList, providerList, modelList, extensionList, skillList, mcpList, lspList] =
+        const [projectList, providerList, modelList, extensionList, skillList, mcpList, lspList, uiValues] =
           await Promise.all([
             api.listProjects(),
-            api.listProviders(),
-            api.listModels(),
+            providerStore.listProviders(),
+            providerStore.listModels(),
             api.listExtensions(),
             api.listSkills(),
             api.listMcpServers(),
-            api.listLspServers()
+            api.listLspServers(),
+            api.getUiState().catch(() => ({} as Record<string, unknown>))
           ])
         if (cancelled) return
         setProjects(projectList)
@@ -492,7 +496,14 @@ export default function App() {
         setSkills(skillList)
         setMcpServers(mcpList)
         setLspServers(lspList)
-        if (projectList.length) setActiveProjectId((current) => current ?? projectList[0].id)
+        savedSelectionRef.current = readActiveSelection(uiValues['active'])
+        setActiveProjectId((current) => {
+          if (current) return current
+          const savedProject = savedSelectionRef.current?.projectId
+          if (savedProject && projectList.some((project) => project.id === savedProject)) return savedProject
+          return projectList[0]?.id ?? null
+        })
+        uiReadyRef.current = true
       } catch (caught) {
         if (!cancelled) setBootError(caught instanceof Error ? caught.message : String(caught))
       } finally {
@@ -518,7 +529,15 @@ export default function App() {
       .then((list) => {
         if (cancelled) return
         setChats(list)
-        setActiveChatId((current) => (list.some((chat) => chat.id === current) ? current : list[0]?.id ?? null))
+        const saved = savedSelectionRef.current
+        savedSelectionRef.current = null
+        setActiveChatId((current) => {
+          if (current && list.some((chat) => chat.id === current)) return current
+          if (saved?.projectId === activeProjectId && saved.chatId && list.some((chat) => chat.id === saved.chatId)) {
+            return saved.chatId
+          }
+          return list[0]?.id ?? null
+        })
       })
       .catch((caught) => {
         if (!cancelled) setError(caught instanceof Error ? caught.message : String(caught))
@@ -530,6 +549,18 @@ export default function App() {
       cancelled = true
     }
   }, [activeProjectId])
+
+  useEffect(() => {
+    if (!uiReadyRef.current || !activeProjectId) return
+    const timer = window.setTimeout(() => {
+      void api
+        .putUiState('active', { projectId: activeProjectId, chatId: activeChatId })
+        .catch(() => {
+          // ignore host persistence failures
+        })
+    }, 400)
+    return () => window.clearTimeout(timer)
+  }, [activeProjectId, activeChatId])
 
   useEffect(() => {
     if (!activeChatId) {
