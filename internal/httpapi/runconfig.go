@@ -1,0 +1,59 @@
+package httpapi
+
+import (
+	"strings"
+
+	"ks-agent/internal/apperr"
+	"ks-agent/internal/model"
+)
+
+// parseRunOverrides reads provider/model overrides sent by a browser that keeps
+// its provider settings in localStorage instead of the host database.
+func parseRunOverrides(body map[string]any, modelID string) (string, *model.ModelEntry, *model.Provider, error) {
+	modelID = strings.TrimSpace(modelID)
+	providerRaw, hasProvider := body["provider"].(map[string]any)
+	modelRaw, hasModel := body["model"].(map[string]any)
+	if hasProvider != hasModel {
+		return modelID, nil, nil, apperr.BadRequest("provider and model overrides must be sent together")
+	}
+	if !hasModel {
+		return modelID, nil, nil, nil
+	}
+	baseURL := strings.TrimRight(strings.TrimSpace(strVal(providerRaw["baseUrl"])), "/")
+	if !isHTTPURL(baseURL) {
+		return modelID, nil, nil, apperr.BadRequest("provider baseUrl must start with http:// or https://")
+	}
+	apiKey := strVal(providerRaw["apiKey"])
+	if len(baseURL) > 500 || len(apiKey) > 10000 {
+		return modelID, nil, nil, apperr.New(413, "provider fields are too large")
+	}
+	remoteModelID := strings.TrimSpace(strVal(modelRaw["modelId"]))
+	if remoteModelID == "" {
+		return modelID, nil, nil, apperr.BadRequest("model modelId is required")
+	}
+	if window := parseContextWindow(modelRaw["contextWindow"], 0); window == 0 {
+		return modelID, nil, nil, apperr.BadRequest("contextWindow must be between 1000 and 10000000")
+	}
+	id := strings.TrimSpace(strVal(modelRaw["id"]))
+	if id == "" {
+		id = modelID
+	}
+	if id == "" {
+		return modelID, nil, nil, apperr.BadRequest("model id is required")
+	}
+	name := safeName(modelRaw["name"])
+	if name == "" {
+		name = remoteModelID
+	}
+	modelOverride := &model.ModelEntry{
+		ID:            id,
+		Name:          name,
+		ModelID:       remoteModelID,
+		ContextWindow: parseContextWindow(modelRaw["contextWindow"], 128_000),
+	}
+	providerOverride := &model.Provider{BaseURL: baseURL, APIKey: apiKey}
+	if modelID == "" {
+		modelID = id
+	}
+	return modelID, modelOverride, providerOverride, nil
+}
