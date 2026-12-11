@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"encoding/json"
 	"fmt"
 	"io"
 	"mime"
@@ -625,7 +626,7 @@ func decodeBodyOptional(r *http.Request, out *map[string]any) error {
 		*out = map[string]any{}
 		return nil
 	}
-	if err := jsonUnmarshal(data, out); err != nil {
+	if err := json.Unmarshal(data, out); err != nil {
 		*out = map[string]any{}
 		return err
 	}

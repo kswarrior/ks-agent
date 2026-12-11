@@ -11,7 +11,6 @@ import (
 	"ks-agent/internal/agentrunner"
 	"ks-agent/internal/apperr"
 	"ks-agent/internal/model"
-	"ks-agent/internal/skills"
 )
 
 func (s *Server) listChats(w http.ResponseWriter, r *http.Request) {
@@ -547,5 +546,3 @@ func (s *Server) answerQuestion(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, 200, updated)
 }
-
-var _ = skills.Enabled

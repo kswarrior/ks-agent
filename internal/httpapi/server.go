@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"log"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -16,7 +15,6 @@ import (
 	"ks-agent/internal/apperr"
 	"ks-agent/internal/backup"
 	"ks-agent/internal/config"
-	"ks-agent/internal/engine"
 	"ks-agent/internal/fsx"
 	"ks-agent/internal/knowledge"
 	"ks-agent/internal/lsp"
@@ -29,17 +27,17 @@ import (
 )
 
 type Server struct {
-	cfg        *config.Config
-	store      *store.Store
-	skills     *skills.Registry
-	mcp        *mcp.Manager
-	lsp        *lsp.Manager
-	preview    *preview.Manager
-	backup     *backup.Service
-	knowledge  *knowledge.Service
-	runner     *agentrunner.Manager
-	terminal   *terminal.Manager
-	mux        *http.ServeMux
+	cfg       *config.Config
+	store     *store.Store
+	skills    *skills.Registry
+	mcp       *mcp.Manager
+	lsp       *lsp.Manager
+	preview   *preview.Manager
+	backup    *backup.Service
+	knowledge *knowledge.Service
+	runner    *agentrunner.Manager
+	terminal  *terminal.Manager
+	mux       *http.ServeMux
 }
 
 func New(cfg *config.Config, st *store.Store, sk *skills.Registry, mc *mcp.Manager, ls *lsp.Manager, pv *preview.Manager, bk *backup.Service, kn *knowledge.Service, run *agentrunner.Manager, term *terminal.Manager) *Server {
@@ -179,14 +177,14 @@ func (s *Server) health(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) publicConfig(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, map[string]any{
-		"maxSteps": envInt("KS_MAX_STEPS", 30),
+		"maxSteps":      envInt("KS_MAX_STEPS", 30),
 		"maxToolOutput": s.cfg.ToolOutputLimit,
-		"dockerJail": false,
-		"projectsDir": s.cfg.Workspace,
-		"skillsDirs": s.cfg.SkillsDirs,
+		"dockerJail":    false,
+		"projectsDir":   s.cfg.Workspace,
+		"skillsDirs":    s.cfg.SkillsDirs,
 		"mcpConfigPath": s.cfg.MCPFile,
 		"lspConfigPath": s.cfg.LSPFile,
-		"extensions": []model.ExtensionInfo{},
+		"extensions":    []model.ExtensionInfo{},
 	})
 }
 
@@ -568,6 +566,3 @@ func envInt(key string, fallback int) int {
 	}
 	return v
 }
-
-var _ = engine.Message{}
-var _ = log.Println
