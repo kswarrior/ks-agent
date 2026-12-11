@@ -5,11 +5,14 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"regexp"
 	"runtime"
 	"sort"
 	"strings"
 	"sync"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"ks-agent/internal/apperr"
 	"ks-agent/internal/config"
@@ -661,15 +664,61 @@ func (m *Manager) retrySettings() model.RetrySettings {
 	return defaults
 }
 
+var (
+	fencedCodeRE  = regexp.MustCompile(`(?s)` + "```" + `.*?` + "```")
+	inlineCodeRE  = regexp.MustCompile("`([^`]+)`")
+	markdownLink  = regexp.MustCompile(`\[([^\]]+)\]\([^)]*\)`)
+	markdownMarks = regexp.MustCompile(`[#>*_~]+`)
+	politenessRE  = regexp.MustCompile(`(?i)^(?:(?:please|pls|kindly|can you|could you|would you|will you|i want you to|i need you to|help me|i want to|i need to)\s+)+`)
+	titleTailRE   = regexp.MustCompile(`[\s,;:!.?\-–—]+$`)
+)
+
 func titleFromPrompt(content string) string {
-	text := strings.TrimSpace(strings.ReplaceAll(content, "\n", " "))
-	if len(text) > 60 {
-		text = strings.TrimSpace(text[:60]) + "..."
-	}
+	text := fencedCodeRE.ReplaceAllString(content, " ")
+	text = inlineCodeRE.ReplaceAllString(text, "$1")
+	text = markdownLink.ReplaceAllString(text, "$1")
+	text = markdownMarks.ReplaceAllString(text, " ")
+	text = strings.Join(strings.Fields(text), " ")
 	if text == "" {
 		return "New chat"
 	}
-	return text
+	stripped := politenessRE.ReplaceAllString(text, "")
+	firstSentence := stripped
+	runes := []rune(stripped)
+	for i := 0; i+1 < len(runes); i++ {
+		if runes[i] == '.' || runes[i] == '!' || runes[i] == '?' {
+			if unicode.IsSpace(runes[i+1]) {
+				firstSentence = string(runes[:i+1])
+				break
+			}
+		}
+	}
+	words := strings.Split(firstSentence, " ")
+	title := firstSentence
+	if len(words) > 8 {
+		title = strings.Join(words[:8], " ")
+	}
+	title = titleTailRE.ReplaceAllString(title, "")
+	if utf8.RuneCountInString(title) > 60 {
+		cut := []rune(title)[:60]
+		at := -1
+		for i := len(cut) - 1; i >= 0; i-- {
+			if cut[i] == ' ' {
+				at = i
+				break
+			}
+		}
+		if at > 40 {
+			title = strings.TrimRightFunc(string(cut[:at]), unicode.IsSpace)
+		} else {
+			title = strings.TrimRightFunc(string(cut), unicode.IsSpace)
+		}
+	}
+	if title == "" {
+		return "New chat"
+	}
+	first, size := utf8.DecodeRuneInString(title)
+	return string(unicode.ToUpper(first)) + title[size:]
 }
 
 func setOf(items []string) map[string]bool {

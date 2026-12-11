@@ -37,8 +37,12 @@ func (s *Server) createProvider(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 400, map[string]string{"error": "name is required"})
 		return
 	}
-	if baseURL == "" {
-		writeJSON(w, 400, map[string]string{"error": "baseUrl is required"})
+	if !isHTTPURL(baseURL) {
+		writeJSON(w, 400, map[string]string{"error": "baseUrl must start with http:// or https://"})
+		return
+	}
+	if len(baseURL) > 500 || len(apiKey) > 10000 {
+		writeJSON(w, 413, map[string]string{"error": "provider fields are too large"})
 		return
 	}
 	provider, err := s.store.CreateProvider(name, strings.TrimRight(baseURL, "/"), apiKey)
@@ -70,8 +74,8 @@ func (s *Server) updateProvider(w http.ResponseWriter, r *http.Request) {
 	baseURL := provider.BaseURL
 	if _, present := body["baseUrl"]; present {
 		baseURL = strings.TrimRight(strings.TrimSpace(strVal(body["baseUrl"])), "/")
-		if baseURL == "" {
-			writeJSON(w, 400, map[string]string{"error": "baseUrl must be a non-empty string"})
+		if !isHTTPURL(baseURL) {
+			writeJSON(w, 400, map[string]string{"error": "baseUrl must start with http:// or https://"})
 			return
 		}
 	}
@@ -212,6 +216,11 @@ func (s *Server) deleteModel(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, 200, map[string]bool{"ok": true})
+}
+
+func isHTTPURL(value string) bool {
+	lower := strings.ToLower(value)
+	return strings.HasPrefix(lower, "http://") || strings.HasPrefix(lower, "https://")
 }
 
 func parseContextWindow(v any, fallback int64) int64 {
