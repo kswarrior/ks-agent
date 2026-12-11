@@ -229,7 +229,11 @@ export async function streamChatEvents(
   onEvent: (event: AgentEvent) => void,
   signal: AbortSignal
 ): Promise<boolean> {
-  const res = await fetch(`/api/chats/${chatId}/events`, { signal })
+  const res = await fetch(`/api/chats/${chatId}/events`, {
+    signal,
+    cache: 'no-store',
+    headers: { accept: 'text/event-stream' }
+  })
   if (res.status === 404) return false
   if (!res.ok) {
     let message = `Request failed (${res.status})`
