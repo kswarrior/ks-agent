@@ -16,6 +16,7 @@ go build -trimpath -o bin/ks-agent ./cmd/ks-agent
 
 echo "Building Rust engine..."
 cargo build --release --manifest-path engine/Cargo.toml
-cp engine/target/release/ks-engine bin/ks-engine
+cp engine/target/release/ks-engine bin/ks-engine.tmp
+mv -f bin/ks-engine.tmp bin/ks-engine
 
 echo "Build complete: bin/ks-agent, bin/ks-engine, dist/"
