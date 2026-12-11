@@ -99,7 +99,12 @@ fn parse_retry_after(headers: &reqwest::header::HeaderMap) -> Option<i64> {
             return Some(number.max(0.0).round() as i64);
         }
     }
-    let value = headers.get("retry-after")?.to_str().ok()?.trim().to_string();
+    let value = headers
+        .get("retry-after")?
+        .to_str()
+        .ok()?
+        .trim()
+        .to_string();
     if let Ok(number) = value.parse::<f64>() {
         return Some((number * 1000.0).max(0.0).round() as i64);
     }
@@ -209,15 +214,32 @@ pub fn retryable(error: &ProviderError, settings: &Value) -> bool {
 }
 
 pub fn retry_delay(error: &ProviderError, attempt: i64, settings: &Value) -> i64 {
-    let base = settings.get("baseDelayMs").and_then(Value::as_i64).unwrap_or(1000) as f64;
-    let max = settings.get("maxDelayMs").and_then(Value::as_i64).unwrap_or(10000) as f64;
-    let multiplier = settings.get("multiplier").and_then(Value::as_f64).unwrap_or(2.0);
+    let base = settings
+        .get("baseDelayMs")
+        .and_then(Value::as_i64)
+        .unwrap_or(1000) as f64;
+    let max = settings
+        .get("maxDelayMs")
+        .and_then(Value::as_i64)
+        .unwrap_or(10000) as f64;
+    let multiplier = settings
+        .get("multiplier")
+        .and_then(Value::as_f64)
+        .unwrap_or(2.0);
     let mut delay = (base * multiplier.powi(attempt as i32)).min(max);
-    if settings.get("jitter").and_then(Value::as_bool).unwrap_or(false) {
+    if settings
+        .get("jitter")
+        .and_then(Value::as_bool)
+        .unwrap_or(false)
+    {
         let factor = 0.75 + (random_f64() * 0.25);
         delay = (delay * factor).min(max);
     }
-    if settings.get("honorRetryAfter").and_then(Value::as_bool).unwrap_or(false) {
+    if settings
+        .get("honorRetryAfter")
+        .and_then(Value::as_bool)
+        .unwrap_or(false)
+    {
         if let Some(retry_after) = error.retry_after_ms {
             delay = delay.max((retry_after.min(max as i64)) as f64);
         }
@@ -344,7 +366,10 @@ pub async fn stream_completion(options: StreamOptions<'_>) -> Result<StreamResul
         .unwrap_or("")
         .to_lowercase();
     if !content_type.contains("text/event-stream") {
-        let text = response.text().await.map_err(|e| ProviderError::network(e.to_string()))?;
+        let text = response
+            .text()
+            .await
+            .map_err(|e| ProviderError::network(e.to_string()))?;
         let parsed: Value = serde_json::from_str(&text).map_err(|_| {
             provider_error(0, &format!("Provider returned invalid JSON: {text}"), None)
         })?;
@@ -543,8 +568,8 @@ pub async fn complete(
         let error = provider_error(status.as_u16() as i64, &text, None);
         return Err(error.message);
     }
-    let parsed: Value = serde_json::from_str(&text)
-        .map_err(|_| "provider returned invalid JSON".to_string())?;
+    let parsed: Value =
+        serde_json::from_str(&text).map_err(|_| "provider returned invalid JSON".to_string())?;
     if let Some(error) = parsed.get("error") {
         return Err(serde_json::to_string(error).unwrap_or_default());
     }

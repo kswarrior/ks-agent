@@ -19,15 +19,15 @@ import (
 var nameRE = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,40}$`)
 
 type ServerConfig struct {
-	Name                  string         `json:"-"`
-	Command               string         `json:"command"`
-	Args                  []string       `json:"args,omitempty"`
-	Extensions            []string       `json:"extensions"`
-	LanguageID            string         `json:"languageId,omitempty"`
+	Name                  string            `json:"-"`
+	Command               string            `json:"command"`
+	Args                  []string          `json:"args,omitempty"`
+	Extensions            []string          `json:"extensions"`
+	LanguageID            string            `json:"languageId,omitempty"`
 	Env                   map[string]string `json:"env,omitempty"`
-	InitializationOptions map[string]any `json:"initializationOptions,omitempty"`
-	InstallCommand        string         `json:"installCommand,omitempty"`
-	Projects              []string       `json:"projects,omitempty"`
+	InitializationOptions map[string]any    `json:"initializationOptions,omitempty"`
+	InstallCommand        string            `json:"installCommand,omitempty"`
+	Projects              []string          `json:"projects,omitempty"`
 }
 
 type Manager struct {

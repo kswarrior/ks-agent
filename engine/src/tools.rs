@@ -103,102 +103,227 @@ pub fn defs() -> Vec<Value> {
     out.push(tool("read_multiple_files", "Read several UTF-8 text files inside the project in one call.", json!({
         "paths":{"type":"array","items":{"type":"string"}},"offset":{"type":"integer"},"limit":{"type":"integer"}
     }), &["paths"]));
-    out.push(tool("write_file", "Create or overwrite a text file inside the project (max 2 MB).", json!({
-        "path":{"type":"string"},"content":{"type":"string"}
-    }), &["path","content"]));
+    out.push(tool(
+        "write_file",
+        "Create or overwrite a text file inside the project (max 2 MB).",
+        json!({
+            "path":{"type":"string"},"content":{"type":"string"}
+        }),
+        &["path", "content"],
+    ));
     out.push(tool("edit_file", "Replace an exact snippet in a file.", json!({
         "path":{"type":"string"},"old_string":{"type":"string"},"new_string":{"type":"string"},"replace_all":{"type":"boolean"}
     }), &["path","old_string","new_string"]));
-    out.push(tool("apply_patch", "Apply a unified diff patch to a file inside the project.", json!({
-        "path":{"type":"string"},"patch":{"type":"string"}
-    }), &["path","patch"]));
-    out.push(tool("list_dir", "List files and directories inside the project.", json!({
-        "path":{"type":"string"}
-    }), &[]));
-    out.push(tool("glob", "Find files by glob pattern inside the project.", json!({
-        "pattern":{"type":"string"},"path":{"type":"string"},"limit":{"type":"integer"}
-    }), &["pattern"]));
+    out.push(tool(
+        "apply_patch",
+        "Apply a unified diff patch to a file inside the project.",
+        json!({
+            "path":{"type":"string"},"patch":{"type":"string"}
+        }),
+        &["path", "patch"],
+    ));
+    out.push(tool(
+        "list_dir",
+        "List files and directories inside the project.",
+        json!({
+            "path":{"type":"string"}
+        }),
+        &[],
+    ));
+    out.push(tool(
+        "glob",
+        "Find files by glob pattern inside the project.",
+        json!({
+            "pattern":{"type":"string"},"path":{"type":"string"},"limit":{"type":"integer"}
+        }),
+        &["pattern"],
+    ));
     out.push(tool("find_files", "Find files or directories by name/path using contains, glob or regex matching.", json!({
         "query":{"type":"string"},"path":{"type":"string"},"type":{"type":"string","enum":["file","dir","any"]},
         "match":{"type":"string","enum":["contains","glob","regex"]},"ignore_case":{"type":"boolean"},
         "limit":{"type":"integer"},"offset":{"type":"integer"}
     }), &["query"]));
-    out.push(tool("tree", "Show a directory tree inside the project.", json!({
-        "path":{"type":"string"},"depth":{"type":"integer"},"limit":{"type":"integer"}
-    }), &[]));
-    out.push(tool("grep", "Search file contents in the project with a regex.", json!({
-        "pattern":{"type":"string"},"path":{"type":"string"},"include":{"type":"string"},
-        "ignore_case":{"type":"boolean"},"max_results":{"type":"integer"}
-    }), &["pattern"]));
-    out.push(tool("get_file_info", "Show metadata for a file or directory inside the project.", json!({
-        "path":{"type":"string"}
-    }), &["path"]));
-    out.push(tool("delete_file", "Delete a file or directory inside the project.", json!({
-        "path":{"type":"string"},"recursive":{"type":"boolean"}
-    }), &["path"]));
-    out.push(tool("move_file", "Move or rename a file/directory inside the project.", json!({
-        "from":{"type":"string"},"to":{"type":"string"}
-    }), &["from","to"]));
-    out.push(tool("create_dir", "Create a directory inside the project.", json!({
-        "path":{"type":"string"}
-    }), &["path"]));
-    out.push(tool("copy_file", "Copy a file or directory inside the project.", json!({
-        "from":{"type":"string"},"to":{"type":"string"},"overwrite":{"type":"boolean"}
-    }), &["from","to"]));
-    out.push(tool("append_file", "Append text to a file inside the project.", json!({
-        "path":{"type":"string"},"content":{"type":"string"}
-    }), &["path","content"]));
+    out.push(tool(
+        "tree",
+        "Show a directory tree inside the project.",
+        json!({
+            "path":{"type":"string"},"depth":{"type":"integer"},"limit":{"type":"integer"}
+        }),
+        &[],
+    ));
+    out.push(tool(
+        "grep",
+        "Search file contents in the project with a regex.",
+        json!({
+            "pattern":{"type":"string"},"path":{"type":"string"},"include":{"type":"string"},
+            "ignore_case":{"type":"boolean"},"max_results":{"type":"integer"}
+        }),
+        &["pattern"],
+    ));
+    out.push(tool(
+        "get_file_info",
+        "Show metadata for a file or directory inside the project.",
+        json!({
+            "path":{"type":"string"}
+        }),
+        &["path"],
+    ));
+    out.push(tool(
+        "delete_file",
+        "Delete a file or directory inside the project.",
+        json!({
+            "path":{"type":"string"},"recursive":{"type":"boolean"}
+        }),
+        &["path"],
+    ));
+    out.push(tool(
+        "move_file",
+        "Move or rename a file/directory inside the project.",
+        json!({
+            "from":{"type":"string"},"to":{"type":"string"}
+        }),
+        &["from", "to"],
+    ));
+    out.push(tool(
+        "create_dir",
+        "Create a directory inside the project.",
+        json!({
+            "path":{"type":"string"}
+        }),
+        &["path"],
+    ));
+    out.push(tool(
+        "copy_file",
+        "Copy a file or directory inside the project.",
+        json!({
+            "from":{"type":"string"},"to":{"type":"string"},"overwrite":{"type":"boolean"}
+        }),
+        &["from", "to"],
+    ));
+    out.push(tool(
+        "append_file",
+        "Append text to a file inside the project.",
+        json!({
+            "path":{"type":"string"},"content":{"type":"string"}
+        }),
+        &["path", "content"],
+    ));
     out.push(tool("run_shell", "Run a shell command inside the project directory. Commands that escape the project or attack the host are rejected.", json!({
         "command":{"type":"string"},"timeout_ms":{"type":"integer"}
     }), &["command"]));
-    out.push(tool("preview_app", "Start, stop or inspect the project web app in the live preview window.", json!({
-        "action":{"type":"string","enum":["start","stop","status"]},"command":{"type":"string"},
-        "port":{"type":"integer"},"cwd":{"type":"string"}
-    }), &["action"]));
-    out.push(tool("open_preview", "Open the live preview window for a web server already running on a port.", json!({
-        "port":{"type":"integer"}
-    }), &["port"]));
+    out.push(tool(
+        "preview_app",
+        "Start, stop or inspect the project web app in the live preview window.",
+        json!({
+            "action":{"type":"string","enum":["start","stop","status"]},"command":{"type":"string"},
+            "port":{"type":"integer"},"cwd":{"type":"string"}
+        }),
+        &["action"],
+    ));
+    out.push(tool(
+        "open_preview",
+        "Open the live preview window for a web server already running on a port.",
+        json!({
+            "port":{"type":"integer"}
+        }),
+        &["port"],
+    ));
     out.push(tool("update_plan", "Create or replace plan.md with a short checklist of high-level phases.", json!({
         "title":{"type":"string"},"steps":{"type":"array","items":{"type":"object","properties":{
             "text":{"type":"string"},"done":{"type":"boolean"}},"required":["text"]}}
     }), &["title","steps"]));
-    out.push(tool("set_task_report", "Control which actions the task report offers to the user.", json!({
-        "recheck":{"type":"boolean"},"preview":{"type":"boolean"}
-    }), &[]));
-    out.push(tool("git_init", "Initialize a git repository in the project and set the initial branch.", json!({
-        "branch":{"type":"string"}
-    }), &[]));
-    out.push(tool("git_status", "Show native git status for the project.", json!({}), &[]));
+    out.push(tool(
+        "set_task_report",
+        "Control which actions the task report offers to the user.",
+        json!({
+            "recheck":{"type":"boolean"},"preview":{"type":"boolean"}
+        }),
+        &[],
+    ));
+    out.push(tool(
+        "git_init",
+        "Initialize a git repository in the project and set the initial branch.",
+        json!({
+            "branch":{"type":"string"}
+        }),
+        &[],
+    ));
+    out.push(tool(
+        "git_status",
+        "Show native git status for the project.",
+        json!({}),
+        &[],
+    ));
     out.push(tool("git_diff", "Show native git diff for the project.", json!({
         "staged":{"type":"boolean"},"ref":{"type":"string"},"file":{"type":"string"},"stat_only":{"type":"boolean"}
     }), &[]));
-    out.push(tool("git_log", "Show recent native git commits.", json!({
-        "limit":{"type":"integer"}
-    }), &[]));
-    out.push(tool("git_branch", "List, create or checkout git branches in the project.", json!({
-        "action":{"type":"string","enum":["list","create","checkout"]},"name":{"type":"string"}
-    }), &[]));
-    out.push(tool("git_commit", "Stage files and create a git commit in the project.", json!({
-        "message":{"type":"string"},"files":{"type":"array","items":{"type":"string"}}
-    }), &["message"]));
-    out.push(tool("git_push", "Push the current branch to a git remote (never force-pushes).", json!({
-        "remote":{"type":"string"},"branch":{"type":"string"}
-    }), &[]));
-    out.push(tool("git_pull", "Pull from a git remote with --ff-only.", json!({
-        "remote":{"type":"string"},"branch":{"type":"string"}
-    }), &[]));
-    out.push(tool("webfetch", "Fetch a public http/https URL and return its content as readable text.", json!({
-        "url":{"type":"string"},"timeout_ms":{"type":"integer"}
-    }), &["url"]));
+    out.push(tool(
+        "git_log",
+        "Show recent native git commits.",
+        json!({
+            "limit":{"type":"integer"}
+        }),
+        &[],
+    ));
+    out.push(tool(
+        "git_branch",
+        "List, create or checkout git branches in the project.",
+        json!({
+            "action":{"type":"string","enum":["list","create","checkout"]},"name":{"type":"string"}
+        }),
+        &[],
+    ));
+    out.push(tool(
+        "git_commit",
+        "Stage files and create a git commit in the project.",
+        json!({
+            "message":{"type":"string"},"files":{"type":"array","items":{"type":"string"}}
+        }),
+        &["message"],
+    ));
+    out.push(tool(
+        "git_push",
+        "Push the current branch to a git remote (never force-pushes).",
+        json!({
+            "remote":{"type":"string"},"branch":{"type":"string"}
+        }),
+        &[],
+    ));
+    out.push(tool(
+        "git_pull",
+        "Pull from a git remote with --ff-only.",
+        json!({
+            "remote":{"type":"string"},"branch":{"type":"string"}
+        }),
+        &[],
+    ));
+    out.push(tool(
+        "webfetch",
+        "Fetch a public http/https URL and return its content as readable text.",
+        json!({
+            "url":{"type":"string"},"timeout_ms":{"type":"integer"}
+        }),
+        &["url"],
+    ));
     out.push(tool("websearch", "Search the web and return ranked results (title, URL, snippet).", json!({
         "query":{"type":"string"},"engine":{"type":"string"},"limit":{"type":"integer"},"timeout_ms":{"type":"integer"}
     }), &["query"]));
-    out.push(tool("use_skill", "Load the full instructions of an installed skill before work that matches it.", json!({
-        "name":{"type":"string"}
-    }), &["name"]));
-    out.push(tool("lsp_diagnostics", "Return language server diagnostics for a file or the project.", json!({
-        "path":{"type":"string"}
-    }), &[]));
+    out.push(tool(
+        "use_skill",
+        "Load the full instructions of an installed skill before work that matches it.",
+        json!({
+            "name":{"type":"string"}
+        }),
+        &["name"],
+    ));
+    out.push(tool(
+        "lsp_diagnostics",
+        "Return language server diagnostics for a file or the project.",
+        json!({
+            "path":{"type":"string"}
+        }),
+        &[],
+    ));
     out.push(tool("ask_question", "Ask the user a question during execution. Renders an interactive card and pauses until answered.", json!({
         "header":{"type":"string"},"question":{"type":"string"},
         "options":{"type":"array","items":{"type":"string"}},"allow_custom":{"type":"boolean"},
@@ -403,7 +528,10 @@ fn read_multiple(ctx: &RunContext, args: &Value) -> ToolResult {
             }
             Ok(data) => {
                 let text = String::from_utf8_lossy(&data).to_string();
-                sections.push(format!("=== {rel} ===\n{}", numbered_file(&text, offset, limit)));
+                sections.push(format!(
+                    "=== {rel} ===\n{}",
+                    numbered_file(&text, offset, limit)
+                ));
             }
             Err(error) => {
                 failures += 1;
@@ -518,7 +646,10 @@ fn parse_patch_hunks(patch: &str) -> Vec<Hunk> {
             body.push(line.to_string());
             index += 1;
         }
-        hunks.push(Hunk { old_start, lines: body });
+        hunks.push(Hunk {
+            old_start,
+            lines: body,
+        });
     }
     hunks
 }
@@ -537,7 +668,9 @@ fn apply_patch(ctx: &RunContext, args: &Value) -> ToolResult {
     };
     let hunks = parse_patch_hunks(patch);
     if hunks.is_empty() {
-        return ToolResult::fail("no valid hunks found; patch must contain @@ -old,count +new,count @@ headers");
+        return ToolResult::fail(
+            "no valid hunks found; patch must contain @@ -old,count +new,count @@ headers",
+        );
     }
     let original = std::fs::read_to_string(&abs).unwrap_or_default();
     let mut result_lines: Vec<String> = original.split('\n').map(str::to_string).collect();
@@ -561,7 +694,11 @@ fn apply_patch(ctx: &RunContext, args: &Value) -> ToolResult {
                 insertions += 1;
             }
         }
-        let base = if hunk.old_start == 0 { 0 } else { hunk.old_start - 1 } as i64;
+        let base = if hunk.old_start == 0 {
+            0
+        } else {
+            hunk.old_start - 1
+        } as i64;
         let start = (base + line_offset).max(0) as usize;
         let actual: Vec<String> = result_lines
             .iter()
@@ -575,8 +712,14 @@ fn apply_patch(ctx: &RunContext, args: &Value) -> ToolResult {
                 .zip(actual.iter())
                 .position(|(a, b)| a != b)
                 .unwrap_or(actual.len().min(expected.len()));
-            let wanted = expected.get(mismatch).cloned().unwrap_or_else(|| "(missing line)".into());
-            let got = actual.get(mismatch).cloned().unwrap_or_else(|| "(missing line)".into());
+            let wanted = expected
+                .get(mismatch)
+                .cloned()
+                .unwrap_or_else(|| "(missing line)".into());
+            let got = actual
+                .get(mismatch)
+                .cloned()
+                .unwrap_or_else(|| "(missing line)".into());
             return ToolResult::fail(format!(
                 "Patch context mismatch in {rel} at line {}: expected {:?} but found {:?}",
                 start + mismatch + 1,
@@ -607,7 +750,11 @@ fn apply_patch(ctx: &RunContext, args: &Value) -> ToolResult {
 fn list_dir(ctx: &RunContext, args: &Value) -> ToolResult {
     let rel = {
         let value = util::s(args, "path");
-        if value.is_empty() { ".".to_string() } else { value }
+        if value.is_empty() {
+            ".".to_string()
+        } else {
+            value
+        }
     };
     let Some(abs) = resolve(ctx, &rel) else {
         return ToolResult::fail(format!("Refusing path outside project: {rel}"));
@@ -628,7 +775,10 @@ fn list_dir(ctx: &RunContext, args: &Value) -> ToolResult {
             items.push((false, name.clone(), format!("{name} ({size} B)")));
         }
     }
-    items.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.to_lowercase().cmp(&b.1.to_lowercase())));
+    items.sort_by(|a, b| {
+        b.0.cmp(&a.0)
+            .then(a.1.to_lowercase().cmp(&b.1.to_lowercase()))
+    });
     let lines: Vec<String> = items.into_iter().take(1000).map(|item| item.2).collect();
     ToolResult::ok(if lines.is_empty() {
         "(empty directory)".to_string()
@@ -644,7 +794,11 @@ fn glob_tool(ctx: &RunContext, args: &Value) -> ToolResult {
     }
     let base = {
         let value = util::s(args, "path");
-        if value.is_empty() { ".".to_string() } else { value }
+        if value.is_empty() {
+            ".".to_string()
+        } else {
+            value
+        }
     };
     let limit = util::int(args, "limit", 200, 1, 2000) as usize;
     let files = util::walk_files(&ctx.project_path, &base, 20_000);
@@ -670,15 +824,27 @@ fn find_files(ctx: &RunContext, args: &Value) -> ToolResult {
     }
     let base = {
         let value = util::s(args, "path");
-        if value.is_empty() { ".".to_string() } else { value }
+        if value.is_empty() {
+            ".".to_string()
+        } else {
+            value
+        }
     };
     let kind = util::s(args, "type").to_lowercase();
-    let kind = if kind.is_empty() { "file".to_string() } else { kind };
+    let kind = if kind.is_empty() {
+        "file".to_string()
+    } else {
+        kind
+    };
     if !["file", "dir", "any"].contains(&kind.as_str()) {
         return ToolResult::fail("type must be \"file\", \"dir\" or \"any\"");
     }
     let mode = util::s(args, "match").to_lowercase();
-    let mode = if mode.is_empty() { "contains".to_string() } else { mode };
+    let mode = if mode.is_empty() {
+        "contains".to_string()
+    } else {
+        mode
+    };
     if !["contains", "glob", "regex"].contains(&mode.as_str()) {
         return ToolResult::fail("match must be \"contains\", \"glob\" or \"regex\"");
     }
@@ -686,7 +852,11 @@ fn find_files(ctx: &RunContext, args: &Value) -> ToolResult {
     let limit = util::int(args, "limit", 100, 1, 1000) as usize;
     let offset = util::int(args, "offset", 0, 0, 100_000) as usize;
     let regex = if mode == "regex" {
-        let text = if ignore_case { format!("(?i){query}") } else { query.clone() };
+        let text = if ignore_case {
+            format!("(?i){query}")
+        } else {
+            query.clone()
+        };
         match Regex::new(&text) {
             Ok(regex) => Some(regex),
             Err(error) => return ToolResult::fail(format!("Invalid regex: {error}")),
@@ -708,10 +878,24 @@ fn find_files(ctx: &RunContext, args: &Value) -> ToolResult {
         let name = path.rsplit('/').next().unwrap_or(&path).to_string();
         let mut score = -1;
         if mode == "glob" {
-            let glob_path = if ignore_case { path.to_lowercase() } else { path.clone() };
-            let glob_name = if ignore_case { name.to_lowercase() } else { name.clone() };
-            let glob_query = if ignore_case { needle.to_lowercase() } else { needle.clone() };
-            if util::glob_match(&glob_path, &glob_query) || util::glob_match(&glob_name, &glob_query) {
+            let glob_path = if ignore_case {
+                path.to_lowercase()
+            } else {
+                path.clone()
+            };
+            let glob_name = if ignore_case {
+                name.to_lowercase()
+            } else {
+                name.clone()
+            };
+            let glob_query = if ignore_case {
+                needle.to_lowercase()
+            } else {
+                needle.clone()
+            };
+            if util::glob_match(&glob_path, &glob_query)
+                || util::glob_match(&glob_name, &glob_query)
+            {
                 score = 0;
             }
         } else if mode == "regex" {
@@ -721,8 +905,16 @@ fn find_files(ctx: &RunContext, args: &Value) -> ToolResult {
                 }
             }
         } else {
-            let haystack = if ignore_case { name.to_lowercase() } else { name.clone() };
-            let target = if ignore_case { lowered.clone() } else { needle.clone() };
+            let haystack = if ignore_case {
+                name.to_lowercase()
+            } else {
+                name.clone()
+            };
+            let target = if ignore_case {
+                lowered.clone()
+            } else {
+                needle.clone()
+            };
             if haystack == target {
                 score = 0;
             } else if haystack.starts_with(&target) {
@@ -730,7 +922,11 @@ fn find_files(ctx: &RunContext, args: &Value) -> ToolResult {
             } else if haystack.contains(&target) {
                 score = 2;
             } else {
-                let full = if ignore_case { path.to_lowercase() } else { path.clone() };
+                let full = if ignore_case {
+                    path.to_lowercase()
+                } else {
+                    path.clone()
+                };
                 if full.contains(&target) {
                     score = 3;
                 }
@@ -758,7 +954,11 @@ fn find_files(ctx: &RunContext, args: &Value) -> ToolResult {
         .join("\n");
     let shown = page.len();
     let suffix = if total > offset + shown {
-        format!("\n[... {} more; use offset={}]", total - offset - shown, offset + shown)
+        format!(
+            "\n[... {} more; use offset={}]",
+            total - offset - shown,
+            offset + shown
+        )
     } else {
         String::new()
     };
@@ -770,7 +970,11 @@ fn find_files(ctx: &RunContext, args: &Value) -> ToolResult {
 fn tree_tool(ctx: &RunContext, args: &Value) -> ToolResult {
     let rel = {
         let value = util::s(args, "path");
-        if value.is_empty() { ".".to_string() } else { value }
+        if value.is_empty() {
+            ".".to_string()
+        } else {
+            value
+        }
     };
     let Some(abs) = resolve(ctx, &rel) else {
         return ToolResult::fail(format!("Refusing path outside project: {rel}"));
@@ -797,7 +1001,9 @@ fn tree_tool(ctx: &RunContext, args: &Value) -> ToolResult {
         if *truncated {
             return;
         }
-        let Ok(entries) = std::fs::read_dir(dir) else { return };
+        let Ok(entries) = std::fs::read_dir(dir) else {
+            return;
+        };
         let mut items: Vec<(bool, String, PathBuf)> = entries
             .flatten()
             .filter_map(|entry| {
@@ -812,7 +1018,10 @@ fn tree_tool(ctx: &RunContext, args: &Value) -> ToolResult {
                 Some((ft.is_dir(), name, entry.path()))
             })
             .collect();
-        items.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.to_lowercase().cmp(&b.1.to_lowercase())));
+        items.sort_by(|a, b| {
+            b.0.cmp(&a.0)
+                .then(a.1.to_lowercase().cmp(&b.1.to_lowercase()))
+        });
         for (index, (is_dir, name, path)) in items.iter().enumerate() {
             if lines.len() >= max_entries {
                 *truncated = true;
@@ -859,7 +1068,11 @@ fn grep_tool(ctx: &RunContext, args: &Value) -> ToolResult {
     };
     let base = {
         let value = util::s(args, "path");
-        if value.is_empty() { ".".to_string() } else { value }
+        if value.is_empty() {
+            ".".to_string()
+        } else {
+            value
+        }
     };
     let include = util::s(args, "include");
     let max_results = util::int(args, "max_results", 100, 1, 1000) as usize;
@@ -869,11 +1082,15 @@ fn grep_tool(ctx: &RunContext, args: &Value) -> ToolResult {
             continue;
         }
         let abs = Path::new(&ctx.project_path).join(&rel);
-        let Ok(meta) = std::fs::metadata(&abs) else { continue };
+        let Ok(meta) = std::fs::metadata(&abs) else {
+            continue;
+        };
         if meta.len() > 512 * 1024 {
             continue;
         }
-        let Ok(data) = std::fs::read(&abs) else { continue };
+        let Ok(data) = std::fs::read(&abs) else {
+            continue;
+        };
         if util::is_binary(&data) {
             continue;
         }
@@ -927,7 +1144,10 @@ fn file_info(ctx: &RunContext, args: &Value) -> ToolResult {
     if meta.is_file() && meta.len() <= 2 * 1024 * 1024 {
         if let Ok(data) = std::fs::read(&abs) {
             if !util::is_binary(&data) {
-                lines.push(format!("lines: {}", String::from_utf8_lossy(&data).split('\n').count()));
+                lines.push(format!(
+                    "lines: {}",
+                    String::from_utf8_lossy(&data).split('\n').count()
+                ));
             }
         }
     }
@@ -942,7 +1162,11 @@ fn delete_file(ctx: &RunContext, args: &Value) -> ToolResult {
     let Some(abs) = resolve(ctx, &rel) else {
         return ToolResult::fail(format!("Refusing path outside project: {rel}"));
     };
-    if abs == Path::new(&ctx.project_path).canonicalize().unwrap_or_default() {
+    if abs
+        == Path::new(&ctx.project_path)
+            .canonicalize()
+            .unwrap_or_default()
+    {
         return ToolResult::fail("Refusing to delete the project root");
     }
     let recursive = util::bool_v(args, "recursive", false);
@@ -1035,7 +1259,9 @@ fn copy_file(ctx: &RunContext, args: &Value) -> ToolResult {
     }
     if abs_to.exists() {
         if !util::bool_v(args, "overwrite", false) {
-            return ToolResult::fail(format!("Destination already exists: {to} (use overwrite:true)"));
+            return ToolResult::fail(format!(
+                "Destination already exists: {to} (use overwrite:true)"
+            ));
         }
         let _ = if abs_to.is_dir() {
             std::fs::remove_dir_all(&abs_to)
@@ -1066,7 +1292,9 @@ fn append_file(ctx: &RunContext, args: &Value) -> ToolResult {
     let Some(abs) = resolve(ctx, &rel) else {
         return ToolResult::fail(format!("Refusing path outside project: {rel}"));
     };
-    let existing = std::fs::metadata(&abs).map(|m| m.len() as usize).unwrap_or(0);
+    let existing = std::fs::metadata(&abs)
+        .map(|m| m.len() as usize)
+        .unwrap_or(0);
     if existing + content.len() > 2 * 1024 * 1024 {
         return ToolResult::fail("resulting file would exceed 2 MB");
     }
@@ -1074,7 +1302,10 @@ fn append_file(ctx: &RunContext, args: &Value) -> ToolResult {
         let _ = std::fs::create_dir_all(parent);
     }
     use std::io::Write;
-    let opened = std::fs::OpenOptions::new().create(true).append(true).open(&abs);
+    let opened = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(&abs);
     match opened.and_then(|mut file| file.write_all(content.as_bytes())) {
         Ok(_) => ToolResult::ok(format!(
             "Appended {} bytes to {rel} (now {} bytes)",
@@ -1097,13 +1328,7 @@ async fn run_shell(
     if let Some(reason) = util::blocked_command(command, &ctx.project_path) {
         return ToolResult::fail(format!("Command blocked ({reason})"));
     }
-    let timeout = util::int(
-        args,
-        "timeout_ms",
-        shell_timeout() as i64,
-        1000,
-        1_800_000,
-    ) as u64;
+    let timeout = util::int(args, "timeout_ms", shell_timeout() as i64, 1000, 1_800_000) as u64;
     let shell = std::env::var("SHELL").unwrap_or_else(|_| "/bin/bash".to_string());
     let mut cmd = tokio::process::Command::new(shell);
     cmd.arg("-lc")
@@ -1166,7 +1391,8 @@ async fn run_shell(
     }
     parts.push(format!(
         "exit code: {}{}{}",
-        code.map(|c| c.to_string()).unwrap_or_else(|| "null".to_string()),
+        code.map(|c| c.to_string())
+            .unwrap_or_else(|| "null".to_string()),
         if timed_out { " (timed out)" } else { "" },
         if aborted { " (aborted)" } else { "" }
     ));
@@ -1212,7 +1438,11 @@ fn kill_tree(pid: i32) {
 fn update_plan(ctx: &RunContext, args: &Value) -> ToolResult {
     let title = {
         let value = util::s(args, "title");
-        if value.is_empty() { "Plan".to_string() } else { value }
+        if value.is_empty() {
+            "Plan".to_string()
+        } else {
+            value
+        }
     };
     let raw_steps = args.get("steps").and_then(Value::as_array);
     let mut steps = Vec::new();
@@ -1262,7 +1492,10 @@ fn git_command(ctx: &RunContext, args: &[&str]) -> Result<String, String> {
     let mut text = String::from_utf8_lossy(&output.stdout).to_string();
     text.push_str(&String::from_utf8_lossy(&output.stderr));
     if text.len() > 32 * 1024 {
-        text = format!("{}\n[... truncated]", text.chars().take(32 * 1024).collect::<String>());
+        text = format!(
+            "{}\n[... truncated]",
+            text.chars().take(32 * 1024).collect::<String>()
+        );
     }
     if output.status.success() {
         Ok(text.trim().to_string())
@@ -1271,11 +1504,7 @@ fn git_command(ctx: &RunContext, args: &[&str]) -> Result<String, String> {
     }
 }
 
-fn git_tool(
-    _ctx: &RunContext,
-    label: &str,
-    result: Result<String, String>,
-) -> ToolResult {
+fn git_tool(_ctx: &RunContext, label: &str, result: Result<String, String>) -> ToolResult {
     match result {
         Ok(output) => ToolResult::ok(output),
         Err(error) => ToolResult::fail(format!("{label} failed: {error}")),
@@ -1296,19 +1525,31 @@ fn require_repo(ctx: &RunContext) -> Result<(), String> {
 
 fn valid_branch(name: &str) -> bool {
     let name = name.trim();
-    if name.is_empty() || name.len() > 100 || name.starts_with('-') || name.starts_with('/') || name.starts_with('.') {
+    if name.is_empty()
+        || name.len() > 100
+        || name.starts_with('-')
+        || name.starts_with('/')
+        || name.starts_with('.')
+    {
         return false;
     }
-    if name.ends_with('/') || name.ends_with('.') || name.ends_with(".lock") || name.contains("..") {
+    if name.ends_with('/') || name.ends_with('.') || name.ends_with(".lock") || name.contains("..")
+    {
         return false;
     }
-    !name.chars().any(|c| c.is_whitespace() || "~^:?*[\\\0".contains(c))
+    !name
+        .chars()
+        .any(|c| c.is_whitespace() || "~^:?*[\\\0".contains(c))
 }
 
 fn git_init(ctx: &RunContext, args: &Value) -> Result<String, String> {
     let branch = {
         let value = util::s(args, "branch");
-        if value.is_empty() { "main".to_string() } else { value }
+        if value.is_empty() {
+            "main".to_string()
+        } else {
+            value
+        }
     };
     if !valid_branch(&branch) {
         return Err("invalid branch name".to_string());
@@ -1317,7 +1558,10 @@ fn git_init(ctx: &RunContext, args: &Value) -> Result<String, String> {
         return Ok("already a git repository".to_string());
     }
     git_command(ctx, &["init"])?;
-    git_command(ctx, &["symbolic-ref", "HEAD", &format!("refs/heads/{branch}")])?;
+    git_command(
+        ctx,
+        &["symbolic-ref", "HEAD", &format!("refs/heads/{branch}")],
+    )?;
     Ok(format!("initialized git repository on branch {branch}"))
 }
 
@@ -1328,7 +1572,11 @@ fn git_status(ctx: &RunContext) -> Result<String, String> {
     let shortstat = git_command(ctx, &["diff", "--shortstat"]).unwrap_or_default();
     let head = {
         let text = branch.trim();
-        if text.is_empty() { "(no commits)".to_string() } else { text.to_string() }
+        if text.is_empty() {
+            "(no commits)".to_string()
+        } else {
+            text.to_string()
+        }
     };
     let lines: Vec<&str> = porcelain.lines().collect();
     let shown: Vec<&str> = lines.iter().take(100).copied().collect();
@@ -1342,11 +1590,14 @@ fn git_status(ctx: &RunContext) -> Result<String, String> {
     } else {
         format!("{}{}", shown.join("\n"), more)
     };
-    Ok(format!("branch: {head}\n{files}{}", if shortstat.trim().is_empty() {
-        String::new()
-    } else {
-        format!("\n{}", shortstat.trim())
-    }))
+    Ok(format!(
+        "branch: {head}\n{files}{}",
+        if shortstat.trim().is_empty() {
+            String::new()
+        } else {
+            format!("\n{}", shortstat.trim())
+        }
+    ))
 }
 
 fn git_diff(ctx: &RunContext, args: &Value) -> Result<String, String> {
@@ -1374,7 +1625,11 @@ fn git_diff(ctx: &RunContext, args: &Value) -> Result<String, String> {
     stat_args.push("--stat".into());
     let stat_refs: Vec<&str> = stat_args.iter().map(String::as_str).collect();
     let stat = git_command(ctx, &stat_refs)?;
-    let stat = if stat.is_empty() { "(no diff)".to_string() } else { stat };
+    let stat = if stat.is_empty() {
+        "(no diff)".to_string()
+    } else {
+        stat
+    };
     if util::bool_v(args, "stat_only", false) {
         return Ok(stat);
     }
@@ -1399,18 +1654,30 @@ fn git_log(ctx: &RunContext, args: &Value) -> Result<String, String> {
             "--no-decorate",
         ],
     )?;
-    Ok(if result.is_empty() { "(no commits)".to_string() } else { result })
+    Ok(if result.is_empty() {
+        "(no commits)".to_string()
+    } else {
+        result
+    })
 }
 
 fn git_branch(ctx: &RunContext, args: &Value) -> Result<String, String> {
     require_repo(ctx)?;
     let action = {
         let value = util::s(args, "action").to_lowercase();
-        if value.is_empty() { "list".to_string() } else { value }
+        if value.is_empty() {
+            "list".to_string()
+        } else {
+            value
+        }
     };
     if action == "list" {
         let result = git_command(ctx, &["branch", "--list", "-vv"])?;
-        return Ok(if result.is_empty() { "(no branches)".to_string() } else { result });
+        return Ok(if result.is_empty() {
+            "(no branches)".to_string()
+        } else {
+            result
+        });
     }
     let name = util::s(args, "name");
     if name.is_empty() {
@@ -1424,7 +1691,10 @@ fn git_branch(ctx: &RunContext, args: &Value) -> Result<String, String> {
         return Ok(format!("checked out {name}"));
     }
     if action == "create" {
-        let exists = git_command(ctx, &["rev-parse", "--verify", &format!("refs/heads/{name}")]);
+        let exists = git_command(
+            ctx,
+            &["rev-parse", "--verify", &format!("refs/heads/{name}")],
+        );
         if exists.is_ok() {
             git_command(ctx, &["checkout", &name])?;
             return Ok(format!("checked out existing branch {name}"));
@@ -1483,14 +1753,21 @@ fn git_commit(ctx: &RunContext, args: &Value) -> Result<String, String> {
         ],
     )?;
     let show = git_command(ctx, &["log", "-1", "--pretty=format:%h %s"])?;
-    Ok(format!("committed: {}", show.chars().take(400).collect::<String>()))
+    Ok(format!(
+        "committed: {}",
+        show.chars().take(400).collect::<String>()
+    ))
 }
 
 fn git_push(ctx: &RunContext, args: &Value) -> Result<String, String> {
     require_repo(ctx)?;
     let remote = {
         let value = util::s(args, "remote");
-        if value.is_empty() { "origin".to_string() } else { value }
+        if value.is_empty() {
+            "origin".to_string()
+        } else {
+            value
+        }
     };
     if remote.starts_with('-') || remote.is_empty() {
         return Err("invalid remote".to_string());
@@ -1504,14 +1781,22 @@ fn git_push(ctx: &RunContext, args: &Value) -> Result<String, String> {
         call.push(&branch);
     }
     let result = git_command(ctx, &call)?;
-    Ok(if result.is_empty() { "pushed".to_string() } else { result.chars().take(4000).collect() })
+    Ok(if result.is_empty() {
+        "pushed".to_string()
+    } else {
+        result.chars().take(4000).collect()
+    })
 }
 
 fn git_pull(ctx: &RunContext, args: &Value) -> Result<String, String> {
     require_repo(ctx)?;
     let remote = {
         let value = util::s(args, "remote");
-        if value.is_empty() { "origin".to_string() } else { value }
+        if value.is_empty() {
+            "origin".to_string()
+        } else {
+            value
+        }
     };
     let branch = util::s(args, "branch");
     let mut call: Vec<&str> = vec!["pull", "--ff-only", &remote];
@@ -1522,7 +1807,11 @@ fn git_pull(ctx: &RunContext, args: &Value) -> Result<String, String> {
         call.push(&branch);
     }
     let result = git_command(ctx, &call)?;
-    Ok(if result.is_empty() { "pulled".to_string() } else { result.chars().take(4000).collect() })
+    Ok(if result.is_empty() {
+        "pulled".to_string()
+    } else {
+        result.chars().take(4000).collect()
+    })
 }
 
 fn private_host(host: &str) -> bool {
@@ -1607,7 +1896,10 @@ fn html_to_text(html: &str) -> String {
         (r"(?is)</h[1-6]>", "\n\n"),
         (r"(?is)<li[^>]*>", "\n- "),
         (r"(?is)<br\s*/?>", "\n"),
-        (r"(?is)</(?:p|div|section|article|header|footer|tr|ul|ol|blockquote|pre|table)>", "\n\n"),
+        (
+            r"(?is)</(?:p|div|section|article|header|footer|tr|ul|ol|blockquote|pre|table)>",
+            "\n\n",
+        ),
     ] {
         if let Ok(re) = Regex::new(pattern) {
             text = re.replace_all(&text, replacement).to_string();
@@ -1660,7 +1952,10 @@ async fn web_fetch(args: &Value, cancel: &mut watch::Receiver<bool>) -> ToolResu
     let request = client
         .get(parsed)
         .header("user-agent", "ks-agent (webfetch)")
-        .header("accept", "text/html,application/xhtml+xml,application/json,text/plain,*/*");
+        .header(
+            "accept",
+            "text/html,application/xhtml+xml,application/json,text/plain,*/*",
+        );
     let response = tokio::select! {
         _ = cancel.changed() => return ToolResult::fail("webfetch aborted"),
         result = request.send() => match result {
@@ -1694,7 +1989,11 @@ async fn web_fetch(args: &Value, cancel: &mut watch::Receiver<bool>) -> ToolResu
     } else if util::is_binary(&bytes) {
         return ToolResult::fail(format!(
             "Refusing binary content ({}): {final_url}",
-            if content_type.is_empty() { "unknown content-type" } else { &content_type }
+            if content_type.is_empty() {
+                "unknown content-type"
+            } else {
+                &content_type
+            }
         ));
     } else {
         String::from_utf8_lossy(&bytes).to_string()
@@ -1705,7 +2004,11 @@ async fn web_fetch(args: &Value, cancel: &mut watch::Receiver<bool>) -> ToolResu
     let header = format!(
         "URL: {final_url}\nStatus: {}\nContent-Type: {}\nBytes: {}",
         status.as_u16(),
-        if content_type.is_empty() { "unknown" } else { &content_type },
+        if content_type.is_empty() {
+            "unknown"
+        } else {
+            &content_type
+        },
         bytes.len()
     );
     ToolResult::ok(format!("{header}\n\n{body}"))
@@ -1753,13 +2056,16 @@ async fn web_search(args: &Value, cancel: &mut watch::Receiver<bool>) -> ToolRes
         ));
     }
     let html = response.text().await.unwrap_or_default();
-    let snippet_re = Regex::new(r#"(?is)<a[^>]*class="[^"]*result__snippet[^"]*"[^>]*>(.*?)</a>"#).unwrap();
+    let snippet_re =
+        Regex::new(r#"(?is)<a[^>]*class="[^"]*result__snippet[^"]*"[^>]*>(.*?)</a>"#).unwrap();
     let snippets: Vec<String> = snippet_re
         .captures_iter(&html)
         .map(|caps| strip_tags(&caps[1]))
         .filter(|text| !text.is_empty())
         .collect();
-    let link_re = Regex::new(r#"(?is)<a[^>]*class="[^"]*result__a[^"]*"[^>]*href="([^"]*)"[^>]*>(.*?)</a>"#).unwrap();
+    let link_re =
+        Regex::new(r#"(?is)<a[^>]*class="[^"]*result__a[^"]*"[^>]*href="([^"]*)"[^>]*>(.*?)</a>"#)
+            .unwrap();
     let mut results = Vec::new();
     for caps in link_re.captures_iter(&html) {
         let href = decode_entities(caps[1].trim());

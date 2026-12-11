@@ -4,16 +4,23 @@ use std::path::{Component, Path, PathBuf};
 use std::sync::OnceLock;
 
 pub const SKIP_DIRS: &[&str] = &[
-    "node_modules", ".git", ".hg", ".svn", "dist", "dist-server", "build", "coverage",
-    ".next", ".nuxt", ".cache", "target", ".gradle",
+    "node_modules",
+    ".git",
+    ".hg",
+    ".svn",
+    "dist",
+    "dist-server",
+    "build",
+    "coverage",
+    ".next",
+    ".nuxt",
+    ".cache",
+    "target",
+    ".gradle",
 ];
 
 pub fn s(v: &Value, key: &str) -> String {
     v.get(key).and_then(Value::as_str).unwrap_or("").to_string()
-}
-
-pub fn opt_s(v: &Value, key: &str) -> Option<String> {
-    v.get(key).and_then(Value::as_str).map(str::to_string)
 }
 
 pub fn int(v: &Value, key: &str, fallback: i64, min: i64, max: i64) -> i64 {
@@ -67,7 +74,10 @@ pub fn clean_relative(input: &str) -> String {
     while rel.contains("//") {
         rel = rel.replace("//", "/");
     }
-    rel = rel.trim_start_matches("./").trim_start_matches('/').to_string();
+    rel = rel
+        .trim_start_matches("./")
+        .trim_start_matches('/')
+        .to_string();
     if rel.is_empty() {
         ".".to_string()
     } else {
@@ -145,19 +155,40 @@ pub fn blocked_command(command: &str, project_root: &str) -> Option<String> {
     let cmd = decoded.split_whitespace().collect::<Vec<_>>().join(" ");
     let patterns: &[(&str, &str)] = &[
         (r#"\0"#, "NUL byte"),
-        (r#"(?:^|[\s;&|()`'"=])\.\.(?:[/\\\s;&|)`'"]|$)"#, "parent-directory traversal"),
-        (r#"(?:^|[\s;&|()`'"])(?:~|\$HOME|\$\{HOME\})(?:[/\\\s;&|)`'"]|$)"#, "home-directory access"),
+        (
+            r#"(?:^|[\s;&|()`'"=])\.\.(?:[/\\\s;&|)`'"]|$)"#,
+            "parent-directory traversal",
+        ),
+        (
+            r#"(?:^|[\s;&|()`'"])(?:~|\$HOME|\$\{HOME\})(?:[/\\\s;&|)`'"]|$)"#,
+            "home-directory access",
+        ),
         (r"\b(?:sudo|doas|su)\b", "privilege escalation"),
-        (r"\b(?:mkfs(?:\.\w+)?|mount|umount|shutdown|reboot|halt|poweroff|init)\b", "system-level command"),
+        (
+            r"\b(?:mkfs(?:\.\w+)?|mount|umount|shutdown|reboot|halt|poweroff|init)\b",
+            "system-level command",
+        ),
         (r"\b(?:nc|ncat|netcat)\s+.*\s-l\b", "listening socket"),
         (r"\bchmod\s+(?:-R\s+)?777\s+\/(?:\s|$)", "host-wide chmod"),
-        (r"\brm\s+(?:-[a-zA-Z]*[rf][a-zA-Z]*\s+)+(?:\/|~|\$HOME)(?:\s|$)", "destructive delete of root/home"),
+        (
+            r"\brm\s+(?:-[a-zA-Z]*[rf][a-zA-Z]*\s+)+(?:\/|~|\$HOME)(?:\s|$)",
+            "destructive delete of root/home",
+        ),
         (r":\(\)\s*\{\s*:\|:&\s*\};:", "fork bomb"),
-        (r"\b(?:curl|wget)\b[^\n]*(?:localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\]|10\.\d+\.\d+\.\d+|192\.168\.\d+\.\d+|172\.(?:1[6-9]|2\d|3[01])\.\d+\.\d+)", "private-host request"),
-        (r"\b(?:cat|less|head|tail|grep|sed|awk)\b[^\n]*(?:\/etc\/(?:passwd|shadow|sudoers)|\/root\/|\/proc\/self\/environ)", "host secret access"),
+        (
+            r"\b(?:curl|wget)\b[^\n]*(?:localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\]|10\.\d+\.\d+\.\d+|192\.168\.\d+\.\d+|172\.(?:1[6-9]|2\d|3[01])\.\d+\.\d+)",
+            "private-host request",
+        ),
+        (
+            r"\b(?:cat|less|head|tail|grep|sed|awk)\b[^\n]*(?:\/etc\/(?:passwd|shadow|sudoers)|\/root\/|\/proc\/self\/environ)",
+            "host secret access",
+        ),
     ];
     for (pattern, reason) in patterns {
-        if Regex::new(pattern).map(|re| re.is_match(&cmd)).unwrap_or(false) {
+        if Regex::new(pattern)
+            .map(|re| re.is_match(&cmd))
+            .unwrap_or(false)
+        {
             return Some((*reason).to_string());
         }
     }
@@ -274,7 +305,10 @@ pub fn walk_entries(root: &str, base: &str, max_entries: usize) -> Vec<(String, 
 }
 
 pub fn glob_match(value: &str, pattern: &str) -> bool {
-    let pattern = pattern.replace('\\', "/").trim_start_matches("./").to_string();
+    let pattern = pattern
+        .replace('\\', "/")
+        .trim_start_matches("./")
+        .to_string();
     let full = globset::GlobBuilder::new(&pattern)
         .literal_separator(true)
         .build()

@@ -124,10 +124,7 @@ impl From<ProviderError> for Failure {
     }
 }
 
-async fn insert_message(
-    engine: &Engine,
-    message: Value,
-) -> Result<Message, Failure> {
+async fn insert_message(engine: &Engine, message: Value) -> Result<Message, Failure> {
     let result = engine
         .rpc("store.insertMessage", json!({"message": message}))
         .await
@@ -183,10 +180,8 @@ async fn prepare_context(
     } else {
         None
     };
-    let remaining = context::with_tool_results(&context::history_after_summary(
-        history,
-        applied.as_ref(),
-    ));
+    let remaining =
+        context::with_tool_results(&context::history_after_summary(history, applied.as_ref()));
     let groups = context::group_history(&remaining);
     let active_system = context::system_with_summary(system, applied.as_ref());
     let current_chars = context::context_chars(&active_system, &groups);
@@ -281,10 +276,7 @@ async fn prepare_context(
                 match save_summary(engine, &params.chat_id, &text, &covered_message_id).await {
                     Ok(saved) => {
                         *summary = Some(saved.clone());
-                        engine.emit(
-                            &params.run_id,
-                            json!({"type": "summary", "summary": saved}),
-                        );
+                        engine.emit(&params.run_id, json!({"type": "summary", "summary": saved}));
                     }
                     Err(Failure::Abort) => return Err(Failure::Abort),
                     Err(Failure::Rpc(error)) => {
@@ -444,7 +436,10 @@ pub async fn run(
                     content_engine.emit(&content_run_id, json!({"type": "token", "text": text}));
                 })),
                 on_reasoning: Some(Box::new(move |text: &str| {
-                    reasoning_engine.emit(&reasoning_run_id, json!({"type": "reasoning", "text": text}));
+                    reasoning_engine.emit(
+                        &reasoning_run_id,
+                        json!({"type": "reasoning", "text": text}),
+                    );
                 })),
                 output_started: Some(started_for_stream),
             })
@@ -501,7 +496,11 @@ pub async fn run(
                         object.insert("attempt".into(), json!(provider_attempts));
                         object.insert(
                             "maxAttempts".into(),
-                            if unlimited { Value::Null } else { json!(max_retries) },
+                            if unlimited {
+                                Value::Null
+                            } else {
+                                json!(max_retries)
+                            },
                         );
                         object.insert("unlimited".into(), json!(unlimited));
                         object.insert("delayMs".into(), json!(delay));
@@ -595,14 +594,9 @@ pub async fn run(
                 );
                 let started = util::now_millis();
                 let args = tools::parse_arguments(&call.function.arguments);
-                let tool_result = tools::execute(
-                    &engine,
-                    &tool_ctx,
-                    &call.function.name,
-                    &args,
-                    &mut cancel,
-                )
-                .await;
+                let tool_result =
+                    tools::execute(&engine, &tool_ctx, &call.function.name, &args, &mut cancel)
+                        .await;
                 if aborted(&cancel) {
                     emit_aborted(&engine, &params, &partial, run_started).await?;
                     return Ok(());
@@ -688,10 +682,7 @@ pub async fn run(
         .await;
         match final_message {
             Ok(message) => {
-                engine.emit(
-                    &params.run_id,
-                    json!({"type": "done", "message": message}),
-                );
+                engine.emit(&params.run_id, json!({"type": "done", "message": message}));
             }
             Err(Failure::Abort) => {
                 emit_aborted(&engine, &params, &partial, run_started).await?;

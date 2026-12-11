@@ -14,5 +14,5 @@ func New(status int, format string, args ...any) *Error {
 }
 
 func BadRequest(format string, args ...any) *Error { return New(400, format, args...) }
-func NotFound(format string, args ...any) *Error  { return New(404, format, args...) }
-func Conflict(format string, args ...any) *Error  { return New(409, format, args...) }
+func NotFound(format string, args ...any) *Error   { return New(404, format, args...) }
+func Conflict(format string, args ...any) *Error   { return New(409, format, args...) }

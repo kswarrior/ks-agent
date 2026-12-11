@@ -107,10 +107,7 @@ pub fn llm_message_chars(message: &Message) -> usize {
         .as_ref()
         .map(|calls| serde_json::to_string(calls).map(|s| s.len()).unwrap_or(0))
         .unwrap_or(0);
-    message.content.len()
-        + calls
-        + message.tool_call_id.as_ref().map(String::len).unwrap_or(0)
-        + 16
+    message.content.len() + calls + message.tool_call_id.as_ref().map(String::len).unwrap_or(0) + 16
 }
 
 pub fn group_history(history: &[Message]) -> Vec<Vec<Message>> {
@@ -194,7 +191,9 @@ pub fn with_tool_results(history: &[Message]) -> Vec<Message> {
         if message.role != "assistant" {
             continue;
         }
-        let Some(calls) = &message.tool_calls else { continue };
+        let Some(calls) = &message.tool_calls else {
+            continue;
+        };
         for call in calls {
             if result_ids.contains(&call.id) {
                 continue;
@@ -260,7 +259,11 @@ pub fn trim_history(
     out
 }
 
-pub fn summarize_transcript(group: &[Message], max_chars: usize, max_message_chars: usize) -> String {
+pub fn summarize_transcript(
+    group: &[Message],
+    max_chars: usize,
+    max_message_chars: usize,
+) -> String {
     let mut lines: Vec<String> = Vec::new();
     let mut used = 0usize;
     for message in group {

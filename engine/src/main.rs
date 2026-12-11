@@ -124,7 +124,10 @@ async fn main() {
             }
         };
         let id = value.get("id").cloned();
-        let method = value.get("method").and_then(Value::as_str).map(str::to_string);
+        let method = value
+            .get("method")
+            .and_then(Value::as_str)
+            .map(str::to_string);
         let params = value.get("params").cloned().unwrap_or_else(|| json!({}));
 
         let Some(method) = method else {

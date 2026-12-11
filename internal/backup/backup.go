@@ -25,22 +25,22 @@ const (
 )
 
 type manifest struct {
-	Format        string            `json:"format"`
-	Version       int               `json:"version"`
-	CreatedAt     int64             `json:"createdAt"`
-	IncludesChats bool              `json:"includesChats"`
-	Project       map[string]any    `json:"project"`
-	Chats         []manifestChat    `json:"chats"`
+	Format        string         `json:"format"`
+	Version       int            `json:"version"`
+	CreatedAt     int64          `json:"createdAt"`
+	IncludesChats bool           `json:"includesChats"`
+	Project       map[string]any `json:"project"`
+	Chats         []manifestChat `json:"chats"`
 }
 
 type manifestChat struct {
-	ID         string            `json:"id"`
-	Title      string            `json:"title"`
-	ModelID    *string           `json:"modelId"`
-	CreatedAt  int64             `json:"createdAt"`
-	UpdatedAt  int64             `json:"updatedAt"`
-	Messages   []manifestMessage `json:"messages"`
-	Summary    *manifestSummary  `json:"summary"`
+	ID        string            `json:"id"`
+	Title     string            `json:"title"`
+	ModelID   *string           `json:"modelId"`
+	CreatedAt int64             `json:"createdAt"`
+	UpdatedAt int64             `json:"updatedAt"`
+	Messages  []manifestMessage `json:"messages"`
+	Summary   *manifestSummary  `json:"summary"`
 }
 
 type manifestMessage struct {
@@ -98,7 +98,7 @@ func (s *Service) Create(project model.Project, body map[string]any) (*model.Bac
 	m := manifest{
 		Format: "ks-agent-backup", Version: 1, CreatedAt: store.Now(), IncludesChats: includeChats,
 		Project: map[string]any{"id": project.ID, "name": project.Name, "path": project.Path},
-		Chats: []manifestChat{},
+		Chats:   []manifestChat{},
 	}
 	if includeChats {
 		chats, _ := s.Store.ListChats(project.ID)

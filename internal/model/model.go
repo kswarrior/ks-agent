@@ -16,15 +16,15 @@ const (
 )
 
 type Backup struct {
-	ID           string       `json:"id"`
-	ProjectID    string       `json:"projectId"`
-	Name         string       `json:"name"`
-	Path         string       `json:"path"`
-	Size         int64        `json:"size"`
-	IncludesChats bool        `json:"includesChats"`
-	Source       BackupSource `json:"source"`
-	CreatedAt    int64        `json:"createdAt"`
-	Exists       bool         `json:"exists"`
+	ID            string       `json:"id"`
+	ProjectID     string       `json:"projectId"`
+	Name          string       `json:"name"`
+	Path          string       `json:"path"`
+	Size          int64        `json:"size"`
+	IncludesChats bool         `json:"includesChats"`
+	Source        BackupSource `json:"source"`
+	CreatedAt     int64        `json:"createdAt"`
+	Exists        bool         `json:"exists"`
 }
 
 type BackupRestoreResult struct {
@@ -226,16 +226,16 @@ type LspServerInfo struct {
 
 type LspServerDetail struct {
 	LspServerInfo
-	Args                 []string          `json:"args"`
-	Env                  map[string]string `json:"env"`
-	InitializationOptions map[string]any   `json:"initializationOptions,omitempty"`
+	Args                  []string          `json:"args"`
+	Env                   map[string]string `json:"env"`
+	InitializationOptions map[string]any    `json:"initializationOptions,omitempty"`
 }
 
 type ChatExtensionsState struct {
-	Skills      []ChatSkill      `json:"skills"`
-	Knowledge   []ChatKnowledge  `json:"knowledge"`
-	McpServers  []ChatMcpServer  `json:"mcpServers"`
-	LspServers  []ChatLspServer  `json:"lspServers"`
+	Skills     []ChatSkill     `json:"skills"`
+	Knowledge  []ChatKnowledge `json:"knowledge"`
+	McpServers []ChatMcpServer `json:"mcpServers"`
+	LspServers []ChatLspServer `json:"lspServers"`
 }
 
 type ChatSkill struct {
@@ -259,17 +259,17 @@ type ChatLspServer struct {
 }
 
 type RetrySettings struct {
-	Enabled              bool  `json:"enabled"`
-	Unlimited            bool  `json:"unlimited"`
-	MaxRetries           int   `json:"maxRetries"`
-	BaseDelayMS          int   `json:"baseDelayMs"`
-	MaxDelayMS           int   `json:"maxDelayMs"`
-	Multiplier           float64 `json:"multiplier"`
-	Jitter               bool  `json:"jitter"`
-	RetryOnNetwork       bool  `json:"retryOnNetwork"`
-	RetryOnServerErrors  bool  `json:"retryOnServerErrors"`
-	RetryOnStatusCodes   []int `json:"retryOnStatusCodes"`
-	HonorRetryAfter      bool  `json:"honorRetryAfter"`
+	Enabled             bool    `json:"enabled"`
+	Unlimited           bool    `json:"unlimited"`
+	MaxRetries          int     `json:"maxRetries"`
+	BaseDelayMS         int     `json:"baseDelayMs"`
+	MaxDelayMS          int     `json:"maxDelayMs"`
+	Multiplier          float64 `json:"multiplier"`
+	Jitter              bool    `json:"jitter"`
+	RetryOnNetwork      bool    `json:"retryOnNetwork"`
+	RetryOnServerErrors bool    `json:"retryOnServerErrors"`
+	RetryOnStatusCodes  []int   `json:"retryOnStatusCodes"`
+	HonorRetryAfter     bool    `json:"honorRetryAfter"`
 }
 
 type DatabaseSettings struct {
@@ -282,19 +282,19 @@ type DatabaseSettings struct {
 }
 
 type Question struct {
-	ID                string  `json:"id"`
-	ChatID            string  `json:"chatId"`
-	Header            string  `json:"header"`
-	Question          string  `json:"question"`
+	ID                string   `json:"id"`
+	ChatID            string   `json:"chatId"`
+	Header            string   `json:"header"`
+	Question          string   `json:"question"`
 	Options           []string `json:"options"`
-	AllowCustom       bool    `json:"allowCustom"`
-	CustomPlaceholder string  `json:"customPlaceholder,omitempty"`
-	Status            string  `json:"status"`
-	Answer            *string `json:"answer"`
-	SelectedOption    *string `json:"selectedOption"`
-	ToolCallID        *string `json:"toolCallId"`
-	CreatedAt         int64   `json:"createdAt"`
-	AnsweredAt        *int64  `json:"answeredAt"`
+	AllowCustom       bool     `json:"allowCustom"`
+	CustomPlaceholder string   `json:"customPlaceholder,omitempty"`
+	Status            string   `json:"status"`
+	Answer            *string  `json:"answer"`
+	SelectedOption    *string  `json:"selectedOption"`
+	ToolCallID        *string  `json:"toolCallId"`
+	CreatedAt         int64    `json:"createdAt"`
+	AnsweredAt        *int64   `json:"answeredAt"`
 }
 
 type PreviewDetection struct {
@@ -308,21 +308,21 @@ type PreviewDetection struct {
 }
 
 type PreviewStatus struct {
-	ProjectID  string           `json:"projectId"`
-	Status     string           `json:"status"`
-	Command    string           `json:"command"`
-	Port       int              `json:"port"`
-	Cwd        string           `json:"cwd"`
-	Framework  string           `json:"framework"`
-	ProxyPort  *int             `json:"proxyPort"`
-	ProxyPath  *string          `json:"proxyPath"`
-	URL        *string          `json:"url"`
-	Output     string           `json:"output"`
-	Error      *string          `json:"error"`
-	Owned      bool             `json:"owned"`
-	Detected   PreviewDetection `json:"detected"`
-	StartedAt  *int64           `json:"startedAt"`
-	ReadyAt    *int64           `json:"readyAt"`
+	ProjectID string           `json:"projectId"`
+	Status    string           `json:"status"`
+	Command   string           `json:"command"`
+	Port      int              `json:"port"`
+	Cwd       string           `json:"cwd"`
+	Framework string           `json:"framework"`
+	ProxyPort *int             `json:"proxyPort"`
+	ProxyPath *string          `json:"proxyPath"`
+	URL       *string          `json:"url"`
+	Output    string           `json:"output"`
+	Error     *string          `json:"error"`
+	Owned     bool             `json:"owned"`
+	Detected  PreviewDetection `json:"detected"`
+	StartedAt *int64           `json:"startedAt"`
+	ReadyAt   *int64           `json:"readyAt"`
 }
 
 type ToolDef struct {
