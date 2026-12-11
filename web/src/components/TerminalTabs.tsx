@@ -22,43 +22,58 @@ function defaultState(): TerminalState {
 }
 
 function storageKey(projectId: string): string {
-  return `ks-terminals:${projectId}`
+  return `terminals:${projectId}`
 }
 
-function loadState(projectId: string): TerminalState {
-  try {
-    const raw = localStorage.getItem(storageKey(projectId))
-    if (!raw) return defaultState()
-    const parsed = JSON.parse(raw) as Partial<TerminalState>
-    const terminals = Array.isArray(parsed.terminals)
-      ? [...new Set(parsed.terminals.filter((id): id is number => Number.isInteger(id) && id > 0))]
-      : []
-    if (terminals.length === 0) return defaultState()
-    const active =
-      typeof parsed.active === 'number' && terminals.includes(parsed.active) ? parsed.active : terminals[0]
-    const max = Math.max(...terminals)
-    const nextId =
-      typeof parsed.nextId === 'number' && parsed.nextId > max ? Math.floor(parsed.nextId) : max + 1
-    return { terminals, active, nextId }
-  } catch {
-    return defaultState()
-  }
+function parseState(value: unknown): TerminalState {
+  if (!value || typeof value !== 'object') return defaultState()
+  const parsed = value as Partial<TerminalState>
+  const terminals = Array.isArray(parsed.terminals)
+    ? [...new Set(parsed.terminals.filter((id): id is number => Number.isInteger(id) && id > 0))]
+    : []
+  if (terminals.length === 0) return defaultState()
+  const active =
+    typeof parsed.active === 'number' && terminals.includes(parsed.active) ? parsed.active : terminals[0]
+  const max = Math.max(...terminals)
+  const nextId =
+    typeof parsed.nextId === 'number' && parsed.nextId > max ? Math.floor(parsed.nextId) : max + 1
+  return { terminals, active, nextId }
 }
 
 export function TerminalTabs({ projectId, active }: { projectId: string; active: boolean }) {
-  const [state, setState] = useState<TerminalState>(() => loadState(projectId))
+  const [state, setState] = useState<TerminalState>(defaultState)
   const [menu, setMenu] = useState<TabMenu | null>(null)
   const menuRef = useRef<HTMLDivElement | null>(null)
   const pressTimerRef = useRef<number | null>(null)
   const pressStartRef = useRef<{ x: number; y: number } | null>(null)
   const suppressClickRef = useRef(false)
+  const loadedRef = useRef(false)
 
   useEffect(() => {
-    try {
-      localStorage.setItem(storageKey(projectId), JSON.stringify(state))
-    } catch {
-      // ignore
+    let cancelled = false
+    loadedRef.current = false
+    void api
+      .getUiState()
+      .then((values) => {
+        if (cancelled) return
+        setState(parseState(values[storageKey(projectId)]))
+      })
+      .catch(() => {
+        // keep the default layout when the host is unavailable
+      })
+      .finally(() => {
+        if (!cancelled) loadedRef.current = true
+      })
+    return () => {
+      cancelled = true
     }
+  }, [projectId])
+
+  useEffect(() => {
+    if (!loadedRef.current) return
+    void api.putUiState(storageKey(projectId), state).catch(() => {
+      // ignore host persistence failures
+    })
   }, [projectId, state])
 
   useEffect(() => {

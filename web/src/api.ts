@@ -205,8 +205,21 @@ export const startProjectKnowledge = (projectId: string, modelId?: string) =>
 export const getProjectKnowledgeJob = (projectId: string) =>
   req<{ job: KnowledgeJob | null }>(`/api/projects/${projectId}/knowledge/summary/status`)
 
-export const startChatRun = (chatId: string, content: string, modelId: string) =>
-  req<{ ok: true; chatId: string; title?: string }>(`/api/chats/${chatId}/messages`, json('POST', { content, modelId }))
+export interface BrowserRunOverrides {
+  provider: { baseUrl: string; apiKey: string }
+  model: { id: string; name: string; modelId: string; contextWindow: number }
+}
+
+export const startChatRun = (
+  chatId: string,
+  content: string,
+  modelId: string,
+  overrides?: BrowserRunOverrides | null
+) =>
+  req<{ ok: true; chatId: string; title?: string }>(
+    `/api/chats/${chatId}/messages`,
+    json('POST', { content, modelId, ...(overrides ?? {}) })
+  )
 
 export const getChatRun = (chatId: string) =>
   req<{ active: boolean }>(`/api/chats/${chatId}/run`)
@@ -278,6 +291,10 @@ export const updateModel = (
 export const updateModelContext = (id: string, contextWindow: number) =>
   updateModel(id, { contextWindow })
 export const deleteModel = (id: string) => req<{ ok: true }>(`/api/models/${id}`, { method: 'DELETE' })
+
+export const getUiState = () => req<Record<string, unknown>>('/api/ui-state')
+export const putUiState = (key: string, value: unknown) =>
+  req<{ ok: true }>('/api/ui-state', json('PUT', { key, value }))
 
 export const getRetrySettings = () => req<RetrySettings>('/api/settings/retry')
 export const updateRetrySettings = (body: RetrySettings) =>
