@@ -157,24 +157,27 @@ func (m *Manager) List() []model.McpServerInfo {
 	sort.Strings(names)
 	out := []model.McpServerInfo{}
 	for _, name := range names {
-		cfg := m.servers[name]
-		info := model.McpServerInfo{
-			Name: name, Transport: cfg.Transport, Tools: m.tools[name],
-			Status: m.status[name], Error: m.errs[name],
-			InstallCommand: cfg.InstallCommand, Projects: cfg.Projects,
-		}
-		if info.Tools == nil {
-			info.Tools = []model.McpToolInfo{}
-		}
-		if info.Status == "" {
-			info.Status = "stopped"
-		}
-		if cfg.Enabled != nil && !*cfg.Enabled {
-			info.Status = "disabled"
-		}
-		out = append(out, info)
+		out = append(out, m.infoLocked(name, m.servers[name]))
 	}
 	return out
+}
+
+func (m *Manager) infoLocked(name string, cfg ServerConfig) model.McpServerInfo {
+	info := model.McpServerInfo{
+		Name: name, Transport: cfg.Transport, Tools: m.tools[name],
+		Status: m.status[name], Error: m.errs[name],
+		InstallCommand: cfg.InstallCommand, Projects: cfg.Projects,
+	}
+	if info.Tools == nil {
+		info.Tools = []model.McpToolInfo{}
+	}
+	if info.Status == "" {
+		info.Status = "stopped"
+	}
+	if cfg.Enabled != nil && !*cfg.Enabled {
+		info.Status = "stopped"
+	}
+	return info
 }
 
 func (m *Manager) ListForProject(projectID string) []model.McpServerInfo {
@@ -194,10 +197,7 @@ func (m *Manager) Get(name string) (*model.McpServerDetail, error) {
 	if !ok {
 		return nil, apperr.NotFound("MCP server not found")
 	}
-	info := model.McpServerInfo{Name: name, Transport: cfg.Transport, Tools: m.tools[name], Status: m.status[name], Error: m.errs[name], InstallCommand: cfg.InstallCommand, Projects: cfg.Projects}
-	if info.Tools == nil {
-		info.Tools = []model.McpToolInfo{}
-	}
+	info := m.infoLocked(name, cfg)
 	return &model.McpServerDetail{
 		McpServerInfo: info, Command: cfg.Command, Args: nonNil(cfg.Args), Env: nonNilMap(cfg.Env),
 		Cwd: cfg.Cwd, URL: cfg.URL, Headers: nonNilMap(cfg.Headers), TimeoutMS: cfg.TimeoutMS,
@@ -211,7 +211,14 @@ func (m *Manager) Ready(projectID string) {
 		if cfg.Enabled != nil && !*cfg.Enabled {
 			continue
 		}
-		if !skills.Enabled(cfg.Projects, projectID) {
+		if cfg.Transport == "stdio" && strings.TrimSpace(cfg.Command) == "" {
+			m.status[name] = "error"
+			m.errs[name] = "stdio server requires command"
+			continue
+		}
+		if cfg.Transport != "stdio" && strings.TrimSpace(cfg.URL) == "" {
+			m.status[name] = "error"
+			m.errs[name] = "remote server requires url"
 			continue
 		}
 		names = append(names, name)
@@ -229,6 +236,14 @@ func (m *Manager) ensureTools(name string) {
 	if !ok || (cfg.Enabled != nil && !*cfg.Enabled) {
 		return
 	}
+	m.mu.Lock()
+	if m.status[name] == "starting" || m.status[name] == "ready" {
+		m.mu.Unlock()
+		return
+	}
+	m.status[name] = "starting"
+	m.errs[name] = ""
+	m.mu.Unlock()
 	tools, err := fetchTools(cfg)
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -510,9 +525,9 @@ func (m *Manager) Add(input map[string]any) (*model.McpServerDetail, error) {
 		obj[k] = v
 	}
 	cfg := parseServer(name, obj)
-	if cfg.Transport == "" {
+	if err := validateServer(cfg); err != nil {
 		m.mu.Unlock()
-		return nil, apperr.BadRequest("server needs a command (stdio) or a url (http/sse)")
+		return nil, err
 	}
 	m.servers[name] = cfg
 	err := m.writeLocked()
@@ -536,6 +551,10 @@ func (m *Manager) Update(name string, input map[string]any) (*model.McpServerDet
 	}
 	cfg := parseServer(name, merged)
 	cfg.Projects = skills.NormalizeProjects(merged["projects"])
+	if err := validateServer(cfg); err != nil {
+		m.mu.Unlock()
+		return nil, err
+	}
 	m.servers[name] = cfg
 	err := m.writeLocked()
 	m.mu.Unlock()
@@ -577,6 +596,22 @@ func (m *Manager) Install(name string, background bool) (map[string]any, error) 
 		return map[string]any{"ok": false, "output": out}, nil
 	}
 	return map[string]any{"ok": true, "output": out}, nil
+}
+
+func validateServer(cfg ServerConfig) error {
+	if cfg.Transport == "stdio" {
+		if strings.TrimSpace(cfg.Command) == "" {
+			return apperr.BadRequest("stdio MCP server requires command")
+		}
+		return nil
+	}
+	if strings.TrimSpace(cfg.URL) == "" {
+		return apperr.BadRequest("%s MCP server requires url", cfg.Transport)
+	}
+	if !strings.HasPrefix(cfg.URL, "http://") && !strings.HasPrefix(cfg.URL, "https://") {
+		return apperr.BadRequest("MCP server url must start with http:// or https://")
+	}
+	return nil
 }
 
 func (m *Manager) writeLocked() error {
