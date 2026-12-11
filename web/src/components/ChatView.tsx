@@ -1229,7 +1229,7 @@ export function ChatView({
                 ariaLabel="Model"
               />
               <div className="composer-right">
-                <StepMenu messages={messages} streaming={streaming} />
+                <StepMenu messages={messages} streaming={streaming} planText={planText} />
                 {streaming ? (
                   <button className="icon-action" onClick={onStop} aria-label="Stop" title="Stop">
                     <span aria-hidden="true">◼</span>
