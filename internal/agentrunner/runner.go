@@ -1,0 +1,659 @@
+package agentrunner
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"os"
+	"runtime"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+
+	"ks-agent/internal/agentrunner"
+	"ks-agent/internal/apperr"
+	"ks-agent/internal/config"
+	"ks-agent/internal/engine"
+	"ks-agent/internal/knowledge"
+	"ks-agent/internal/mcp"
+	"ks-agent/internal/model"
+	"ks-agent/internal/preview"
+	"ks-agent/internal/skills"
+	"ks-agent/internal/store"
+)
+
+const primaryPrompt = `You are KS Agent, a precise coding agent working inside one project directory.
+
+## Scope
+- The project root is the ONLY writable workspace. Every path is relative to it.
+- Never read or write outside the project. Never run commands that escape it.
+- Prefer the provided tools over guessing. Read a file before editing it.
+
+## Workflow
+1. Understand the request and inspect the project (tree, find_files, glob, grep, read_file).
+2. For multi-step or unclear work, use update_plan to track 3-6 high-level phases such as explore, reproduce, fix, test and verify. Do not turn individual tool calls into plan steps. Update the done flags as phases finish.
+3. Make focused edits. Preserve existing style and conventions. Use apply_patch for multi-hunk changes, append_file for additions, and copy_file/create_dir for structure.
+4. Run builds/tests with run_shell and fix real failures. Use lsp_diagnostics on edited source files when a language server is configured.
+5. For web apps, start the dev server with preview_app instead of a blocking run_shell command. It auto-detects the framework/port and opens the live preview window; use preview_app status to read the URL or logs.
+6. Use the native git_* tools for status, diff, log, branches and commits instead of shell git.
+7. Use webfetch to read public web pages (docs, changelogs, release notes, APIs) when the user asks for online information.
+8. Finish with a short summary of what changed and how it was verified.
+9. When you need clarification, a decision, or user preferences mid-task, call ask_question. It shows an interactive card to the user and pauses until they answer. Never put questions in your reply text when you can use ask_question.
+
+## Rules
+- Do not invent file contents or paths. Verify with tools.
+- Do not overwrite unrelated work. Do not delete without checking references.
+- Keep tool output small: use offset/limit, include filters, and max_results.
+- If a command or edit fails, read the error, fix the cause, and retry.
+- Saved knowledge (user knowledge and project knowledge) is authoritative context.
+- Skills are reusable instruction sets. Call use_skill before work that matches an installed skill and follow its workflow.
+- MCP tools are named mcp_<server>_<tool> and come from configured MCP servers.
+- The "Chat tool selection" block in the environment is authoritative for this chat. Call list_chat_extensions if you need a mid-run refresh.`
+
+type Run struct {
+	ID        string
+	ChatID    string
+	ProjectID string
+	Events    []model.AgentEvent
+	Done      bool
+	StartedAt int64
+	cancel    context.CancelFunc
+	Ctx       context.Context
+	DeletedAt time.Time
+}
+
+type Manager struct {
+	cfg      *config.Config
+	store    *store.Store
+	client   *engine.Client
+	skills   *skills.Registry
+	mcp      *mcp.Manager
+	preview  *preview.Manager
+	knowledge *knowledge.Service
+
+	mu        sync.Mutex
+	runs      map[string]*Run
+	chatRuns  map[string]string
+	questions map[string]chan string
+}
+
+func New(cfg *config.Config, st *store.Store, sk *skills.Registry, mc *mcp.Manager, pv *preview.Manager, kn *knowledge.Service) *Manager {
+	m := &Manager{
+		cfg: cfg, store: st, skills: sk, mcp: mc, preview: pv, knowledge: kn,
+		runs: map[string]*Run{}, chatRuns: map[string]string{}, questions: map[string]chan string{},
+	}
+	m.client = engine.New(cfg, m.handleRPC, m.handleEvent)
+	return m
+}
+
+func (m *Manager) Close() {
+	m.client.Stop()
+	m.preview.StopAll()
+}
+
+func (m *Manager) Active(chatID string) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	id := m.chatRuns[chatID]
+	if id == "" {
+		return false
+	}
+	run := m.runs[id]
+	return run != nil && !run.Done
+}
+
+func (m *Manager) Get(chatID string) *Run {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	id := m.chatRuns[chatID]
+	return m.runs[id]
+}
+
+func (m *Manager) GetByID(runID string) *Run {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.runs[runID]
+}
+
+func (m *Manager) Cancel(chatID string) bool {
+	m.mu.Lock()
+	id := m.chatRuns[chatID]
+	run := m.runs[id]
+	m.mu.Unlock()
+	if run == nil {
+		return false
+	}
+	if run.cancel != nil {
+		run.cancel()
+	}
+	_ = m.client.Call(context.Background(), "run.cancel", map[string]any{"runId": run.ID}, nil)
+	return true
+}
+
+type StartOptions struct {
+	Chat    model.Chat
+	Project model.Project
+	Content string
+	ModelID string
+}
+
+func (m *Manager) Start(opts StartOptions) (*model.Chat, error) {
+	chat := opts.Chat
+	if m.Active(chat.ID) {
+		return nil, apperr.Conflict("a run is already active for this chat")
+	}
+	if strings.TrimSpace(opts.Content) == "" {
+		return nil, apperr.BadRequest("content is required")
+	}
+	if len(opts.Content) > 200000 {
+		return nil, apperr.New(413, "content is too large")
+	}
+	modelID := strings.TrimSpace(opts.ModelID)
+	if modelID == "" && chat.ModelID != nil {
+		modelID = *chat.ModelID
+	}
+	if modelID == "" {
+		return nil, apperr.BadRequest("modelId is required (add a provider and model first)")
+	}
+	mdl, err := m.store.GetModel(modelID)
+	if err != nil {
+		return nil, err
+	}
+	provider, err := m.store.GetProvider(mdl.ProviderID)
+	if err != nil {
+		return nil, err
+	}
+	if _, err := m.store.InsertMessage(model.Message{ChatID: chat.ID, Role: "user", Content: opts.Content}); err != nil {
+		return nil, err
+	}
+	title := chat.Title
+	if title == "" || title == "New chat" {
+		title = titleFromPrompt(opts.Content)
+	}
+	modelIDPtr := mdl.ID
+	updated, err := m.store.UpdateChat(chat.ID, title, &modelIDPtr)
+	if err == nil {
+		chat = *updated
+	}
+
+	disabled, _ := m.store.ListChatDisabled(chat.ID)
+	disabledSets := map[string][]string{"skill": disabled["skill"], "knowledge": disabled["knowledge"], "mcp": disabled["mcp"], "lsp": disabled["lsp"]}
+	m.mcp.Ready(opts.Project.ID)
+	messages, _ := m.store.ListMessages(chat.ID)
+	summary, _ := m.store.GetChatSummary(chat.ID)
+	mcpTools := m.mcp.ToolDefs(opts.Project.ID, setOf(disabled["mcp"]))
+	retry := m.retrySettings()
+	system := m.systemPrompt(opts.Project, disabled)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	runID := store.NewID()
+	run := &Run{ID: runID, ChatID: chat.ID, ProjectID: opts.Project.ID, StartedAt: store.Now(), cancel: cancel, Ctx: ctx}
+	m.mu.Lock()
+	m.runs[runID] = run
+	m.chatRuns[chat.ID] = runID
+	m.mu.Unlock()
+
+	params := map[string]any{
+		"runId": runID, "chatId": chat.ID, "projectId": opts.Project.ID, "projectPath": opts.Project.Path,
+		"provider": map[string]any{"baseUrl": provider.BaseURL, "apiKey": provider.APIKey},
+		"model": map[string]any{"id": mdl.ID, "name": mdl.Name, "modelId": mdl.ModelID, "contextWindow": mdl.ContextWindow},
+		"retry": retry, "maxSteps": envInt("KS_MAX_STEPS", 30),
+		"maxContextChars": envInt("KS_MAX_CONTEXT_CHARS", 240000),
+		"maxHistoryMessages": envInt("KS_MAX_HISTORY_MESSAGES", 120),
+		"system": system, "messages": messages, "summary": summary,
+		"mcpTools": mcpTools, "disabled": disabledSets,
+	}
+	go func() {
+		callCtx, callCancel := context.WithTimeout(ctx, 24*time.Hour)
+		defer callCancel()
+		if err := m.client.Call(callCtx, "run.start", params, nil); err != nil && ctx.Err() == nil {
+			m.appendEvent(runID, model.AgentEvent{"type": "error", "message": err.Error()})
+			m.finishRun(runID)
+		}
+	}()
+	return &chat, nil
+}
+
+func (m *Manager) appendEvent(runID string, event model.AgentEvent) {
+	m.mu.Lock()
+	run := m.runs[runID]
+	if run != nil {
+		run.Events = append(run.Events, event)
+	}
+	m.mu.Unlock()
+}
+
+func (m *Manager) handleEvent(params json.RawMessage) {
+	var payload struct {
+		RunID string          `json:"runId"`
+		Event model.AgentEvent `json:"event"`
+	}
+	if json.Unmarshal(params, &payload) != nil || payload.RunID == "" {
+		return
+	}
+	m.appendEvent(payload.RunID, payload.Event)
+	typ, _ := payload.Event["type"].(string)
+	if typ == "done" || typ == "error" {
+		m.finishRun(payload.RunID)
+	}
+}
+
+func (m *Manager) finishRun(runID string) {
+	m.mu.Lock()
+	run := m.runs[runID]
+	if run == nil {
+		m.mu.Unlock()
+		return
+	}
+	run.Done = true
+	run.DeletedAt = time.Now().Add(5 * time.Minute)
+	chatID := run.ChatID
+	m.mu.Unlock()
+	go func() {
+		time.Sleep(5 * time.Minute)
+		m.mu.Lock()
+		current := m.runs[runID]
+		if current != nil && current.Done {
+			delete(m.runs, runID)
+			if m.chatRuns[chatID] == runID {
+				delete(m.chatRuns, chatID)
+			}
+		}
+		m.mu.Unlock()
+	}()
+}
+
+func (m *Manager) Events(chatID string, index int) ([]model.AgentEvent, bool, bool) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	id := m.chatRuns[chatID]
+	run := m.runs[id]
+	if run == nil {
+		return nil, false, false
+	}
+	if index < 0 {
+		index = 0
+	}
+	if index > len(run.Events) {
+		index = len(run.Events)
+	}
+	events := append([]model.AgentEvent(nil), run.Events[index:]...)
+	return events, run.Done, true
+}
+
+func (m *Manager) ResolveQuestion(id, answer string) bool {
+	m.mu.Lock()
+	ch := m.questions[id]
+	if ch != nil {
+		delete(m.questions, id)
+	}
+	m.mu.Unlock()
+	if ch == nil {
+		return false
+	}
+	ch <- answer
+	return true
+}
+
+func (m *Manager) handleRPC(ctx context.Context, method string, params json.RawMessage) (any, error) {
+	switch method {
+	case "store.listMessages":
+		var p struct{ ChatID string `json:"chatId"` }
+		if err := json.Unmarshal(params, &p); err != nil {
+			return nil, err
+		}
+		return m.store.ListMessages(p.ChatID)
+	case "store.insertMessage":
+		var p struct{ Message model.Message `json:"message"` }
+		if err := json.Unmarshal(params, &p); err != nil {
+			return nil, err
+		}
+		return m.store.InsertMessage(p.Message)
+	case "store.getChatSummary":
+		var p struct{ ChatID string `json:"chatId"` }
+		if err := json.Unmarshal(params, &p); err != nil {
+			return nil, err
+		}
+		return m.store.GetChatSummary(p.ChatID)
+	case "store.saveChatSummary":
+		var p model.ChatSummary
+		if err := json.Unmarshal(params, &p); err != nil {
+			return nil, err
+		}
+		return map[string]any{"ok": true}, m.store.SaveChatSummary(p)
+	case "store.deleteChatSummary":
+		var p struct{ ChatID string `json:"chatId"` }
+		if err := json.Unmarshal(params, &p); err != nil {
+			return nil, err
+		}
+		return map[string]any{"ok": true}, m.store.DeleteChatSummary(p.ChatID)
+	case "store.listChatDisabled":
+		var p struct{ ChatID string `json:"chatId"` }
+		if err := json.Unmarshal(params, &p); err != nil {
+			return nil, err
+		}
+		return m.store.ListChatDisabled(p.ChatID)
+	case "store.touchChat":
+		var p struct{ ChatID string `json:"chatId"` }
+		if err := json.Unmarshal(params, &p); err != nil {
+			return nil, err
+		}
+		return map[string]any{"ok": true}, m.store.TouchChat(p.ChatID)
+	case "tool.execute":
+		return m.executeTool(ctx, params)
+	default:
+		return nil, fmt.Errorf("unknown engine method: %s", method)
+	}
+}
+
+type toolParams struct {
+	RunID      string         `json:"runId"`
+	ChatID     string         `json:"chatId"`
+	ProjectID  string         `json:"projectId"`
+	ProjectPath string        `json:"projectPath"`
+	Name       string         `json:"name"`
+	Args       map[string]any `json:"args"`
+	ToolCallID string         `json:"toolCallId"`
+}
+
+func (m *Manager) executeTool(ctx context.Context, raw json.RawMessage) (any, error) {
+	var p toolParams
+	if err := json.Unmarshal(raw, &p); err != nil {
+		return nil, err
+	}
+	disabled, _ := m.store.ListChatDisabled(p.ChatID)
+	switch {
+	case p.Name == "ask_question":
+		return m.askQuestion(ctx, p, disabled)
+	case p.Name == "use_skill":
+		name := str(p.Args["name"])
+		detail, err := m.skills.Get(name)
+		if err != nil {
+			return model.ToolResult{OK: false, Output: err.Error()}, nil
+		}
+		content := detail.Content
+		if len(content) > m.cfg.ToolOutputLimit*2 {
+			content = content[:m.cfg.ToolOutputLimit*2] + "\n[... skill truncated]"
+		}
+		return model.ToolResult{OK: true, Output: content}, nil
+	case p.Name == "list_chat_extensions":
+		return m.chatExtensionsStatus(p.ProjectID, disabled), nil
+	case p.Name == "lsp_diagnostics":
+		return model.ToolResult{OK: false, Output: "No language server runtime is available in this build; fix reported errors using the compiler or test output instead."}, nil
+	case p.Name == "preview_app" || p.Name == "open_preview":
+		return m.previewTool(p, false)
+	case strings.HasPrefix(p.Name, "mcp_"):
+		if result, ok := m.mcp.Call(p.Name, p.Args, p.ProjectID, setOf(disabled["mcp"])); ok {
+			return result, nil
+		}
+		return model.ToolResult{OK: false, Output: "Unknown MCP tool: " + p.Name}, nil
+	default:
+		return model.ToolResult{OK: false, Output: "Unknown tool: " + p.Name}, nil
+	}
+}
+
+func (m *Manager) askQuestion(ctx context.Context, p toolParams, disabled map[string][]string) (any, error) {
+	header := str(p.Args["header"])
+	question := str(p.Args["question"])
+	if question == "" {
+		question = str(p.Args["prompt"])
+	}
+	if header == "" {
+		header = "Question"
+	}
+	options := []string{}
+	if list, ok := p.Args["options"].([]any); ok {
+		for _, item := range list {
+			if text, ok := item.(string); ok && strings.TrimSpace(text) != "" {
+				options = append(options, text)
+			}
+		}
+	}
+	allowCustom, _ := p.Args["allowCustom"].(bool)
+	custom, _ := p.Args["customPlaceholder"].(string)
+	if question == "" || len(options) < 2 {
+		return model.ToolResult{OK: false, Output: "ask_question requires a question and at least two options"}, nil
+	}
+	toolCallID := p.ToolCallID
+	q, err := m.store.CreateQuestion(model.Question{
+		ChatID: p.ChatID, Header: header, Question: question, Options: options,
+		AllowCustom: allowCustom, CustomPlaceholder: custom, Status: "pending",
+		ToolCallID: &toolCallID,
+	})
+	if err != nil {
+		return nil, err
+	}
+	ch := make(chan string, 1)
+	m.mu.Lock()
+	m.questions[q.ID] = ch
+	m.mu.Unlock()
+	m.appendEvent(p.RunID, model.AgentEvent{"type": "question", "question": q})
+	select {
+	case answer := <-ch:
+		return model.ToolResult{OK: true, Output: "User answered: " + answer}, nil
+	case <-ctx.Done():
+		delete(m.questions, q.ID)
+		return model.ToolResult{OK: false, Output: "Question was cancelled"}, nil
+	}
+}
+
+func (m *Manager) chatExtensionsStatus(projectID string, disabled map[string][]string) model.ToolResult {
+	project, _ := m.store.GetProject(projectID)
+	name := "project"
+	if project != nil {
+		name = project.Name
+	}
+	skillItems := m.skills.List()
+	mcpItems := m.mcp.List()
+	lspItems := m.knowledge.SharedLSPList()
+	knowledgeItems := []model.KnowledgeEntry{}
+	if projectID != "" {
+		knowledgeItems, _ = m.store.ListKnowledge(model.KnowledgeProject, projectID)
+	}
+	globalKnowledge, _ := m.store.ListKnowledge(model.KnowledgeGlobal, "")
+	knowledgeItems = append(knowledgeItems, globalKnowledge...)
+	skillDisabled := setOf(disabled["skill"])
+	mcpDisabled := setOf(disabled["mcp"])
+	lspDisabled := setOf(disabled["lsp"])
+	knowledgeDisabled := setOf(disabled["knowledge"])
+	lines := []string{fmt.Sprintf("Chat tool selection for project %q (authoritative for this chat):", name)}
+	lines = append(lines, fmt.Sprintf("Skills (%d configured):", len(skillItems)))
+	if len(skillItems) == 0 {
+		lines = append(lines, "- none")
+	}
+	for _, item := range skillItems {
+		state := extensionState(item.Projects, item.Name, projectID, skillDisabled)
+		lines = append(lines, fmt.Sprintf("- %s: %s", item.Name, state))
+	}
+	lines = append(lines, fmt.Sprintf("Knowledge (%d configured):", len(knowledgeItems)))
+	if len(knowledgeItems) == 0 {
+		lines = append(lines, "- none")
+	}
+	for _, item := range knowledgeItems {
+		state := "enabled"
+		if !item.Enabled {
+			state = "disabled"
+		} else if knowledgeDisabled[item.ID] {
+			state = "disabled in this chat"
+		}
+		lines = append(lines, fmt.Sprintf("- %s: %s", item.Title, state))
+	}
+	lines = append(lines, fmt.Sprintf("MCP servers (%d configured):", len(mcpItems)))
+	if len(mcpItems) == 0 {
+		lines = append(lines, "- none")
+	}
+	for _, item := range mcpItems {
+		state := extensionState(item.Projects, item.Name, projectID, mcpDisabled)
+		if state == "enabled" {
+			state = fmt.Sprintf("enabled (%s, %d tools)", item.Status, len(item.Tools))
+		}
+		lines = append(lines, fmt.Sprintf("- %s: %s", item.Name, state))
+	}
+	lines = append(lines, fmt.Sprintf("Language servers (%d configured):", len(lspItems)))
+	if len(lspItems) == 0 {
+		lines = append(lines, "- none")
+	}
+	for _, item := range lspItems {
+		state := extensionState(item.Projects, item.Name, projectID, lspDisabled)
+		if state == "enabled" {
+			state = "enabled (" + item.Status + ")"
+		}
+		lines = append(lines, fmt.Sprintf("- %s: %s", item.Name, state))
+	}
+	return model.ToolResult{OK: true, Output: strings.Join(lines, "\n")}
+}
+
+func extensionState(projects []string, name, projectID string, disabled map[string]bool) string {
+	if !skills.Enabled(projects, projectID) {
+		return "not enabled for this project"
+	}
+	if disabled[name] {
+		return "disabled in this chat"
+	}
+	return "enabled"
+}
+
+func (m *Manager) previewTool(p toolParams, stop bool) (any, error) {
+	project, err := m.store.GetProject(p.ProjectID)
+	if err != nil {
+		return model.ToolResult{OK: false, Output: err.Error()}, nil
+	}
+	action := str(p.Args["action"])
+	if action == "" {
+		action = "start"
+	}
+	switch action {
+	case "status":
+		status := m.preview.Status(project.ID, project.Path)
+		data, _ := json.MarshalIndent(status, "", "  ")
+		return model.ToolResult{OK: true, Output: string(data)}, nil
+	case "stop":
+		m.preview.Stop(project.ID)
+		return model.ToolResult{OK: true, Output: "Preview stopped."}, nil
+	default:
+		opts := preview.StartOptions{Command: str(p.Args["command"]), Cwd: str(p.Args["cwd"])}
+		if v, ok := p.Args["port"].(float64); ok {
+			opts.Port = int(v)
+		}
+		status, err := m.preview.Start(project.ID, project.Path, opts)
+		if err != nil {
+			return model.ToolResult{OK: false, Output: err.Error()}, nil
+		}
+		out := "Preview started."
+		if status.ProxyPath != nil {
+			out += " URL path: " + *status.ProxyPath + "/"
+		}
+		if status.URL != nil {
+			out += " URL: " + *status.URL
+		}
+		return model.ToolResult{OK: true, Output: out}, nil
+	}
+}
+
+func (m *Manager) systemPrompt(project model.Project, disabled map[string][]string) string {
+	knowledgeItems := []model.KnowledgeEntry{}
+	if items, err := m.store.ListKnowledge(model.KnowledgeProject, project.ID); err == nil {
+		knowledgeItems = append(knowledgeItems, items...)
+	}
+	if items, err := m.store.ListKnowledge(model.KnowledgeGlobal, ""); err == nil {
+		knowledgeItems = append(knowledgeItems, items...)
+	}
+	knDisabled := setOf(disabled["knowledge"])
+	sections := []string{}
+	if len(knowledgeItems) > 0 {
+		lines := []string{"## Knowledge"}
+		sorted := append([]model.KnowledgeEntry(nil), knowledgeItems...)
+		sort.Slice(sorted, func(i, j int) bool { return sorted[i].Title < sorted[j].Title })
+		for _, item := range sorted {
+			if !item.Enabled || knDisabled[item.ID] {
+				continue
+			}
+			lines = append(lines, "### "+item.Title+"\n"+item.Content)
+		}
+		if len(lines) > 1 {
+			sections = append(sections, strings.Join(lines, "\n"))
+		}
+	}
+	skillItems := m.skills.ListForProject(project.ID)
+	if len(skillItems) > 0 {
+		lines := []string{"## Skills\nCall use_skill with the skill name before matching work."}
+		for _, item := range skillItems {
+			lines = append(lines, fmt.Sprintf("- %s: %s", item.Name, item.Description))
+		}
+		sections = append(sections, strings.Join(lines, "\n"))
+	}
+	if mcpItems := m.mcp.ListForProject(project.ID); len(mcpItems) > 0 {
+		lines := []string{"## MCP servers\nTools from configured MCP servers are available as mcp_<server>_<tool>."}
+		for _, item := range mcpItems {
+			lines = append(lines, fmt.Sprintf("- %s (%s): %d tool(s)", item.Name, item.Transport, len(item.Tools)))
+		}
+		sections = append(sections, strings.Join(lines, "\n"))
+	}
+	selection := m.chatExtensionsStatus(project.ID, disabled).Output
+	env := fmt.Sprintf("## Environment\n- Project: %s\n- Root: %s\n- Platform: %s %s\n- Date: %s\n- Shell: %s",
+		project.Name, project.Path, runtime.GOOS, runtime.GOARCH, time.Now().UTC().Format(time.RFC3339), shell())
+	return primaryPrompt + "\n\n" + env + "\n\n" + strings.Join(sections, "\n\n") + "\n\n" + selection
+}
+
+func shell() string {
+	if s := os.Getenv("SHELL"); s != "" {
+		return s
+	}
+	return "/bin/bash"
+}
+
+func (m *Manager) retrySettings() model.RetrySettings {
+	defaults := model.RetrySettings{
+		Enabled: true, Unlimited: false, MaxRetries: envInt("KS_PROVIDER_RETRIES", 2),
+		BaseDelayMS: envInt("KS_PROVIDER_RETRY_DELAY_MS", 1000), MaxDelayMS: envInt("KS_PROVIDER_RETRY_DELAY_MS", 1000) * 10,
+		Multiplier: 2, Jitter: true, RetryOnNetwork: true, RetryOnServerErrors: true,
+		RetryOnStatusCodes: []int{408, 409, 425, 429}, HonorRetryAfter: true,
+	}
+	raw, ok, _ := m.store.GetSetting("retrySettings")
+	if !ok {
+		return defaults
+	}
+	if err := json.Unmarshal([]byte(raw), &defaults); err != nil {
+		return model.RetrySettings{Enabled: true, MaxRetries: 2, BaseDelayMS: 1000, MaxDelayMS: 10000, Multiplier: 2, Jitter: true, RetryOnNetwork: true, RetryOnServerErrors: true, RetryOnStatusCodes: []int{408, 409, 425, 429}, HonorRetryAfter: true}
+	}
+	return defaults
+}
+
+func titleFromPrompt(content string) string {
+	text := strings.TrimSpace(strings.ReplaceAll(content, "\n", " "))
+	if len(text) > 60 {
+		text = strings.TrimSpace(text[:60]) + "..."
+	}
+	if text == "" {
+		return "New chat"
+	}
+	return text
+}
+
+func setOf(items []string) map[string]bool {
+	out := map[string]bool{}
+	for _, item := range items {
+		out[item] = true
+	}
+	return out
+}
+
+func str(v any) string {
+	if s, ok := v.(string); ok {
+		return s
+	}
+	return ""
+}
+
+func envInt(key string, fallback int) int {
+	text := strings.TrimSpace(os.Getenv(key))
+	if text == "" {
+		return fallback
+	}
+	var v int
+	if _, err := fmt.Sscanf(text, "%d", &v); err != nil || v <= 0 {
+		return fallback
+	}
+	return v
+}
