@@ -32,8 +32,13 @@ var excludedDirs = map[string]bool{
 
 func CleanRelative(rel string) (string, error) {
 	rel = strings.TrimSpace(strings.ReplaceAll(rel, "\\", "/"))
-	rel = strings.TrimPrefix(rel, "/")
-	if rel == "" {
+	if strings.ContainsRune(rel, 0) {
+		return "", apperr.BadRequest("path contains a NUL byte")
+	}
+	if strings.HasPrefix(rel, "/") || (len(rel) >= 3 && rel[1] == ':' && (rel[2] == '/' || rel[2] == '\\')) {
+		return "", apperr.BadRequest("path escapes project")
+	}
+	if rel == "" || rel == "." {
 		return "", nil
 	}
 	clean := filepath.ToSlash(filepath.Clean(rel))
