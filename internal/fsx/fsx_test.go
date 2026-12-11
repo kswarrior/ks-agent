@@ -54,3 +54,27 @@ func TestReadWriteEditAndGrep(t *testing.T) {
 		t.Fatalf("listing = %#v, err = %v", listing, err)
 	}
 }
+
+func TestListSkipsSymlinks(t *testing.T) {
+	root := t.TempDir()
+	if err := Write(root, "visible.txt", "ok", false); err != nil {
+		t.Fatal(err)
+	}
+	outside := t.TempDir()
+	if err := os.WriteFile(filepath.Join(outside, "secret.txt"), []byte("secret"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(outside, "secret.txt"), filepath.Join(root, "file-link")); err != nil {
+		t.Skipf("symlink unavailable: %v", err)
+	}
+	if err := os.Symlink(outside, filepath.Join(root, "dir-link")); err != nil {
+		t.Skipf("symlink unavailable: %v", err)
+	}
+	listing, err := List(root, ".")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(listing.Entries) != 1 || listing.Entries[0].Name != "visible.txt" {
+		t.Fatalf("listing = %#v", listing.Entries)
+	}
+}
