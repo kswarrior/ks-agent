@@ -588,13 +588,6 @@ func (s *Server) generateKnowledge(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, 404, map[string]string{"error": "model not found"})
 			return
 		}
-	} else {
-		models, _ := s.store.ListModels()
-		if len(models) == 0 {
-			writeJSON(w, 400, map[string]string{"error": "modelId is required (add a provider and model first)"})
-			return
-		}
-		modelID = models[0].ID
 	}
 	if body["background"] == true || r.URL.Query().Get("background") == "true" {
 		job, err := s.knowledge.Start(*project, modelID)
@@ -605,12 +598,18 @@ func (s *Server) generateKnowledge(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 202, job)
 		return
 	}
-	job, err := s.knowledge.Start(*project, modelID)
+	ctx, cancel := context.WithTimeout(r.Context(), 120*time.Second)
+	defer cancel()
+	entry, err := s.knowledge.Generate(ctx, *project, modelID)
 	if err != nil {
+		if ctx.Err() != nil {
+			writeJSON(w, 504, map[string]string{"error": "project summary generation timed out"})
+			return
+		}
 		writeError(w, err)
 		return
 	}
-	writeJSON(w, 202, job)
+	writeJSON(w, 200, entry)
 }
 
 // Skills
