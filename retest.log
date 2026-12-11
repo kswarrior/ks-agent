@@ -238,3 +238,31 @@ Building Rust engine...
    Compiling tracing v0.1.44
    Compiling idna v1.1.0
    Compiling serde_derive v1.0.230
+   Compiling aho-corasick v1.1.5
+   Compiling rustls-webpki v0.103.17
+   Compiling futures-channel v0.3.34
+   Compiling ipnet v2.12.3
+   Compiling regex-syntax v0.8.12
+   Compiling base64 v0.23.1
+   Compiling tower-layer v0.3.3
+   Compiling serde_json v1.0.157
+   Compiling hyper-util v0.1.22
+   Compiling tokio-rustls v0.26.6
+   Compiling regex-automata v0.4.19
+   Compiling tower v0.5.3
+   Compiling url v2.5.9
+   Compiling webpki-roots v1.0.12
+   Compiling bitflags v2.13.2
+   Compiling log v0.4.35
+   Compiling ryu v1.0.23
+   Compiling futures-sink v0.3.34
+   Compiling tokio-util v0.7.20
+   Compiling serde_urlencoded v0.7.1
+   Compiling tower-http v0.6.11
+   Compiling hyper-rustls v0.27.10
+   Compiling http-body-util v0.1.5
+   Compiling bstr v1.14.0
+   Compiling base64 v0.22.1
+   Compiling reqwest v0.12.28
+   Compiling globset v0.4.22
+   Compiling regex v1.13.2
