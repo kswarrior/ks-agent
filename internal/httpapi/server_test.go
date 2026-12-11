@@ -168,6 +168,32 @@ func TestUiStateAndBrowserModelReferences(t *testing.T) {
 	}
 }
 
+func TestKnowledgeSummaryAcceptsBrowserOverrides(t *testing.T) {
+	h := testServer(t)
+	project := decode[map[string]any](t, request(t, h, "POST", "/api/projects", map[string]any{"name": "knowledge-demo"}))
+	projectID, _ := project["id"].(string)
+
+	if rec := request(t, h, "POST", "/api/projects/"+projectID+"/knowledge/summary", map[string]any{"modelId": "unknown-model"}); rec.Code != 404 {
+		t.Fatalf("unknown host model status = %d", rec.Code)
+	}
+	if rec := request(t, h, "POST", "/api/projects/"+projectID+"/knowledge/summary", map[string]any{
+		"modelId": "browser-model",
+		"provider": map[string]any{"baseUrl": "http://127.0.0.1:1/v1", "apiKey": "secret"},
+		"model":    map[string]any{"id": "browser-model", "name": "Browser", "modelId": "remote-model", "contextWindow": 128000},
+	}); rec.Code != 200 {
+		t.Fatalf("knowledge summary with overrides: %d %s", rec.Code, rec.Body.String())
+	}
+	entries := decode[[]map[string]any](t, request(t, h, "GET", "/api/projects/"+projectID+"/knowledge", nil))
+	if len(entries) != 1 || entries[0]["source"] != "generated" {
+		t.Fatalf("knowledge entries = %#v", entries)
+	}
+	providers := decode[[]map[string]any](t, request(t, h, "GET", "/api/providers", nil))
+	models := decode[[]map[string]any](t, request(t, h, "GET", "/api/models", nil))
+	if len(providers) != 0 || len(models) != 0 {
+		t.Fatalf("host providers/models changed: %#v %#v", providers, models)
+	}
+}
+
 func TestProviderKeyRedactionAndMCPLSPResponses(t *testing.T) {
 	h := testServer(t)
 	provider := decode[map[string]any](t, request(t, h, "POST", "/api/providers", map[string]any{"name": "mock", "baseUrl": "http://localhost:1/v1", "apiKey": "secret"}))
