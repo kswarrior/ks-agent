@@ -177,7 +177,7 @@ func TestKnowledgeSummaryAcceptsBrowserOverrides(t *testing.T) {
 		t.Fatalf("unknown host model status = %d", rec.Code)
 	}
 	if rec := request(t, h, "POST", "/api/projects/"+projectID+"/knowledge/summary", map[string]any{
-		"modelId": "browser-model",
+		"modelId":  "browser-model",
 		"provider": map[string]any{"baseUrl": "http://127.0.0.1:1/v1", "apiKey": "secret"},
 		"model":    map[string]any{"id": "browser-model", "name": "Browser", "modelId": "remote-model", "contextWindow": 128000},
 	}); rec.Code != 200 {
