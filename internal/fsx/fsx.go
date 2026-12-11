@@ -61,17 +61,27 @@ func Resolve(root, rel string) (string, error) {
 func isInside(root, child string) (bool, error) {
 	resolvedRoot, err := filepath.EvalSymlinks(root)
 	if err != nil {
-		resolvedRoot = root
+		resolvedRoot = filepath.Clean(root)
 	}
-	resolvedChild, err := filepath.EvalSymlinks(child)
-	if err != nil {
-		// The child may not exist yet; validate its nearest existing parent.
-		parent := filepath.Dir(child)
-		resolvedParent, perr := filepath.EvalSymlinks(parent)
-		if perr != nil {
-			return false, nil
+	resolvedChild := filepath.Clean(child)
+	if resolved, err := filepath.EvalSymlinks(child); err == nil {
+		resolvedChild = resolved
+	} else {
+		current := resolvedChild
+		rest := []string{}
+		for {
+			parent := filepath.Dir(current)
+			if parent == current {
+				return false, nil
+			}
+			rest = append([]string{filepath.Base(current)}, rest...)
+			if resolvedParent, err := filepath.EvalSymlinks(parent); err == nil {
+				parts := append([]string{resolvedParent}, rest...)
+				resolvedChild = filepath.Join(parts...)
+				break
+			}
+			current = parent
 		}
-		resolvedChild = filepath.Join(resolvedParent, filepath.Base(child))
 	}
 	rel, err := filepath.Rel(resolvedRoot, resolvedChild)
 	if err != nil {
