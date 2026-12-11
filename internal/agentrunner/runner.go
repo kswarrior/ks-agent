@@ -73,16 +73,17 @@ type Manager struct {
 	preview   *preview.Manager
 	knowledge *knowledge.Service
 
-	mu        sync.Mutex
-	runs      map[string]*Run
-	chatRuns  map[string]string
-	questions map[string]chan string
+	mu           sync.Mutex
+	runs         map[string]*Run
+	chatRuns     map[string]string
+	questions    map[string]chan string
+	questionRuns map[string]string
 }
 
 func New(cfg *config.Config, st *store.Store, sk *skills.Registry, mc *mcp.Manager, ls *lsp.Manager, pv *preview.Manager, kn *knowledge.Service) *Manager {
 	m := &Manager{
 		cfg: cfg, store: st, skills: sk, mcp: mc, lsp: ls, preview: pv, knowledge: kn,
-		runs: map[string]*Run{}, chatRuns: map[string]string{}, questions: map[string]chan string{},
+		runs: map[string]*Run{}, chatRuns: map[string]string{}, questions: map[string]chan string{}, questionRuns: map[string]string{},
 	}
 	m.client = engine.New(cfg, m.handleRPC, m.handleEvent)
 	kn.SetCompleter(m.Complete)
@@ -128,6 +129,24 @@ func (m *Manager) Cancel(chatID string) bool {
 	}
 	if run.cancel != nil {
 		run.cancel()
+	}
+	m.mu.Lock()
+	pending := []chan string{}
+	for qid, waiterRun := range m.questionRuns {
+		if waiterRun == run.ID {
+			if ch := m.questions[qid]; ch != nil {
+				pending = append(pending, ch)
+			}
+			delete(m.questionRuns, qid)
+			delete(m.questions, qid)
+		}
+	}
+	m.mu.Unlock()
+	for _, ch := range pending {
+		select {
+		case ch <- "":
+		default:
+		}
 	}
 	_ = m.client.Call(context.Background(), "run.cancel", map[string]any{"runId": run.ID}, nil)
 	return true
@@ -289,6 +308,7 @@ func (m *Manager) ResolveQuestion(id, answer string) bool {
 	ch := m.questions[id]
 	if ch != nil {
 		delete(m.questions, id)
+		delete(m.questionRuns, id)
 	}
 	m.mu.Unlock()
 	if ch == nil {
@@ -441,13 +461,20 @@ func (m *Manager) askQuestion(ctx context.Context, p toolParams, disabled map[st
 	ch := make(chan string, 1)
 	m.mu.Lock()
 	m.questions[q.ID] = ch
+	m.questionRuns[q.ID] = p.RunID
 	m.mu.Unlock()
 	m.appendEvent(p.RunID, model.AgentEvent{"type": "question", "question": q})
 	select {
 	case answer := <-ch:
+		if answer == "" {
+			return model.ToolResult{OK: false, Output: "Question was cancelled"}, nil
+		}
 		return model.ToolResult{OK: true, Output: "User answered: " + answer}, nil
 	case <-ctx.Done():
+		m.mu.Lock()
 		delete(m.questions, q.ID)
+		delete(m.questionRuns, q.ID)
+		m.mu.Unlock()
 		return model.ToolResult{OK: false, Output: "Question was cancelled"}, nil
 	}
 }
