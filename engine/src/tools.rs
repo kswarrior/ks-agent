@@ -193,6 +193,12 @@ pub fn defs() -> Vec<Value> {
     out.push(tool("websearch", "Search the web and return ranked results (title, URL, snippet).", json!({
         "query":{"type":"string"},"engine":{"type":"string"},"limit":{"type":"integer"},"timeout_ms":{"type":"integer"}
     }), &["query"]));
+    out.push(tool("use_skill", "Load the full instructions of an installed skill before work that matches it.", json!({
+        "name":{"type":"string"}
+    }), &["name"]));
+    out.push(tool("lsp_diagnostics", "Return language server diagnostics for a file or the project.", json!({
+        "path":{"type":"string"}
+    }), &[]));
     out.push(tool("ask_question", "Ask the user a question during execution. Renders an interactive card and pauses until answered.", json!({
         "header":{"type":"string"},"question":{"type":"string"},
         "options":{"type":"array","items":{"type":"string"}},"allow_custom":{"type":"boolean"},
