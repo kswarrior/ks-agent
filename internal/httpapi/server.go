@@ -411,6 +411,7 @@ func (s *Server) createProject(w http.ResponseWriter, r *http.Request) {
 		writeError(w, err)
 		return
 	}
+	_, _ = s.store.CreateChat(project.ID, "New chat", nil)
 	writeJSON(w, 201, project)
 }
 
@@ -443,9 +444,6 @@ func (s *Server) deleteProject(w http.ResponseWriter, r *http.Request) {
 	deleteFolder := r.URL.Query().Get("deleteFolder") == "true"
 	s.terminal.KillProject(project.ID)
 	s.preview.Stop(project.ID)
-	if v := s.runner.Get(""); v != nil {
-		_ = v
-	}
 	if err := s.store.DeleteProject(project.ID); err != nil {
 		writeError(w, err)
 		return
