@@ -128,8 +128,7 @@ func (c *Client) readLoop(stdout io.Reader) {
 		}
 		if msg.Method == "agent.event" {
 			if c.events != nil {
-				params := msg.Params
-				go c.events(params)
+				c.events(msg.Params)
 			}
 			continue
 		}

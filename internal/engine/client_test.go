@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"strings"
 	"testing"
 	"time"
 )
@@ -48,6 +49,48 @@ func TestHandleRequestWritesStringID(t *testing.T) {
 	}
 	if reply.ID != "r7" {
 		t.Fatalf("reply id = %q, want r7", reply.ID)
+	}
+}
+
+func TestReadLoopPreservesEventOrder(t *testing.T) {
+	pr, pw := io.Pipe()
+	var got []string
+	c := New(nil, nil, func(params json.RawMessage) {
+		var payload struct {
+			RunID string `json:"runId"`
+			Event struct {
+				Text string `json:"text"`
+			} `json:"event"`
+		}
+		if err := json.Unmarshal(params, &payload); err != nil {
+			t.Error(err)
+			return
+		}
+		got = append(got, payload.Event.Text)
+	})
+	go c.readLoop(pr)
+	for _, text := range []string{"Hel", "lo ", "wor", "ld!"} {
+		frame, err := json.Marshal(map[string]any{
+			"method": "agent.event",
+			"params": map[string]any{
+				"runId": "r1",
+				"event": map[string]any{"type": "token", "text": text},
+			},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := pw.Write(append(frame, '\n')); err != nil {
+			t.Fatal(err)
+		}
+	}
+	deadline := time.Now().Add(2 * time.Second)
+	for len(got) < 4 && time.Now().Before(deadline) {
+		time.Sleep(time.Millisecond)
+	}
+	_ = pw.Close()
+	if strings.Join(got, "") != "Hello world!" {
+		t.Fatalf("events reordered: %#v", got)
 	}
 }
 
