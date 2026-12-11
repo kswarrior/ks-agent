@@ -1,5 +1,4 @@
 use crate::context::{Message, ToolCall, ToolCallFunction};
-use crate::llm::{self, ProviderError};
 use crate::util;
 use regex::Regex;
 use serde_json::{json, Value};
@@ -485,7 +484,8 @@ struct Hunk {
 }
 
 fn parse_patch_hunks(patch: &str) -> Vec<Hunk> {
-    let lines: Vec<&str> = patch.replace("\r\n", "\n").split('\n').collect();
+    let normalized = patch.replace("\r\n", "\n");
+    let lines: Vec<&str> = normalized.split('\n').collect();
     let header = Regex::new(r"^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@").unwrap();
     let mut hunks = Vec::new();
     let mut index = 0;

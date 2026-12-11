@@ -2,7 +2,7 @@ use crate::util;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct ToolCallFunction {
     pub name: String,
     #[serde(default)]

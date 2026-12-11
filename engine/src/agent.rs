@@ -325,7 +325,7 @@ pub async fn run(
     params_value: Value,
     mut cancel: watch::Receiver<bool>,
 ) -> Result<(), String> {
-    let params: RunParams = match serde_json::from_value(params_value) {
+    let params: RunParams = match serde_json::from_value(params_value.clone()) {
         Ok(params) => params,
         Err(error) => {
             let run_id = params_value
@@ -421,10 +421,11 @@ pub async fn run(
             output_started.store(false, Ordering::SeqCst);
             let partial_ref = partial.clone();
             let started_ref = output_started.clone();
-            let engine_ref = engine.clone();
-            let run_id = params.run_id.clone();
-            let content_engine = engine_ref.clone();
-            let reasoning_engine = engine_ref.clone();
+            let content_engine = engine.clone();
+            let reasoning_engine = engine.clone();
+            let content_run_id = params.run_id.clone();
+            let reasoning_run_id = params.run_id.clone();
+            let started_for_stream = started_ref.clone();
             let result = llm::stream_completion(llm::StreamOptions {
                 base_url: &params.provider.base_url,
                 api_key: &params.provider.api_key,
@@ -440,12 +441,12 @@ pub async fn run(
                         value.push_str(text);
                     }
                     started_ref.store(true, Ordering::SeqCst);
-                    content_engine.emit(&run_id, json!({"type": "token", "text": text}));
+                    content_engine.emit(&content_run_id, json!({"type": "token", "text": text}));
                 })),
                 on_reasoning: Some(Box::new(move |text: &str| {
-                    reasoning_engine.emit(&run_id, json!({"type": "reasoning", "text": text}));
+                    reasoning_engine.emit(&reasoning_run_id, json!({"type": "reasoning", "text": text}));
                 })),
-                output_started: Some(started_ref),
+                output_started: Some(started_for_stream),
             })
             .await;
 
