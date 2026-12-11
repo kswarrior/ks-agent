@@ -11,11 +11,11 @@ import (
 	"sync"
 	"time"
 
-	"ks-agent/internal/agentrunner"
 	"ks-agent/internal/apperr"
 	"ks-agent/internal/config"
 	"ks-agent/internal/engine"
 	"ks-agent/internal/knowledge"
+	"ks-agent/internal/lsp"
 	"ks-agent/internal/mcp"
 	"ks-agent/internal/model"
 	"ks-agent/internal/preview"
@@ -64,12 +64,13 @@ type Run struct {
 }
 
 type Manager struct {
-	cfg      *config.Config
-	store    *store.Store
-	client   *engine.Client
-	skills   *skills.Registry
-	mcp      *mcp.Manager
-	preview  *preview.Manager
+	cfg       *config.Config
+	store     *store.Store
+	client    *engine.Client
+	skills    *skills.Registry
+	mcp       *mcp.Manager
+	lsp       *lsp.Manager
+	preview   *preview.Manager
 	knowledge *knowledge.Service
 
 	mu        sync.Mutex
@@ -78,12 +79,13 @@ type Manager struct {
 	questions map[string]chan string
 }
 
-func New(cfg *config.Config, st *store.Store, sk *skills.Registry, mc *mcp.Manager, pv *preview.Manager, kn *knowledge.Service) *Manager {
+func New(cfg *config.Config, st *store.Store, sk *skills.Registry, mc *mcp.Manager, ls *lsp.Manager, pv *preview.Manager, kn *knowledge.Service) *Manager {
 	m := &Manager{
-		cfg: cfg, store: st, skills: sk, mcp: mc, preview: pv, knowledge: kn,
+		cfg: cfg, store: st, skills: sk, mcp: mc, lsp: ls, preview: pv, knowledge: kn,
 		runs: map[string]*Run{}, chatRuns: map[string]string{}, questions: map[string]chan string{},
 	}
 	m.client = engine.New(cfg, m.handleRPC, m.handleEvent)
+	kn.SetCompleter(m.Complete)
 	return m
 }
 
@@ -197,11 +199,11 @@ func (m *Manager) Start(opts StartOptions) (*model.Chat, error) {
 	params := map[string]any{
 		"runId": runID, "chatId": chat.ID, "projectId": opts.Project.ID, "projectPath": opts.Project.Path,
 		"provider": map[string]any{"baseUrl": provider.BaseURL, "apiKey": provider.APIKey},
-		"model": map[string]any{"id": mdl.ID, "name": mdl.Name, "modelId": mdl.ModelID, "contextWindow": mdl.ContextWindow},
-		"retry": retry, "maxSteps": envInt("KS_MAX_STEPS", 30),
-		"maxContextChars": envInt("KS_MAX_CONTEXT_CHARS", 240000),
+		"model":    map[string]any{"id": mdl.ID, "name": mdl.Name, "modelId": mdl.ModelID, "contextWindow": mdl.ContextWindow},
+		"retry":    retry, "maxSteps": envInt("KS_MAX_STEPS", 30),
+		"maxContextChars":    envInt("KS_MAX_CONTEXT_CHARS", 240000),
 		"maxHistoryMessages": envInt("KS_MAX_HISTORY_MESSAGES", 120),
-		"system": system, "messages": messages, "summary": summary,
+		"system":             system, "messages": messages, "summary": summary,
 		"mcpTools": mcpTools, "disabled": disabledSets,
 	}
 	go func() {
@@ -226,7 +228,7 @@ func (m *Manager) appendEvent(runID string, event model.AgentEvent) {
 
 func (m *Manager) handleEvent(params json.RawMessage) {
 	var payload struct {
-		RunID string          `json:"runId"`
+		RunID string           `json:"runId"`
 		Event model.AgentEvent `json:"event"`
 	}
 	if json.Unmarshal(params, &payload) != nil || payload.RunID == "" {
@@ -299,19 +301,25 @@ func (m *Manager) ResolveQuestion(id, answer string) bool {
 func (m *Manager) handleRPC(ctx context.Context, method string, params json.RawMessage) (any, error) {
 	switch method {
 	case "store.listMessages":
-		var p struct{ ChatID string `json:"chatId"` }
+		var p struct {
+			ChatID string `json:"chatId"`
+		}
 		if err := json.Unmarshal(params, &p); err != nil {
 			return nil, err
 		}
 		return m.store.ListMessages(p.ChatID)
 	case "store.insertMessage":
-		var p struct{ Message model.Message `json:"message"` }
+		var p struct {
+			Message model.Message `json:"message"`
+		}
 		if err := json.Unmarshal(params, &p); err != nil {
 			return nil, err
 		}
 		return m.store.InsertMessage(p.Message)
 	case "store.getChatSummary":
-		var p struct{ ChatID string `json:"chatId"` }
+		var p struct {
+			ChatID string `json:"chatId"`
+		}
 		if err := json.Unmarshal(params, &p); err != nil {
 			return nil, err
 		}
@@ -323,19 +331,25 @@ func (m *Manager) handleRPC(ctx context.Context, method string, params json.RawM
 		}
 		return map[string]any{"ok": true}, m.store.SaveChatSummary(p)
 	case "store.deleteChatSummary":
-		var p struct{ ChatID string `json:"chatId"` }
+		var p struct {
+			ChatID string `json:"chatId"`
+		}
 		if err := json.Unmarshal(params, &p); err != nil {
 			return nil, err
 		}
 		return map[string]any{"ok": true}, m.store.DeleteChatSummary(p.ChatID)
 	case "store.listChatDisabled":
-		var p struct{ ChatID string `json:"chatId"` }
+		var p struct {
+			ChatID string `json:"chatId"`
+		}
 		if err := json.Unmarshal(params, &p); err != nil {
 			return nil, err
 		}
 		return m.store.ListChatDisabled(p.ChatID)
 	case "store.touchChat":
-		var p struct{ ChatID string `json:"chatId"` }
+		var p struct {
+			ChatID string `json:"chatId"`
+		}
 		if err := json.Unmarshal(params, &p); err != nil {
 			return nil, err
 		}
@@ -348,13 +362,13 @@ func (m *Manager) handleRPC(ctx context.Context, method string, params json.RawM
 }
 
 type toolParams struct {
-	RunID      string         `json:"runId"`
-	ChatID     string         `json:"chatId"`
-	ProjectID  string         `json:"projectId"`
-	ProjectPath string        `json:"projectPath"`
-	Name       string         `json:"name"`
-	Args       map[string]any `json:"args"`
-	ToolCallID string         `json:"toolCallId"`
+	RunID       string         `json:"runId"`
+	ChatID      string         `json:"chatId"`
+	ProjectID   string         `json:"projectId"`
+	ProjectPath string         `json:"projectPath"`
+	Name        string         `json:"name"`
+	Args        map[string]any `json:"args"`
+	ToolCallID  string         `json:"toolCallId"`
 }
 
 func (m *Manager) executeTool(ctx context.Context, raw json.RawMessage) (any, error) {
@@ -446,7 +460,7 @@ func (m *Manager) chatExtensionsStatus(projectID string, disabled map[string][]s
 	}
 	skillItems := m.skills.List()
 	mcpItems := m.mcp.List()
-	lspItems := m.knowledge.SharedLSPList()
+	lspItems := m.lsp.List()
 	knowledgeItems := []model.KnowledgeEntry{}
 	if projectID != "" {
 		knowledgeItems, _ = m.store.ListKnowledge(model.KnowledgeProject, projectID)
@@ -656,4 +670,28 @@ func envInt(key string, fallback int) int {
 		return fallback
 	}
 	return v
+}
+
+func (m *Manager) Complete(ctx context.Context, project model.Project, modelID, system, user string) (string, error) {
+	mdl, err := m.store.GetModel(modelID)
+	if err != nil {
+		return "", err
+	}
+	provider, err := m.store.GetProvider(mdl.ProviderID)
+	if err != nil {
+		return "", err
+	}
+	params := map[string]any{
+		"provider": map[string]any{"baseUrl": provider.BaseURL, "apiKey": provider.APIKey},
+		"model":    map[string]any{"modelId": mdl.ModelID, "contextWindow": mdl.ContextWindow},
+		"system":   system,
+		"user":     user,
+	}
+	var out struct {
+		Content string `json:"content"`
+	}
+	if err := m.client.Call(ctx, "llm.complete", params, &out); err != nil {
+		return "", err
+	}
+	return out.Content, nil
 }
