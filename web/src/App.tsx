@@ -643,7 +643,10 @@ export default function App() {
   const createChat = async () => {
     if (!activeProjectId) return
     try {
-      const chat = await api.createChat(activeProjectId, { modelId: modelId || null })
+      const chat = await api.createChat(activeProjectId, {
+        modelId: modelId || null,
+        clientModel: browserProviderStorage
+      })
       setChats((current) => [chat, ...current])
       setActiveChatId(chat.id)
       setMessages([])
@@ -654,7 +657,7 @@ export default function App() {
   }
 
   const saveChatDetails = async (chat: Chat, fields: { title: string; modelId: string | null }) => {
-    const updated = await api.updateChat(chat.id, fields)
+    const updated = await api.updateChat(chat.id, { ...fields, clientModel: browserProviderStorage })
     setChats((current) => current.map((entry) => (entry.id === updated.id ? updated : entry)))
     if (activeChatIdRef.current === updated.id) {
       setModelId(updated.modelId ?? '')
@@ -685,6 +688,13 @@ export default function App() {
 
   const send = async (content: string) => {
     if (!activeChat || !modelId || streaming) return
+    let overrides: api.BrowserRunOverrides | null = null
+    try {
+      overrides = providerStore.browserRunConfig(modelId)
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : String(caught))
+      return
+    }
     const chatId = activeChat.id
     const projectId = activeChat.projectId
     detachRun()
@@ -711,7 +721,7 @@ export default function App() {
     setMessages((current) => [...current, optimistic])
 
     try {
-      const started = await api.startChatRun(chatId, content, modelId)
+      const started = await api.startChatRun(chatId, content, modelId, overrides)
       const title = started.title
       if (title) {
         setChats((current) => current.map((entry) => (entry.id === chatId ? { ...entry, title } : entry)))
