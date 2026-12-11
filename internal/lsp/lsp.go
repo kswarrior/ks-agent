@@ -181,6 +181,7 @@ func (m *Manager) ListForProject(projectID string) []model.LspServerInfo {
 }
 
 func (m *Manager) Get(name string) (*model.LspServerDetail, error) {
+	name = strings.ToLower(strings.TrimSpace(name))
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	cfg, ok := m.servers[name]
@@ -200,7 +201,7 @@ func (m *Manager) Get(name string) (*model.LspServerDetail, error) {
 }
 
 func (m *Manager) Add(input map[string]any) (*model.LspServerDetail, error) {
-	name := strings.ToLower(str(input["name"]))
+	name := strings.ToLower(strings.TrimSpace(str(input["name"])))
 	if !nameRE.MatchString(name) {
 		return nil, apperr.BadRequest("invalid language server name")
 	}
@@ -210,7 +211,7 @@ func (m *Manager) Add(input map[string]any) (*model.LspServerDetail, error) {
 		return nil, apperr.Conflict("language server %q already exists", name)
 	}
 	cfg := parseServer(name, input)
-	if cfg.Command == "" {
+	if cfg.Command == "" || len(cfg.Command) > 2000 {
 		m.mu.Unlock()
 		return nil, apperr.BadRequest("language server requires command")
 	}
@@ -232,15 +233,12 @@ func (m *Manager) Add(input map[string]any) (*model.LspServerDetail, error) {
 }
 
 func (m *Manager) Update(name string, input map[string]any) (*model.LspServerDetail, error) {
+	name = strings.ToLower(strings.TrimSpace(name))
 	m.mu.Lock()
 	old, ok := m.servers[name]
 	if !ok {
 		m.mu.Unlock()
 		return nil, apperr.NotFound("language server not found")
-	}
-	if err := validateInput(input); err != nil {
-		m.mu.Unlock()
-		return nil, err
 	}
 	merged := map[string]any{
 		"command": old.Command, "args": old.Args, "extensions": old.Extensions,
@@ -250,8 +248,12 @@ func (m *Manager) Update(name string, input map[string]any) (*model.LspServerDet
 	for k, v := range input {
 		merged[k] = v
 	}
+	if err := validateInput(merged); err != nil {
+		m.mu.Unlock()
+		return nil, err
+	}
 	cfg := parseServer(name, merged)
-	if cfg.Command == "" {
+	if cfg.Command == "" || len(cfg.Command) > 2000 {
 		m.mu.Unlock()
 		return nil, apperr.BadRequest("language server requires command")
 	}
@@ -269,6 +271,7 @@ func (m *Manager) Update(name string, input map[string]any) (*model.LspServerDet
 }
 
 func (m *Manager) Delete(name string) error {
+	name = strings.ToLower(strings.TrimSpace(name))
 	m.mu.Lock()
 	if _, ok := m.servers[name]; !ok {
 		m.mu.Unlock()
@@ -281,6 +284,7 @@ func (m *Manager) Delete(name string) error {
 }
 
 func (m *Manager) Install(name string) (map[string]any, error) {
+	name = strings.ToLower(strings.TrimSpace(name))
 	m.mu.Lock()
 	cfg, ok := m.servers[name]
 	m.mu.Unlock()
