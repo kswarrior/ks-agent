@@ -261,6 +261,8 @@ export function SettingsModal({
   const [editingModelId, setEditingModelId] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
+  const [securityBusy, setSecurityBusy] = useState(false)
+  const [securityNotice, setSecurityNotice] = useState<string | null>(null)
   const [retrySettings, setRetrySettings] = useState<RetrySettings | null>(null)
   const [retryDraft, setRetryDraft] = useState<RetrySettings | null>(null)
   const [retryCodes, setRetryCodes] = useState('')
@@ -418,6 +420,24 @@ export function SettingsModal({
     setTab(next)
     setView('list')
     setError(null)
+  }
+
+  const changeSecurityStorage = async (enabled: boolean) => {
+    setSecurityBusy(true)
+    setError(null)
+    setSecurityNotice(null)
+    try {
+      await onBrowserProviderStorageChange(enabled)
+      setSecurityNotice(
+        enabled
+          ? 'Providers and models are now stored in this browser. Existing entries were copied without API keys — re-enter each key on the Providers tab.'
+          : 'Providers and models are saved on the host again. Browser entries were merged into the host database.'
+      )
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : String(caught))
+    } finally {
+      setSecurityBusy(false)
+    }
   }
 
   const back = () => {
@@ -1068,6 +1088,54 @@ export function SettingsModal({
     </>
   )
 
+  const securityPanel = (
+    <>
+      <div className="settings-toolbar">
+        <h3>Security</h3>
+        {securityNotice && <span className="settings-saved">Saved</span>}
+      </div>
+      <div className="settings-card retry-master">
+        <div className="settings-card-main">
+          <strong>Store providers and models in this browser</strong>
+          <span className="muted small">
+            Off: providers, models and API keys are saved in the host SQLite database. On: they are saved in this
+            browser's localStorage and sent to the host only while a chat runs.
+          </span>
+        </div>
+        <label className="switch">
+          <input
+            type="checkbox"
+            checked={browserProviderStorage}
+            onChange={(event) => void changeSecurityStorage(event.target.checked)}
+            disabled={securityBusy}
+            aria-label="Store providers and models in this browser"
+          />
+          <span className="switch-track" aria-hidden="true" />
+        </label>
+      </div>
+      <div className="settings-section">
+        <h4>How it works</h4>
+        <p className="muted small">
+          With browser storage enabled, provider entries and model entries never touch the host database. Chat
+          runs send the selected provider endpoint and key with each request, and the host discards them when the
+          run ends.
+        </p>
+        <p className="muted small">
+          The first time you enable this, the host providers and models are copied into this browser without API
+          keys. Re-enter the keys on the Providers tab. Turning the option off merges browser entries back into the
+          host database.
+        </p>
+      </div>
+      {browserProviderStorage && (
+        <p className="muted small field-error">
+          Providers and models are currently browser-only. Other browsers will not see them until you add them
+          again or turn this option off.
+        </p>
+      )}
+      {securityNotice && <p className="muted small">{securityNotice}</p>}
+    </>
+  )
+
   return (
     <>
       <Modal title="Settings" onClose={onClose} wide fullHeight>
@@ -1103,6 +1171,14 @@ export function SettingsModal({
           aria-selected={tab === 'database'}
         >
           Database
+        </button>
+        <button
+          className={`settings-tab ${tab === 'security' ? 'active' : ''}`}
+          onClick={() => openTab('security')}
+          role="tab"
+          aria-selected={tab === 'security'}
+        >
+          Security
         </button>
       </div>
 
