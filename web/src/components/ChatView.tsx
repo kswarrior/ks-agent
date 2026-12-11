@@ -1,4 +1,5 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
+import * as api from '../api'
 import type {
   Chat,
   ChatExtensionsState,
@@ -709,6 +710,7 @@ export function ChatView({
   onOpenPreview: () => void
 }) {
   const [draft, setDraft] = useState('')
+  const [planText, setPlanText] = useState('')
   const [now, setNow] = useState(Date.now())
   const bottomRef = useRef<HTMLDivElement | null>(null)
   const messagesRef = useRef<HTMLDivElement | null>(null)
@@ -726,6 +728,26 @@ export function ChatView({
   useEffect(() => {
     setDraft('')
   }, [chat?.id])
+
+  useEffect(() => {
+    const projectId = project?.id
+    if (!projectId) {
+      setPlanText('')
+      return
+    }
+    let cancelled = false
+    void api
+      .readProjectFile(projectId, 'plan.md')
+      .then((file) => {
+        if (!cancelled) setPlanText(file.binary ? '' : file.content)
+      })
+      .catch(() => {
+        if (!cancelled) setPlanText('')
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [project?.id, messages])
 
   useEffect(() => {
     const composer = composerRef.current

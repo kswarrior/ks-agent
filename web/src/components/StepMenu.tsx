@@ -6,10 +6,27 @@ import { parseToolArgs } from '../toolDisplay'
 type PlanStep = { text: string; done: boolean }
 type PlanSnapshot = { title: string; steps: PlanStep[] }
 
+function planFromMarkdown(content: string): PlanSnapshot | null {
+  let title = 'Plan'
+  const steps: PlanStep[] = []
+  for (const line of content.split(/\r?\n/)) {
+    const heading = /^#\s+(.+?)\s*$/.exec(line)
+    if (heading && title === 'Plan') {
+      title = heading[1]
+      continue
+    }
+    const step = /^\s*[-*]\s+\[([ xX])\]\s+(.+?)\s*$/.exec(line)
+    if (!step) continue
+    const text = step[2].trim()
+    if (!text) continue
+    steps.push({ text, done: step[1].toLowerCase() === 'x' })
+  }
+  return steps.length > 0 ? { title, steps } : null
+}
+
 function latestPlan(messages: Message[]): PlanSnapshot | null {
   for (let index = messages.length - 1; index >= 0; index -= 1) {
     const message = messages[index]
-    if (message.role === 'user') break
     if (message.role !== 'assistant' || !message.toolCalls) continue
     for (let callIndex = message.toolCalls.length - 1; callIndex >= 0; callIndex -= 1) {
       const call = message.toolCalls[callIndex]
@@ -34,14 +51,25 @@ function latestPlan(messages: Message[]): PlanSnapshot | null {
   return null
 }
 
-export function StepMenu({ messages, streaming }: { messages: Message[]; streaming: boolean }) {
+export function StepMenu({
+  messages,
+  streaming,
+  planText = ''
+}: {
+  messages: Message[]
+  streaming: boolean
+  planText?: string
+}) {
   const [open, setOpen] = useState(false)
   const [rect, setRect] = useState<DOMRect | null>(null)
   const triggerRef = useRef<HTMLButtonElement | null>(null)
   const popupRef = useRef<HTMLDivElement | null>(null)
   const activeRef = useRef<HTMLLIElement | null>(null)
 
-  const plan = useMemo(() => latestPlan(messages), [messages])
+  const plan = useMemo(
+    () => planFromMarkdown(planText) ?? latestPlan(messages),
+    [messages, planText]
+  )
   const completedPlanSteps = plan?.steps.filter((step) => step.done).length ?? 0
   const activePlanIndex = plan && streaming ? plan.steps.findIndex((step) => !step.done) : -1
   const countLabel = plan ? `${completedPlanSteps}/${plan.steps.length}` : ''
