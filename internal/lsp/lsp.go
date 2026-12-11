@@ -66,7 +66,10 @@ func readConfig(file string) (map[string]ServerConfig, error) {
 	if err := json.Unmarshal(raw, &root); err != nil {
 		return nil, err
 	}
-	source, _ := root["lspServers"].(map[string]any)
+	source, _ := root["languageServers"].(map[string]any)
+	if source == nil {
+		source, _ = root["lspServers"].(map[string]any)
+	}
 	if source == nil {
 		source, _ = root["servers"].(map[string]any)
 	}
@@ -91,11 +94,24 @@ func readConfig(file string) (map[string]ServerConfig, error) {
 }
 
 func parseServer(name string, obj map[string]any) ServerConfig {
+	rawExtensions := obj["extensions"]
+	if rawExtensions == nil {
+		rawExtensions = obj["fileExtensions"]
+	}
+	extensions := normalizeExtensions(rawExtensions)
+	languageID := strings.TrimSpace(str(obj["languageId"]))
+	if languageID == "" && len(extensions) > 0 {
+		languageID = strings.TrimPrefix(extensions[0], ".")
+	}
+	installCommand := str(obj["installCommand"])
+	if installCommand == "" {
+		installCommand = str(obj["install"])
+	}
 	return ServerConfig{
-		Name: name, Command: str(obj["command"]), Args: strSlice(obj["args"]),
-		Extensions: normalizeExtensions(obj["extensions"]), LanguageID: str(obj["languageId"]),
+		Name: name, Command: strings.TrimSpace(str(obj["command"])), Args: strSlice(obj["args"]),
+		Extensions: extensions, LanguageID: languageID,
 		Env: strMap(obj["env"]), InitializationOptions: mapAny(obj["initializationOptions"]),
-		InstallCommand: str(obj["installCommand"]), Projects: skills.NormalizeProjects(obj["projects"]),
+		InstallCommand: strings.TrimSpace(installCommand), Projects: skills.NormalizeProjects(obj["projects"]),
 	}
 }
 
@@ -131,7 +147,7 @@ func (m *Manager) listLocked() []model.LspServerInfo {
 		cfg := m.servers[name]
 		status, errText := statusFor(cfg.Command)
 		out = append(out, model.LspServerInfo{
-			Name: name, Command: cfg.Command, Extensions: cfg.Extensions,
+			Name: name, Command: displayCommand(cfg), Extensions: cfg.Extensions,
 			LanguageID: cfg.LanguageID, InstallCommand: cfg.InstallCommand,
 			Status: status, Error: errText, Projects: cfg.Projects,
 		})
@@ -174,7 +190,7 @@ func (m *Manager) Get(name string) (*model.LspServerDetail, error) {
 	status, errText := statusFor(cfg.Command)
 	return &model.LspServerDetail{
 		LspServerInfo: model.LspServerInfo{
-			Name: name, Command: cfg.Command, Extensions: cfg.Extensions,
+			Name: name, Command: displayCommand(cfg), Extensions: cfg.Extensions,
 			LanguageID: cfg.LanguageID, InstallCommand: cfg.InstallCommand,
 			Status: status, Error: errText, Projects: cfg.Projects,
 		},
@@ -202,6 +218,10 @@ func (m *Manager) Add(input map[string]any) (*model.LspServerDetail, error) {
 		m.mu.Unlock()
 		return nil, apperr.BadRequest("language server requires extensions")
 	}
+	if err := validateInput(input); err != nil {
+		m.mu.Unlock()
+		return nil, err
+	}
 	m.servers[name] = cfg
 	err := m.writeLocked()
 	m.mu.Unlock()
@@ -218,6 +238,10 @@ func (m *Manager) Update(name string, input map[string]any) (*model.LspServerDet
 		m.mu.Unlock()
 		return nil, apperr.NotFound("language server not found")
 	}
+	if err := validateInput(input); err != nil {
+		m.mu.Unlock()
+		return nil, err
+	}
 	merged := map[string]any{
 		"command": old.Command, "args": old.Args, "extensions": old.Extensions,
 		"languageId": old.LanguageID, "env": old.Env, "initializationOptions": old.InitializationOptions,
@@ -227,6 +251,14 @@ func (m *Manager) Update(name string, input map[string]any) (*model.LspServerDet
 		merged[k] = v
 	}
 	cfg := parseServer(name, merged)
+	if cfg.Command == "" {
+		m.mu.Unlock()
+		return nil, apperr.BadRequest("language server requires command")
+	}
+	if len(cfg.Extensions) == 0 {
+		m.mu.Unlock()
+		return nil, apperr.BadRequest("language server requires extensions")
+	}
 	m.servers[name] = cfg
 	err := m.writeLocked()
 	m.mu.Unlock()
@@ -270,8 +302,92 @@ func (m *Manager) Install(name string) (map[string]any, error) {
 	return map[string]any{"ok": true, "output": text}, nil
 }
 
+func validateInput(obj map[string]any) error {
+	if raw, present := obj["args"]; present {
+		list, ok := listOfStrings(raw)
+		if !ok || len(list) > 100 {
+			return apperr.BadRequest("args must be an array of up to 100 strings")
+		}
+		for _, item := range list {
+			if len(item) > 4000 {
+				return apperr.BadRequest("args must be an array of up to 100 strings")
+			}
+		}
+	}
+	rawExtensions := obj["extensions"]
+	if rawExtensions == nil {
+		rawExtensions = obj["fileExtensions"]
+	}
+	if list, ok := listOfStrings(rawExtensions); !ok || len(list) == 0 || len(list) > 50 {
+		return apperr.BadRequest("extensions must be a non-empty array")
+	}
+	if raw, present := obj["env"]; present {
+		if err := validateStringMap(raw, "env"); err != nil {
+			return err
+		}
+	}
+	rawInstall := obj["installCommand"]
+	if rawInstall == nil {
+		rawInstall = obj["install"]
+	}
+	if rawInstall != nil {
+		text, ok := rawInstall.(string)
+		if !ok || len(text) > 2000 {
+			return apperr.BadRequest("installCommand must be a string of at most 2000 characters")
+		}
+	}
+	return nil
+}
+
+func listOfStrings(value any) ([]string, bool) {
+	switch list := value.(type) {
+	case []string:
+		return list, true
+	case []any:
+		out := make([]string, 0, len(list))
+		for _, item := range list {
+			text, ok := item.(string)
+			if !ok {
+				return nil, false
+			}
+			out = append(out, text)
+		}
+		return out, true
+	}
+	return nil, false
+}
+
+func validateStringMap(value any, label string) error {
+	var items map[string]any
+	switch m := value.(type) {
+	case map[string]any:
+		items = m
+	case map[string]string:
+		for key, text := range m {
+			if strings.TrimSpace(key) == "" || len(key) > 200 || len(text) > 4000 {
+				return apperr.BadRequest("%s must use non-empty string keys and values", label)
+			}
+		}
+		return nil
+	default:
+		return apperr.BadRequest("%s must be an object of string values", label)
+	}
+	for key, raw := range items {
+		text, ok := raw.(string)
+		if !ok || strings.TrimSpace(key) == "" || len(key) > 200 || len(text) > 4000 {
+			return apperr.BadRequest("%s must use non-empty string keys and values", label)
+		}
+	}
+	return nil
+}
+
+func displayCommand(cfg ServerConfig) string {
+	parts := append([]string{cfg.Command}, cfg.Args...)
+	return strings.Join(parts, " ")
+}
+
 func (m *Manager) writeLocked() error {
-	root := map[string]any{"lspServers": m.servers}
+	root := map[string]any{"languageServers": m.servers}
 	data, _ := json.MarshalIndent(root, "", "  ")
 	if err := os.MkdirAll(filepath.Dir(m.cfg.LSPFile), 0o755); err != nil {
 		return err
