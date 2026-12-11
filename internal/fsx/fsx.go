@@ -19,7 +19,7 @@ import (
 
 const (
 	MaxReadBytes   = 2 * 1024 * 1024
-	MaxWriteBytes  = 10 * 1024 * 1024
+	MaxWriteBytes  = 2 * 1024 * 1024
 	MaxSearchBytes = 5 * 1024 * 1024
 )
 
@@ -165,7 +165,7 @@ func Read(root, rel string) (*FileContent, error) {
 		return nil, apperr.BadRequest("path is a directory")
 	}
 	if info.Size() > MaxReadBytes {
-		return nil, apperr.BadRequest("file is too large to read")
+		return nil, apperr.New(413, "file too large to open")
 	}
 	data, err := os.ReadFile(full)
 	if err != nil {

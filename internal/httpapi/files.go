@@ -335,8 +335,12 @@ func (s *Server) uploadFiles(w http.ResponseWriter, r *http.Request) {
 	}
 	target, _ := fsx.Resolve(root, rel)
 	st, err := os.Stat(target)
-	if err != nil || !st.IsDir() {
-		writeJSON(w, 404, map[string]string{"error": "path not found or not a directory"})
+	if err != nil {
+		writeJSON(w, 404, map[string]string{"error": "path not found"})
+		return
+	}
+	if !st.IsDir() {
+		writeJSON(w, 400, map[string]string{"error": "target is not a directory"})
 		return
 	}
 	files := r.MultipartForm.File["file"]
