@@ -432,18 +432,26 @@ export default function App() {
         setChatSummary(savedSummary)
         setQuestions(savedQuestions)
         setMessagesLoading(false)
-        const status = await api.getChatRun(chatId)
-        if (subscription.cancelled || !status.active) return
+        let active = true
+        try {
+          active = (await api.getChatRun(chatId)).active
+        } catch {
+          active = true
+        }
+        if (subscription.cancelled) return
+        if (!active && !preserveLive) return
         setStreaming(true)
         if (!preserveLive) setLive({ content: '', reasoning: '', tools: [], step: 0 })
         else setLive((current) => current ?? { content: '', reasoning: '', tools: [], step: 0 })
-        await api.streamChatEvents(
-          chatId,
-          (event) => {
-            if (!subscription.cancelled) handleEvent(event)
-          },
-          controller.signal
-        )
+        const onEvent = (event: AgentEvent) => {
+          if (!subscription.cancelled) handleEvent(event)
+        }
+        let subscribed = false
+        for (let attempt = 0; attempt < 8 && !subscribed; attempt++) {
+          if (subscription.cancelled || controller.signal.aborted) return
+          subscribed = await api.streamChatEvents(chatId, onEvent, controller.signal)
+          if (!subscribed) await new Promise((resolve) => setTimeout(resolve, 250))
+        }
       } catch (caught) {
         if (!subscription.cancelled && !controller.signal.aborted) {
           setError(caught instanceof Error ? caught.message : String(caught))
