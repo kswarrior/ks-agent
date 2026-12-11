@@ -49,7 +49,7 @@ func New(cfg *config.Config, st *store.Store, sk *skills.Registry, mc *mcp.Manag
 func (s *Server) Handler() http.Handler { return s }
 
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	if strings.HasPrefix(r.URL.Path, "/preview/") || r.URL.Path == "/preview" {
+	if strings.HasPrefix(r.URL.Path, "/preview/") {
 		s.preview.Proxy().ServeHTTP(w, r)
 		return
 	}

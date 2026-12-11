@@ -344,10 +344,15 @@ func (s *Server) uploadFiles(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 400, map[string]string{"error": "no files in upload"})
 		return
 	}
+	const maxUploadBytes = 25 << 20
 	for _, header := range files {
 		name := filepath.Base(header.Filename)
 		if name == "" || name == "." || name == ".." || strings.ContainsAny(name, `/\`) {
 			writeJSON(w, 400, map[string]string{"error": "invalid file name"})
+			return
+		}
+		if header.Size > maxUploadBytes {
+			writeJSON(w, 400, map[string]string{"error": fmt.Sprintf("%q exceeds size limit", name)})
 			return
 		}
 	}
@@ -366,8 +371,13 @@ func (s *Server) uploadFiles(w http.ResponseWriter, r *http.Request) {
 		}
 		out, err := os.OpenFile(dest, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o644)
 		if err == nil {
-			_, err = io.Copy(out, io.LimitReader(in, 100<<20))
+			var written int64
+			written, err = io.Copy(out, io.LimitReader(in, maxUploadBytes+1))
 			out.Close()
+			if err == nil && written > maxUploadBytes {
+				_ = os.Remove(dest)
+				err = fmt.Errorf("%q exceeds size limit", name)
+			}
 		}
 		in.Close()
 		if err != nil {

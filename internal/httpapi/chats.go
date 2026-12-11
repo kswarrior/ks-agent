@@ -397,10 +397,11 @@ func (s *Server) stopRun(w http.ResponseWriter, r *http.Request) {
 		writeError(w, err)
 		return
 	}
-	if !s.runner.Cancel(chat.ID) {
+	if s.runner.Get(chat.ID) == nil {
 		writeJSON(w, 404, map[string]string{"error": "no active run"})
 		return
 	}
+	s.runner.Cancel(chat.ID)
 	writeJSON(w, 200, map[string]bool{"ok": true})
 }
 

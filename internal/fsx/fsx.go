@@ -117,10 +117,17 @@ func List(root, rel string) (*Listing, error) {
 	}
 	out := []FileEntry{}
 	for _, e := range entries {
+		if e.Type()&os.ModeSymlink != 0 {
+			continue
+		}
 		item := FileEntry{Name: e.Name(), Type: "file"}
 		if e.IsDir() {
 			item.Type = "dir"
-		} else if info, err := e.Info(); err == nil {
+		} else {
+			info, err := e.Info()
+			if err != nil || !info.Mode().IsRegular() {
+				continue
+			}
 			size := info.Size()
 			item.Size = &size
 		}
@@ -132,6 +139,9 @@ func List(root, rel string) (*Listing, error) {
 		}
 		return strings.ToLower(out[i].Name) < strings.ToLower(out[j].Name)
 	})
+	if len(out) > 2000 {
+		out = out[:2000]
+	}
 	return &Listing{Path: rel, Entries: out}, nil
 }
 

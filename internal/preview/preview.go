@@ -447,9 +447,6 @@ func (m *Manager) Session(id string) (*session, int, bool) {
 	defer m.mu.Unlock()
 	s := m.sessions[id]
 	if s == nil {
-		for _, candidate := range m.sessions {
-			return candidate, candidate.port, true
-		}
 		return nil, 0, false
 	}
 	return s, s.port, true
