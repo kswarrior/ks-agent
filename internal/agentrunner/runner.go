@@ -90,6 +90,7 @@ func New(cfg *config.Config, st *store.Store, sk *skills.Registry, mc *mcp.Manag
 	}
 	m.client = engine.New(cfg, m.handleRPC, m.handleEvent)
 	kn.SetCompleter(m.Complete)
+	kn.SetOverrideCompleter(m.CompleteWithOverride)
 	return m
 }
 
@@ -771,13 +772,32 @@ func envInt(key string, fallback int) int {
 }
 
 func (m *Manager) Complete(ctx context.Context, project model.Project, modelID, system, user string) (string, error) {
-	mdl, err := m.store.GetModel(modelID)
-	if err != nil {
-		return "", err
+	return m.complete(ctx, project, modelID, system, user, nil, nil)
+}
+
+func (m *Manager) CompleteWithOverride(ctx context.Context, project model.Project, modelID, system, user string, provider *model.Provider, mdl *model.ModelEntry) (string, error) {
+	if provider != nil && mdl != nil {
+		return m.complete(ctx, project, modelID, system, user, provider, mdl)
 	}
-	provider, err := m.store.GetProvider(mdl.ProviderID)
-	if err != nil {
-		return "", err
+	return m.complete(ctx, project, modelID, system, user, nil, nil)
+}
+
+func (m *Manager) complete(ctx context.Context, project model.Project, modelID, system, user string, providerOverride *model.Provider, modelOverride *model.ModelEntry) (string, error) {
+	var mdl *model.ModelEntry
+	var provider *model.Provider
+	if providerOverride != nil && modelOverride != nil {
+		mdl = modelOverride
+		provider = providerOverride
+	} else {
+		var err error
+		mdl, err = m.store.GetModel(modelID)
+		if err != nil {
+			return "", err
+		}
+		provider, err = m.store.GetProvider(mdl.ProviderID)
+		if err != nil {
+			return "", err
+		}
 	}
 	params := map[string]any{
 		"provider": map[string]any{"baseUrl": provider.BaseURL, "apiKey": provider.APIKey},

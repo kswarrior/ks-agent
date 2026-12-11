@@ -19,11 +19,14 @@ import (
 
 type Completer func(ctx context.Context, project model.Project, modelID, system, user string) (string, error)
 
+type OverrideCompleter func(ctx context.Context, project model.Project, modelID, system, user string, provider *model.Provider, mdl *model.ModelEntry) (string, error)
+
 type Service struct {
-	store *store.Store
-	mu    sync.Mutex
-	jobs  map[string]model.KnowledgeJob
-	run   Completer
+	store   *store.Store
+	mu      sync.Mutex
+	jobs    map[string]model.KnowledgeJob
+	run     Completer
+	runWith OverrideCompleter
 }
 
 func New(st *store.Store) *Service {
@@ -31,6 +34,8 @@ func New(st *store.Store) *Service {
 }
 
 func (s *Service) SetCompleter(run Completer) { s.run = run }
+
+func (s *Service) SetOverrideCompleter(run OverrideCompleter) { s.runWith = run }
 
 func (s *Service) Status(projectID string) *model.KnowledgeJob {
 	s.mu.Lock()
@@ -44,6 +49,10 @@ func (s *Service) Status(projectID string) *model.KnowledgeJob {
 }
 
 func (s *Service) Start(project model.Project, modelID string) (*model.KnowledgeJob, error) {
+	return s.StartWithOverride(project, modelID, nil, nil)
+}
+
+func (s *Service) StartWithOverride(project model.Project, modelID string, provider *model.Provider, mdl *model.ModelEntry) (*model.KnowledgeJob, error) {
 	s.mu.Lock()
 	if job, ok := s.jobs[project.ID]; ok && job.Status == model.KnowledgeJobRunning {
 		s.mu.Unlock()
@@ -53,10 +62,17 @@ func (s *Service) Start(project model.Project, modelID string) (*model.Knowledge
 	s.jobs[project.ID] = job
 	s.mu.Unlock()
 
+	var providerCopy *model.Provider
+	var modelCopy *model.ModelEntry
+	if provider != nil && mdl != nil {
+		p := *provider
+		m := *mdl
+		providerCopy, modelCopy = &p, &m
+	}
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 120*time.Second)
 		defer cancel()
-		entry, err := s.Generate(ctx, project, strings.TrimSpace(modelID))
+		entry, err := s.GenerateWithOverride(ctx, project, strings.TrimSpace(modelID), providerCopy, modelCopy)
 		s.mu.Lock()
 		current := s.jobs[project.ID]
 		current.FinishedAt = store.Now()
@@ -78,15 +94,28 @@ func (s *Service) Start(project model.Project, modelID string) (*model.Knowledge
 }
 
 func (s *Service) Generate(ctx context.Context, project model.Project, modelID string) (*model.KnowledgeEntry, error) {
+	return s.GenerateWithOverride(ctx, project, modelID, nil, nil)
+}
+
+func (s *Service) GenerateWithOverride(ctx context.Context, project model.Project, modelID string, provider *model.Provider, mdl *model.ModelEntry) (*model.KnowledgeEntry, error) {
 	snapshot := scanProject(project.Path)
 	content := deterministicSummary(project, snapshot)
 	modelID = strings.TrimSpace(modelID)
 	if modelID != "" {
-		if s.run == nil {
-			return nil, apperr.BadRequest("agent engine is not available")
-		}
 		user := fmt.Sprintf("Project name: %s\nProject root: %s\n\n## Project snapshot\n%s\n\nWrite the project knowledge summary now.", project.Name, project.Path, snapshot.Text)
-		generated, err := s.run(ctx, project, modelID, knowledgeSystemPrompt, user)
+		var generated string
+		var err error
+		if provider != nil && mdl != nil {
+			if s.runWith == nil {
+				return nil, apperr.BadRequest("agent engine is not available")
+			}
+			generated, err = s.runWith(ctx, project, modelID, knowledgeSystemPrompt, user, provider, mdl)
+		} else {
+			if s.run == nil {
+				return nil, apperr.BadRequest("agent engine is not available")
+			}
+			generated, err = s.run(ctx, project, modelID, knowledgeSystemPrompt, user)
+		}
 		if err != nil {
 			if ctx.Err() != nil {
 				return nil, ctx.Err()
