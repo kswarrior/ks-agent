@@ -1067,7 +1067,7 @@ func (s *Store) DeleteBackup(id string) error {
 	return err
 }
 
-func (s *Store) ImportChats(projectID string, chats []model.Chat, messages []model.Message) (int, int, error) {
+func (s *Store) ImportChats(projectID string, chats []model.Chat, messages []model.Message, summaries map[string]model.ChatSummary) (int, int, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	tx, err := s.db.Begin()
@@ -1075,37 +1075,115 @@ func (s *Store) ImportChats(projectID string, chats []model.Chat, messages []mod
 		return 0, 0, err
 	}
 	defer tx.Rollback()
+	now := Now()
 	chatCount, msgCount := 0, 0
 	seen := map[string]string{}
+	messageIDs := map[string]map[string]string{}
+	lastMessageID := map[string]string{}
 	for _, c := range chats {
 		newID := NewID()
 		seen[c.ID] = newID
 		title := strings.TrimSpace(c.Title)
 		if title == "" {
-			title = "New chat"
+			title = "Restored chat"
+		}
+		if runes := []rune(title); len(runes) > 120 {
+			title = string(runes[:120])
+		}
+		modelID := c.ModelID
+		if modelID != nil {
+			var exists int
+			if err := tx.QueryRow(`SELECT COUNT(*) FROM models WHERE id = ?`, *modelID).Scan(&exists); err != nil {
+				return 0, 0, err
+			}
+			if exists == 0 {
+				modelID = nil
+			}
+		}
+		createdAt := c.CreatedAt
+		if createdAt == 0 {
+			createdAt = now
+		}
+		updatedAt := c.UpdatedAt
+		if updatedAt == 0 {
+			updatedAt = createdAt
 		}
 		if _, err := tx.Exec(`INSERT INTO chats (id, project_id, title, model_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)`,
-			newID, projectID, title, c.ModelID, c.CreatedAt, c.UpdatedAt); err != nil {
+			newID, projectID, title, modelID, createdAt, updatedAt); err != nil {
 			continue
 		}
 		chatCount++
+		messageIDs[c.ID] = map[string]string{}
 	}
 	for _, m := range messages {
 		newChat, ok := seen[m.ChatID]
 		if !ok {
 			continue
 		}
-		calls, _ := json.Marshal(m.ToolCalls)
+		role := m.Role
+		if role != "system" && role != "user" && role != "assistant" && role != "tool" {
+			role = "user"
+		}
+		createdAt := m.CreatedAt
+		if createdAt == 0 {
+			createdAt = now
+		}
+		calls := normalizeImportedToolCalls(m.ToolCalls)
+		var callsJSON any
+		if len(calls) > 0 {
+			data, _ := json.Marshal(calls)
+			callsJSON = string(data)
+		}
+		newID := NewID()
 		if _, err := tx.Exec(`INSERT INTO messages (id, chat_id, role, content, tool_calls, tool_call_id, model_id, duration_ms, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-			NewID(), newChat, m.Role, m.Content, string(calls), m.ToolCallID, m.ModelID, m.DurationMS, m.CreatedAt); err != nil {
+			newID, newChat, role, m.Content, callsJSON, m.ToolCallID, m.ModelID, m.DurationMS, createdAt); err != nil {
 			return 0, 0, err
 		}
+		if m.ID != "" {
+			messageIDs[m.ChatID][m.ID] = newID
+		}
+		lastMessageID[m.ChatID] = newID
 		msgCount++
+	}
+	for sourceChatID, summary := range summaries {
+		newChat, ok := seen[sourceChatID]
+		if !ok || strings.TrimSpace(summary.Summary) == "" {
+			continue
+		}
+		covered := messageIDs[sourceChatID][summary.CoveredMessageID]
+		if covered == "" {
+			covered = lastMessageID[sourceChatID]
+		}
+		if covered == "" {
+			continue
+		}
+		updatedAt := summary.UpdatedAt
+		if updatedAt == 0 {
+			updatedAt = now
+		}
+		if _, err := tx.Exec(`INSERT INTO chat_summaries (chat_id, summary, covered_message_id, updated_at) VALUES (?, ?, ?, ?)`,
+			newChat, summary.Summary, covered, updatedAt); err != nil {
+			return 0, 0, err
+		}
 	}
 	if err := tx.Commit(); err != nil {
 		return 0, 0, err
 	}
 	return chatCount, msgCount, nil
+}
+
+func normalizeImportedToolCalls(calls []model.ToolCall) []model.ToolCall {
+	out := []model.ToolCall{}
+	for _, call := range calls {
+		if call.ID == "" || call.Function.Name == "" {
+			continue
+		}
+		if call.Type == "" {
+			call.Type = "function"
+		}
+		out = append(out, call)
+	}
+	return out
 }
 
 // Database management
