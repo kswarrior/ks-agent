@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import * as api from './api'
+import * as providerStore from './providerStore'
 import { ChatView } from './components/ChatView'
 import { ConfirmModal, Modal } from './components/Modal'
 import { ExtensionsModal } from './components/ExtensionsModal'
@@ -56,6 +57,15 @@ function updateLastStep(steps: RunStep[], update: (step: RunStep) => RunStep): R
   const next = steps.slice()
   next[next.length - 1] = update(next[next.length - 1])
   return next
+}
+
+function readActiveSelection(value: unknown): { projectId?: string; chatId?: string } {
+  if (!value || typeof value !== 'object') return {}
+  const record = value as Record<string, unknown>
+  return {
+    projectId: typeof record.projectId === 'string' ? record.projectId : undefined,
+    chatId: typeof record.chatId === 'string' ? record.chatId : undefined
+  }
 }
 
 export default function App() {

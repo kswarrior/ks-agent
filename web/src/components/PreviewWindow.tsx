@@ -212,19 +212,38 @@ export function PreviewWindow({
   }, [status])
 
   useEffect(() => {
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(geometry))
-    } catch {
-      // ignore storage failures
+    let cancelled = false
+    layoutLoaded.current = false
+    void api
+      .getUiState()
+      .then((values) => {
+        if (cancelled) return
+        if (values[STORAGE_KEY] !== undefined) setGeometry(parseGeometry(values[STORAGE_KEY]))
+        if (values[DEVICE_STORAGE_KEY] !== undefined) setDevice(parseDevice(values[DEVICE_STORAGE_KEY]))
+      })
+      .catch(() => {
+        // keep the default layout when the host is unavailable
+      })
+      .finally(() => {
+        if (!cancelled) layoutLoaded.current = true
+      })
+    return () => {
+      cancelled = true
     }
+  }, [])
+
+  useEffect(() => {
+    if (!layoutLoaded.current) return
+    void api.putUiState(STORAGE_KEY, geometry).catch(() => {
+      // ignore host persistence failures
+    })
   }, [geometry])
 
   useEffect(() => {
-    try {
-      localStorage.setItem(DEVICE_STORAGE_KEY, JSON.stringify(device))
-    } catch {
-      // ignore storage failures
-    }
+    if (!layoutLoaded.current) return
+    void api.putUiState(DEVICE_STORAGE_KEY, device).catch(() => {
+      // ignore host persistence failures
+    })
   }, [device])
 
   useEffect(() => {
