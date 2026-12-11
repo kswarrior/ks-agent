@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"ks-agent/internal/agentrunner"
-	"ks-agent/internal/apperr"
 	"ks-agent/internal/model"
 )
 
