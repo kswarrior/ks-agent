@@ -1295,6 +1295,8 @@ export function SettingsModal({
         retryPanel
       ) : tab === 'database' ? (
         databasePanel
+      ) : tab === 'security' ? (
+        securityPanel
       ) : (
         <>
           <div className="settings-toolbar">
