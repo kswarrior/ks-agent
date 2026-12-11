@@ -140,6 +140,34 @@ func TestProjectChatFileAndSettingsRoutes(t *testing.T) {
 	}
 }
 
+func TestUiStateAndBrowserModelReferences(t *testing.T) {
+	h := testServer(t)
+	project := decode[map[string]any](t, request(t, h, "POST", "/api/projects", map[string]any{"name": "ui-demo"}))
+	projectID, _ := project["id"].(string)
+	chats := decode[[]map[string]any](t, request(t, h, "GET", "/api/projects/"+projectID+"/chats", nil))
+	chatID, _ := chats[0]["id"].(string)
+
+	if rec := request(t, h, "PUT", "/api/ui-state", map[string]any{"key": "preview.window", "value": map[string]any{"x": 12, "y": 34, "width": 800, "height": 600}}); rec.Code != 200 {
+		t.Fatalf("put ui state: %d %s", rec.Code, rec.Body.String())
+	}
+	values := decode[map[string]any](t, request(t, h, "GET", "/api/ui-state", nil))
+	window, _ := values["preview.window"].(map[string]any)
+	if window["width"] != float64(800) {
+		t.Fatalf("ui state = %#v", values)
+	}
+
+	if rec := request(t, h, "PATCH", "/api/chats/"+chatID, map[string]any{"modelId": "browser-model", "clientModel": true}); rec.Code != 200 {
+		t.Fatalf("client model update: %d %s", rec.Code, rec.Body.String())
+	}
+	updated := decode[map[string]any](t, request(t, h, "GET", "/api/chats/"+chatID, nil))
+	if updated["modelId"] != "browser-model" {
+		t.Fatalf("chat = %#v", updated)
+	}
+	if rec := request(t, h, "PATCH", "/api/chats/"+chatID, map[string]any{"modelId": "unknown-model"}); rec.Code != 404 {
+		t.Fatalf("unknown host model status = %d", rec.Code)
+	}
+}
+
 func TestProviderKeyRedactionAndMCPLSPResponses(t *testing.T) {
 	h := testServer(t)
 	provider := decode[map[string]any](t, request(t, h, "POST", "/api/providers", map[string]any{"name": "mock", "baseUrl": "http://localhost:1/v1", "apiKey": "secret"}))
