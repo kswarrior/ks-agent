@@ -104,6 +104,9 @@ func TestProjectChatFileAndSettingsRoutes(t *testing.T) {
 	}
 	chatID, _ := chats[0]["id"].(string)
 
+	if rec := request(t, h, "POST", "/api/projects/"+projectID+"/files", map[string]any{"kind": "file", "path": "notes/a.txt"}); rec.Code != 201 {
+		t.Fatalf("create file: %d %s", rec.Code, rec.Body.String())
+	}
 	if rec := request(t, h, "PUT", "/api/projects/"+projectID+"/files/content", map[string]any{"path": "notes/a.txt", "content": "hello"}); rec.Code != 200 {
 		t.Fatalf("write file: %d %s", rec.Code, rec.Body.String())
 	}
