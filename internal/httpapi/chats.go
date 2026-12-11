@@ -323,13 +323,67 @@ func (s *Server) postMessage(w http.ResponseWriter, r *http.Request) {
 		writeError(w, err)
 		return
 	}
-	var body map[string]any
+	var body struct {
+		Content  string `json:"content"`
+		ModelID  string `json:"modelId"`
+		Provider *struct {
+			BaseURL string `json:"baseUrl"`
+			APIKey  string `json:"apiKey"`
+		} `json:"provider"`
+		Model *struct {
+			ID            string `json:"id"`
+			Name          string `json:"name"`
+			ModelID       string `json:"modelId"`
+			ContextWindow int64  `json:"contextWindow"`
+		} `json:"model"`
+	}
 	if !decodeJSON(w, r, &body) {
 		return
 	}
-	content := strVal(body["content"])
-	modelID := strVal(body["modelId"])
-	updated, err := s.runner.Start(agentrunner.StartOptions{Chat: *chat, Project: *project, Content: content, ModelID: modelID})
+	if (body.Provider == nil) != (body.Model == nil) {
+		writeJSON(w, 400, map[string]string{"error": "provider and model overrides must be sent together"})
+		return
+	}
+	modelID := strings.TrimSpace(body.ModelID)
+	var modelOverride *model.ModelEntry
+	var providerOverride *model.Provider
+	if body.Model != nil {
+		baseURL := strings.TrimRight(strings.TrimSpace(body.Provider.BaseURL), "/")
+		if !isHTTPURL(baseURL) {
+			writeJSON(w, 400, map[string]string{"error": "provider baseUrl must start with http:// or https://"})
+			return
+		}
+		if len(baseURL) > 500 || len(body.Provider.APIKey) > 10000 {
+			writeJSON(w, 413, map[string]string{"error": "provider fields are too large"})
+			return
+		}
+		modelName := strings.TrimSpace(body.Model.ModelID)
+		if modelName == "" {
+			writeJSON(w, 400, map[string]string{"error": "model modelId is required"})
+			return
+		}
+		if body.Model.ContextWindow < 1_000 || body.Model.ContextWindow > 10_000_000 {
+			writeJSON(w, 400, map[string]string{"error": "contextWindow must be between 1000 and 10000000"})
+			return
+		}
+		id := strings.TrimSpace(body.Model.ID)
+		if id == "" {
+			id = modelID
+		}
+		if modelID == "" {
+			modelID = id
+		}
+		name := safeName(body.Model.Name)
+		if name == "" {
+			name = modelName
+		}
+		modelOverride = &model.ModelEntry{ID: id, Name: name, ModelID: modelName, ContextWindow: body.Model.ContextWindow}
+		providerOverride = &model.Provider{BaseURL: baseURL, APIKey: body.Provider.APIKey}
+	}
+	updated, err := s.runner.Start(agentrunner.StartOptions{
+		Chat: *chat, Project: *project, Content: body.Content, ModelID: modelID,
+		ModelOverride: modelOverride, ProviderOverride: providerOverride,
+	})
 	if err != nil {
 		writeError(w, err)
 		return
