@@ -1,24 +1,20 @@
 import { useEffect, useState } from 'react'
 import { createPortal } from 'react-dom'
+import { getDatabaseSettings, getRetrySettings, moveDatabase, resetRetrySettings, updateRetrySettings } from '../api'
 import {
   createModel,
   createProvider,
   deleteModel,
   deleteProvider,
-  getDatabaseSettings,
-  getRetrySettings,
-  moveDatabase,
-  resetRetrySettings,
   updateModel,
   updateModelContext,
-  updateProvider,
-  updateRetrySettings
-} from '../api'
+  updateProvider
+} from '../providerStore'
 import type { DatabaseSettings, ModelEntry, ProviderPublic, RetrySettings } from '../types'
 import { Modal, PromptModal } from './Modal'
 import { SelectMenu } from './SelectMenu'
 
-type SettingsTab = 'providers' | 'models' | 'retry' | 'database'
+type SettingsTab = 'providers' | 'models' | 'retry' | 'database' | 'security'
 type SettingsView =
   | 'list'
   | 'provider-picker'
@@ -238,11 +234,15 @@ function ModelContextEditor({
 export function SettingsModal({
   providers,
   models,
+  browserProviderStorage,
+  onBrowserProviderStorageChange,
   onClose,
   onRefresh
 }: {
   providers: ProviderPublic[]
   models: ModelEntry[]
+  browserProviderStorage: boolean
+  onBrowserProviderStorageChange: (enabled: boolean) => Promise<void>
   onClose: () => void
   onRefresh: () => Promise<void>
 }) {

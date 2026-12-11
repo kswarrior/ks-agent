@@ -808,6 +808,12 @@ export default function App() {
     await Promise.all([refreshProviders(), refreshModels()])
   }
 
+  const changeBrowserProviderStorage = async (enabled: boolean) => {
+    await providerStore.setBrowserProviderStorage(enabled, { providers, models })
+    setBrowserProviderStorage(enabled)
+    await refreshSettings()
+  }
+
   return (
     <div className="app-shell">
       <Sidebar
@@ -902,6 +908,8 @@ export default function App() {
         <SettingsModal
           providers={providers}
           models={models}
+          browserProviderStorage={browserProviderStorage}
+          onBrowserProviderStorageChange={changeBrowserProviderStorage}
           onClose={() => setShowSettings(false)}
           onRefresh={refreshSettings}
         />
