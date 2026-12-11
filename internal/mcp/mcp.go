@@ -83,23 +83,43 @@ func readConfig(file string) (map[string]ServerConfig, error) {
 	if err := json.Unmarshal(raw, &root); err != nil {
 		return nil, err
 	}
-	source, _ := root["mcpServers"].(map[string]any)
+	source := root["mcpServers"]
 	if source == nil {
-		source, _ = root["servers"].(map[string]any)
-	}
-	if source == nil {
-		source = root
+		source = root["servers"]
 	}
 	out := map[string]ServerConfig{}
-	for name, rawCfg := range source {
-		obj, ok := rawCfg.(map[string]any)
-		if !ok {
-			continue
-		}
+	add := func(name string, obj map[string]any) {
 		cfg := parseServer(name, obj)
 		if cfg.Transport != "" {
 			out[name] = cfg
 		}
+	}
+	if list, ok := source.([]any); ok {
+		for _, rawCfg := range list {
+			obj, ok := rawCfg.(map[string]any)
+			if !ok {
+				continue
+			}
+			add(strings.ToLower(strings.TrimSpace(str(obj["name"]))), obj)
+		}
+		return out, nil
+	}
+	if sourceMap, ok := source.(map[string]any); ok {
+		for name, rawCfg := range sourceMap {
+			obj, ok := rawCfg.(map[string]any)
+			if !ok {
+				continue
+			}
+			add(name, obj)
+		}
+		return out, nil
+	}
+	for name, rawCfg := range root {
+		obj, ok := rawCfg.(map[string]any)
+		if !ok {
+			continue
+		}
+		add(name, obj)
 	}
 	return out, nil
 }
@@ -108,8 +128,8 @@ func parseServer(name string, obj map[string]any) ServerConfig {
 	if !nameRE.MatchString(name) {
 		return ServerConfig{}
 	}
-	command := str(obj["command"])
-	url := str(obj["url"])
+	command := strings.TrimSpace(str(obj["command"]))
+	url := strings.TrimSpace(str(obj["url"]))
 	transport := strings.ToLower(str(obj["transport"]))
 	if transport == "" {
 		transport = strings.ToLower(str(obj["type"]))
@@ -131,18 +151,28 @@ func parseServer(name string, obj map[string]any) ServerConfig {
 		}
 	}
 	timeout := int64(300000)
-	if v, ok := obj["timeoutMs"].(float64); ok && v >= 1000 {
+	if v, ok := obj["timeoutMs"].(float64); ok && v > 0 {
 		timeout = int64(v)
+	}
+	if timeout < 1000 {
+		timeout = 1000
+	}
+	if timeout > 900000 {
+		timeout = 900000
 	}
 	enabled := true
 	if v, ok := obj["enabled"].(bool); ok {
 		enabled = v
 	}
+	installCommand := str(obj["installCommand"])
+	if installCommand == "" {
+		installCommand = str(obj["install"])
+	}
 	return ServerConfig{
 		Name: name, Transport: transport, Command: command,
 		Args: strSlice(obj["args"]), Env: strMap(obj["env"]),
 		Cwd: str(obj["cwd"]), URL: url, Headers: strMap(obj["headers"]),
-		InstallCommand: str(obj["installCommand"]), Enabled: &enabled,
+		InstallCommand: strings.TrimSpace(installCommand), Enabled: &enabled,
 		TimeoutMS: timeout, Projects: skills.NormalizeProjects(obj["projects"]),
 	}
 }
@@ -511,9 +541,12 @@ func sseData(body []byte) []byte {
 }
 
 func (m *Manager) Add(input map[string]any) (*model.McpServerDetail, error) {
-	name := strings.ToLower(str(input["name"]))
+	name := strings.ToLower(strings.TrimSpace(str(input["name"])))
 	if !nameRE.MatchString(name) {
 		return nil, apperr.BadRequest("invalid MCP server name")
+	}
+	if err := validateInput(input); err != nil {
+		return nil, err
 	}
 	m.mu.Lock()
 	if _, exists := m.servers[name]; exists {
@@ -539,6 +572,13 @@ func (m *Manager) Add(input map[string]any) (*model.McpServerDetail, error) {
 }
 
 func (m *Manager) Update(name string, input map[string]any) (*model.McpServerDetail, error) {
+	name = strings.ToLower(strings.TrimSpace(name))
+	if !nameRE.MatchString(name) {
+		return nil, apperr.BadRequest("invalid MCP server name")
+	}
+	if err := validateInput(input); err != nil {
+		return nil, err
+	}
 	m.mu.Lock()
 	old, ok := m.servers[name]
 	if !ok {
@@ -565,6 +605,7 @@ func (m *Manager) Update(name string, input map[string]any) (*model.McpServerDet
 }
 
 func (m *Manager) Delete(name string) error {
+	name = strings.ToLower(strings.TrimSpace(name))
 	m.mu.Lock()
 	if _, ok := m.servers[name]; !ok {
 		m.mu.Unlock()
@@ -578,6 +619,7 @@ func (m *Manager) Delete(name string) error {
 }
 
 func (m *Manager) Install(name string, background bool) (map[string]any, error) {
+	name = strings.ToLower(strings.TrimSpace(name))
 	m.mu.Lock()
 	cfg, ok := m.servers[name]
 	m.mu.Unlock()
@@ -596,6 +638,86 @@ func (m *Manager) Install(name string, background bool) (map[string]any, error) 
 		return map[string]any{"ok": false, "output": out}, nil
 	}
 	return map[string]any{"ok": true, "output": out}, nil
+}
+
+func validateInput(obj map[string]any) error {
+	if raw, present := obj["args"]; present {
+		list, ok := listOfStrings(raw)
+		if !ok || len(list) > 100 {
+			return apperr.BadRequest("args must be an array of up to 100 strings")
+		}
+		for _, item := range list {
+			if len(item) > 4000 {
+				return apperr.BadRequest("args must be an array of up to 100 strings")
+			}
+		}
+	}
+	if raw, present := obj["env"]; present {
+		if err := validateStringMap(raw, "env"); err != nil {
+			return err
+		}
+	}
+	if raw, present := obj["headers"]; present {
+		if err := validateStringMap(raw, "headers"); err != nil {
+			return err
+		}
+	}
+	rawInstall := obj["installCommand"]
+	if rawInstall == nil {
+		rawInstall = obj["install"]
+	}
+	if rawInstall != nil {
+		text, ok := rawInstall.(string)
+		if !ok || len(text) > 2000 {
+			return apperr.BadRequest("installCommand must be a string of at most 2000 characters")
+		}
+	}
+	if len(strings.TrimSpace(str(obj["command"]))) > 2000 || len(strings.TrimSpace(str(obj["url"]))) > 4000 {
+		return apperr.BadRequest("command or url is too long")
+	}
+	return nil
+}
+
+func listOfStrings(value any) ([]string, bool) {
+	switch list := value.(type) {
+	case []string:
+		return list, true
+	case []any:
+		out := make([]string, 0, len(list))
+		for _, item := range list {
+			text, ok := item.(string)
+			if !ok {
+				return nil, false
+			}
+			out = append(out, text)
+		}
+		return out, true
+	}
+	return nil, false
+}
+
+func validateStringMap(value any, label string) error {
+	var items map[string]any
+	switch m := value.(type) {
+	case map[string]any:
+		items = m
+	case map[string]string:
+		for key, text := range m {
+			if strings.TrimSpace(key) == "" || len(key) > 200 || len(text) > 4000 {
+				return apperr.BadRequest("%s must use non-empty string keys and values", label)
+			}
+		}
+		return nil
+	default:
+		return apperr.BadRequest("%s must be an object of string values", label)
+	}
+	for key, raw := range items {
+		text, ok := raw.(string)
+		if !ok || strings.TrimSpace(key) == "" || len(key) > 200 || len(text) > 4000 {
+			return apperr.BadRequest("%s must use non-empty string keys and values", label)
+		}
+	}
+	return nil
 }
 
 func validateServer(cfg ServerConfig) error {
