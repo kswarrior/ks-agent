@@ -245,7 +245,11 @@ func (s *Service) Restore(project model.Project, id string) (*model.BackupRestor
 				summaries[mc.ID] = model.ChatSummary{ChatID: mc.ID, Summary: mc.Summary.Summary, CoveredMessageID: mc.Summary.CoveredMessageID, UpdatedAt: mc.Summary.UpdatedAt}
 			}
 		}
-		chats, messages, _ = s.Store.ImportChats(project.ID, chatList, msgList, summaries)
+		var err error
+		chats, messages, err = s.Store.ImportChats(project.ID, chatList, msgList, summaries)
+		if err != nil {
+			return nil, err
+		}
 	}
 	return &model.BackupRestoreResult{OK: true, Files: files, Chats: chats, Messages: messages}, nil
 }
@@ -357,6 +361,11 @@ func readManifest(file string) (bool, *manifest, error) {
 }
 
 func extractZip(root, file string) (int, *manifest, error) {
+	if info, err := os.Stat(file); err != nil {
+		return 0, nil, apperr.BadRequest("cannot open backup: %v", err)
+	} else if info.Size() > maxRestoreBytes {
+		return 0, nil, apperr.New(413, "the backup file is too large to restore")
+	}
 	zr, err := zip.OpenReader(file)
 	if err != nil {
 		return 0, nil, apperr.BadRequest("cannot open backup: %v", err)
@@ -366,12 +375,15 @@ func extractZip(root, file string) (int, *manifest, error) {
 	var total int64
 	var m *manifest
 	for _, entry := range zr.File {
-		name := filepath.ToSlash(entry.Name)
-		clean := filepath.Clean(filepath.FromSlash(name))
+		raw := strings.ReplaceAll(entry.Name, "\\", "/")
+		if raw == "" || strings.ContainsRune(raw, 0) || strings.HasPrefix(raw, "/") || isWindowsAbs(raw) || hasDotDotSegment(raw) {
+			return files, m, apperr.BadRequest("backup contains an unsafe path: %s", entry.Name)
+		}
+		clean := filepath.Clean(filepath.FromSlash(strings.TrimPrefix(raw, "./")))
 		target := filepath.Join(root, clean)
 		rel, err := filepath.Rel(root, target)
 		if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
-			return files, m, apperr.BadRequest("backup contains an unsafe path")
+			return files, m, apperr.BadRequest("backup contains an unsafe path: %s", entry.Name)
 		}
 		if entry.Name == manifestName {
 			rc, err := entry.Open()
@@ -506,6 +518,19 @@ func remoteFileName(u *url.URL, disposition, fallback string) string {
 		return segments[len(segments)-1]
 	}
 	return fallback
+}
+
+func isWindowsAbs(name string) bool {
+	return len(name) >= 3 && ((name[0] >= 'A' && name[0] <= 'Z') || (name[0] >= 'a' && name[0] <= 'z')) && name[1] == ':' && name[2] == '/'
+}
+
+func hasDotDotSegment(name string) bool {
+	for _, part := range strings.Split(name, "/") {
+		if part == ".." {
+			return true
+		}
+	}
+	return false
 }
 
 func sanitizeName(name string) string {
