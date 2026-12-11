@@ -1,0 +1,1233 @@
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
+import type {
+  Chat,
+  ChatExtensionsState,
+  ChatSummary,
+  ExtensionKind,
+  FailureInfo,
+  LiveState,
+  Message,
+  ModelEntry,
+  Project,
+  Question,
+  RetryStatus,
+  RunStep
+} from '../types'
+import {
+  absolutePath,
+  argsString,
+  describeTool,
+  parseToolArgs,
+  shortenPath,
+  toolLabel
+} from '../toolDisplay'
+import { ChatExtensionsMenu } from './ChatExtensionsMenu'
+import { Markdown } from './Markdown'
+import { MessageFooter } from './MessageFooter'
+import { ModelSelect } from './ModelSelect'
+import { QuestionList } from './QuestionCard'
+import { StepMenu } from './StepMenu'
+import { TerminalOutput } from './TerminalOutput'
+import { buildRunReports, RunReport, type RunReportEntry } from './RunReport'
+
+const DEFAULT_CONTEXT_WINDOW = 128_000
+const CONTEXT_WARNING_RATIO = 0.6
+const CONTEXT_DANGER_RATIO = 0.85
+const MESSAGE_OVERHEAD_CHARS = 16
+const CONTINUE_PROMPT =
+  'Continue the previous task from where you left off. Do not repeat work that is already complete; finish the remaining steps and verify the result.'
+
+function recheckPrompt(task: string): string {
+  return `Recheck this completed task: ${task}\n\nInspect the current project, run the relevant typecheck/build/tests, and verify the feature or app still works. Fix any issues you find, then report what you checked and the result. Do not redo work that is already complete.`
+}
+
+function previewPrompt(task: string): string {
+  return `Open the live preview for the web app from this task: ${task}\n\nUse the preview_app or open_preview tool with the port the app runs on. If the dev server is not running, start it first, then make sure the preview window is open. If this task was not a web app, say so instead of starting a server.`
+}
+
+function formatTokens(value: number): string {
+  if (value >= 1_000_000) return `${(value / 1_000_000).toFixed(value % 1_000_000 === 0 ? 0 : 1)}M`
+  if (value >= 1_000) return `${(value / 1_000).toFixed(value >= 100_000 ? 0 : 1)}k`
+  return String(value)
+}
+
+function estimateContextTokens(
+  messages: Message[],
+  live: LiveState | null,
+  summary: ChatSummary | null
+): number {
+  let chars = 0
+  let visible = messages
+  if (summary) {
+    const cutoff = summary.coveredMessageId
+      ? messages.findIndex((message) => message.id === summary.coveredMessageId)
+      : -1
+    if (!summary.coveredMessageId || cutoff >= 0) {
+      if (cutoff >= 0) visible = messages.slice(cutoff + 1)
+      chars += summary.summary.length + MESSAGE_OVERHEAD_CHARS
+    }
+  }
+  for (const message of visible) {
+    chars += message.content.length + MESSAGE_OVERHEAD_CHARS
+    if (message.toolCalls) chars += JSON.stringify(message.toolCalls).length
+  }
+  if (live) {
+    chars += live.content.length
+    for (const tool of live.tools) {
+      chars += tool.arguments.length + (tool.output?.length ?? 0)
+    }
+  }
+  return Math.ceil(chars / 4)
+}
+
+const SPECIAL_ARG_KEYS = new Set([
+  'path',
+  'paths',
+  'query',
+  'pattern',
+  'match',
+  'type',
+  'old_string',
+  'new_string',
+  'patch',
+  'content',
+  'command',
+  'from',
+  'to',
+  'message',
+  'remote',
+  'branch',
+  'action',
+  'staged',
+  'ref',
+  'file',
+  'stat_only'
+])
+
+function splitLines(text: string): string[] {
+  return text.replace(/\r\n/g, '\n').split('\n')
+}
+
+function DiffLines({
+  lines,
+  kind,
+  startLine = 1
+}: {
+  lines: string[]
+  kind: 'add' | 'del'
+  startLine?: number
+}) {
+  return (
+    <>
+      {lines.map((line, index) => (
+        <div className={`diff-line ${kind}`} key={`${kind}-${index}`}>
+          <span className="diff-num">{startLine + index}</span>
+          <span className="diff-sign">{kind === 'add' ? '+' : '-'}</span>
+          <span className="diff-text">{line || ' '}</span>
+        </div>
+      ))}
+    </>
+  )
+}
+
+function changedLine(output?: string): number {
+  const match = /\bline (\d+)\b/i.exec(output ?? '')
+  return match ? Number(match[1]) : 1
+}
+
+function formatArgValue(value: unknown): string {
+  if (typeof value === 'string') return value
+  if (value === null || value === undefined) return ''
+  if (typeof value === 'object') return JSON.stringify(value, null, 2)
+  return String(value)
+}
+
+function parseSkillOutput(output?: string): { name: string; description: string; body: string } | null {
+  const text = output?.trim()
+  if (!text || !text.startsWith('<skill')) return null
+  const openEnd = text.indexOf('>')
+  if (openEnd === -1) return null
+  const openTag = text.slice(0, openEnd + 1)
+  const closeStart = text.lastIndexOf('</skill>')
+  const body = text.slice(openEnd + 1, closeStart > openEnd ? closeStart : text.length).trim()
+  const attr = (key: string): string => {
+    const match = new RegExp(`${key}="([^"]*)"`, 'i').exec(openTag)
+    return match ? match[1] : ''
+  }
+  return { name: attr('name'), description: attr('description'), body }
+}
+
+function ToolCard({
+  name,
+  args,
+  output,
+  ok,
+  durationMs,
+  running,
+  rootPath = ''
+}: {
+  name: string
+  args: string
+  output?: string
+  ok?: boolean
+  durationMs?: number
+  running?: boolean
+  rootPath?: string
+}) {
+  const parsedArgs = parseToolArgs(args)
+  const skillName = name === 'use_skill' ? argsString(parsedArgs, 'name') : ''
+  const label = skillName ? `Skill ${skillName}` : toolLabel(name, running)
+  const { primary, detail } = describeTool(name, parsedArgs, rootPath || undefined)
+  const rawPath = argsString(parsedArgs, 'path')
+  const rawFrom = argsString(parsedArgs, 'from')
+  const rawTo = argsString(parsedArgs, 'to')
+  const fullPath = rawPath ? (rootPath ? absolutePath(rootPath, rawPath) : detail) : ''
+  const fullFrom = rawFrom ? absolutePath(rootPath, rawFrom) : ''
+  const fullTo = rawTo ? absolutePath(rootPath, rawTo) : ''
+  const location =
+    fullPath ||
+    (rootPath &&
+    ['grep', 'glob', 'find_files', 'tree', 'list_dir', 'run_shell', 'git_status', 'git_diff', 'git_log'].includes(name)
+      ? rootPath
+      : '')
+  const oldString = typeof parsedArgs.old_string === 'string' ? parsedArgs.old_string : ''
+  const newString = typeof parsedArgs.new_string === 'string' ? parsedArgs.new_string : ''
+  const content = typeof parsedArgs.content === 'string' ? parsedArgs.content : ''
+  const command = argsString(parsedArgs, 'command')
+  const pattern = argsString(parsedArgs, 'pattern')
+  const query = argsString(parsedArgs, 'query')
+  const extraArgs = Object.entries(parsedArgs).filter(([key]) => !SPECIAL_ARG_KEYS.has(key))
+  const isMetadataResult = [
+    'edit_file',
+    'write_file',
+    'apply_patch',
+    'append_file',
+    'create_dir',
+    'copy_file',
+    'delete_file',
+    'move_file'
+  ].includes(name)
+  const skillOutput = name === 'use_skill' ? parseSkillOutput(output) : null
+  const editStartLine = changedLine(output)
+  const addedLines = content ? splitLines(content).length : 0
+  const [outputView, setOutputView] = useState<'terminal' | 'markdown'>('terminal')
+
+  return (
+    <details className={`tool-card ${running ? 'running' : ok === false ? 'failed' : 'done'}`}>
+      <summary>
+        <span className={`tool-status${running ? ' is-running' : ''}`}>{label}</span>
+        {(primary || detail) && (
+          <span className="tool-target" title={[primary, detail].filter(Boolean).join(' ')}>
+            {primary && <span className="tool-target-name">{primary}</span>}
+            {detail && <span className="tool-target-path">{shortenPath(detail)}</span>}
+          </span>
+        )}
+        {typeof durationMs === 'number' && <span className="tool-time">{durationMs} ms</span>}
+      </summary>
+      <div className="tool-body">
+        {location && (
+          <div className="tool-file-path" title={location}>
+            {location}
+          </div>
+        )}
+
+        {name === 'edit_file' && (oldString || newString) && (
+          <div className="tool-diff" role="group" aria-label="File changes">
+            {oldString && (
+              <DiffLines lines={splitLines(oldString)} kind="del" startLine={editStartLine} />
+            )}
+            {newString && (
+              <DiffLines lines={splitLines(newString)} kind="add" startLine={editStartLine} />
+            )}
+          </div>
+        )}
+
+        {name === 'write_file' && content && (
+          <>
+            <div className="tool-label">
+              new content · {addedLines} {addedLines === 1 ? 'line' : 'lines'}
+            </div>
+            <div className="tool-diff" role="group" aria-label="New file content">
+              <DiffLines lines={splitLines(content)} kind="add" />
+            </div>
+          </>
+        )}
+
+        {name === 'delete_file' && fullPath && (
+          <div className="tool-diff" role="group" aria-label="Deleted file">
+            <div className="diff-line del">
+              <span className="diff-sign">-</span>
+              <span className="diff-text">{fullPath}</span>
+            </div>
+          </div>
+        )}
+
+        {name === 'move_file' && (fullFrom || fullTo) && (
+          <div className="tool-diff" role="group" aria-label="Moved file">
+            {fullFrom && (
+              <div className="diff-line del">
+                <span className="diff-sign">-</span>
+                <span className="diff-text">{fullFrom}</span>
+              </div>
+            )}
+            {fullTo && (
+              <div className="diff-line add">
+                <span className="diff-sign">+</span>
+                <span className="diff-text">{fullTo}</span>
+              </div>
+            )}
+          </div>
+        )}
+
+        {name === 'run_shell' && command && (
+          <div className="tool-command">
+            <span className="tool-command-prompt">$</span>
+            <code>{command}</code>
+          </div>
+        )}
+
+        {(name === 'grep' || name === 'glob' || name === 'find_files') && (pattern || query) && (
+          <div className="tool-arg-row">
+            <span className="tool-arg-key">{name === 'find_files' ? 'query' : 'pattern'}</span>
+            <code className="tool-inline-code">{name === 'find_files' ? query : pattern}</code>
+          </div>
+        )}
+
+        {extraArgs.length > 0 && (
+          <div className="tool-args">
+            {extraArgs.map(([key, value]) => (
+              <div className="tool-arg-row" key={key}>
+                <span className="tool-arg-key">{key}</span>
+                <span className="tool-arg-value">{formatArgValue(value)}</span>
+              </div>
+            ))}
+          </div>
+        )}
+
+        {output !== undefined &&
+          (skillOutput ? (
+            <>
+              <div className="tool-label">skill instructions</div>
+              {skillOutput.description && (
+                <p className="tool-skill-description">{skillOutput.description}</p>
+              )}
+              <div className="tool-markdown">
+                <Markdown text={skillOutput.body || '(empty)'} />
+              </div>
+            </>
+          ) : isMetadataResult ? (
+            <div className={`tool-note ${ok === false ? 'error' : 'ok'}`}>{output || '(empty)'}</div>
+          ) : (
+            <>
+              <div className="tool-output-head">
+                <span className="tool-label">output</span>
+                <span className="tool-view-toggle" role="group" aria-label="Output view">
+                  <button
+                    type="button"
+                    className={outputView === 'terminal' ? 'active' : ''}
+                    onClick={() => setOutputView('terminal')}
+                    title="Terminal view with ANSI colours"
+                  >
+                    Terminal
+                  </button>
+                  <button
+                    type="button"
+                    className={outputView === 'markdown' ? 'active' : ''}
+                    onClick={() => setOutputView('markdown')}
+                    title="Markdown view"
+                  >
+                    Markdown
+                  </button>
+                </span>
+              </div>
+              {outputView === 'markdown' ? (
+                <div className="tool-markdown">
+                  <Markdown text={output || '(empty)'} />
+                </div>
+              ) : (
+                <TerminalOutput text={output || '(empty)'} className="tool-output" error={ok === false} />
+              )}
+            </>
+          ))}
+      </div>
+    </details>
+  )
+}
+
+function MenuIcon() {
+  return (
+    <svg
+      className="menu-icon"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      aria-hidden="true"
+    >
+      <path d="M3 6h18" />
+      <path d="M3 12h13" />
+      <path d="M3 18h8" />
+    </svg>
+  )
+}
+
+function FilesIcon() {
+  return (
+    <svg
+      className="menu-icon"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z" />
+    </svg>
+  )
+}
+
+function PreviewIcon() {
+  return (
+    <svg
+      className="preview-icon"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <rect x="2.5" y="4" width="19" height="14" rx="2" />
+      <path d="M2.5 8h19" />
+      <path d="M8 21h8" />
+      <path d="M12 18v3" />
+      <circle cx="5.5" cy="6" r="0.6" fill="currentColor" />
+      <circle cx="7.5" cy="6" r="0.6" fill="currentColor" />
+    </svg>
+  )
+}
+
+function ThinkingBlock({ reasoning, streaming }: { reasoning: string; streaming: boolean }) {
+  return (
+    <details className="thinking-block">
+      <summary title="Show or hide reasoning">
+        <span>Thinking</span>
+        {streaming && (
+          <span className="thinking-dots" aria-hidden="true">
+            <span>.</span>
+            <span>.</span>
+            <span>.</span>
+          </span>
+        )}
+        <svg
+          className="thinking-chevron"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="2"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          aria-hidden="true"
+        >
+          <path d="m6 9 6 6 6-6" />
+        </svg>
+      </summary>
+      <pre className="thinking-context">{reasoning.trim()}</pre>
+    </details>
+  )
+}
+
+function failureBadge(failure: FailureInfo): string {
+  if (failure.status) return `HTTP ${failure.status}`
+  if (failure.code) return failure.code
+  return 'ERROR'
+}
+
+function waitLabel(ms: number): string {
+  if (ms <= 100) return 'now'
+  return `${(ms / 1000).toFixed(ms < 10_000 ? 1 : 0)}s`
+}
+
+function FailureCard({ failure, onContinue }: { failure: FailureInfo; onContinue?: () => void }) {
+  const attempts = failure.attempts ?? 0
+  return (
+    <div className="agent-failure" role="alert">
+      <div className="agent-failure-head">
+        <span className="agent-failure-code">{failureBadge(failure)}</span>
+        <strong>{failure.title || 'Request failed'}</strong>
+        {attempts > 1 && (
+          <span className="agent-failure-attempts">
+            {attempts} attempts
+          </span>
+        )}
+      </div>
+      <p className="agent-failure-message">{failure.message}</p>
+      {failure.code && failure.status ? (
+        <p className="agent-failure-meta">
+          Provider code: <code>{failure.code}</code>
+        </p>
+      ) : null}
+      {failure.retryAfterMs ? (
+        <p className="agent-failure-meta">The provider asked to wait {waitLabel(failure.retryAfterMs)}.</p>
+      ) : null}
+      {failure.details && (
+        <details className="agent-failure-details">
+          <summary>Response details</summary>
+          <pre>{failure.details}</pre>
+        </details>
+      )}
+      {onContinue && (
+        <div className="agent-failure-actions">
+          <button type="button" className="btn ghost small" onClick={onContinue}>
+            Continue
+          </button>
+        </div>
+      )}
+    </div>
+  )
+}
+
+function RetryCard({ retry, now }: { retry: RetryStatus; now: number }) {
+  const remaining = Math.max(0, retry.nextAt - now)
+  const attemptLabel =
+    retry.maxAttempts === null
+      ? `retry ${retry.attempt}, unlimited`
+      : `retry ${retry.attempt} of ${retry.maxAttempts}`
+  return (
+    <div className="agent-retry" role="status" aria-live="polite">
+      <div className="agent-retry-head">
+        <span className="agent-retry-badge">{retry.status ? `HTTP ${retry.status}` : 'RETRY'}</span>
+        <strong>
+          {remaining > 100 ? `Retrying in ${waitLabel(remaining)}` : 'Retrying now'} · {attemptLabel}
+        </strong>
+      </div>
+      <p className="agent-retry-message">
+        {retry.title ? `${retry.title}: ` : ''}
+        {retry.message}
+      </p>
+    </div>
+  )
+}
+
+function summaryTime(value: number): string {
+  return new Date(value).toLocaleString(undefined, {
+    month: 'short',
+    day: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit'
+  })
+}
+
+function SummaryCard({
+  summary,
+  disabled,
+  onSave,
+  onDelete
+}: {
+  summary: ChatSummary
+  disabled: boolean
+  onSave: (text: string) => Promise<void>
+  onDelete: () => void
+}) {
+  const [editing, setEditing] = useState(false)
+  const [draft, setDraft] = useState(summary.summary)
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+
+  useEffect(() => {
+    if (!editing) setDraft(summary.summary)
+  }, [summary.summary, editing])
+
+  useEffect(() => {
+    if (!disabled || !editing) return
+    setDraft(summary.summary)
+    setError(null)
+    setEditing(false)
+  }, [disabled, editing, summary.summary])
+
+  const cancel = () => {
+    setDraft(summary.summary)
+    setError(null)
+    setEditing(false)
+  }
+
+  const save = () => {
+    const text = draft.trim()
+    if (!text) {
+      setError('Summary cannot be empty.')
+      return
+    }
+    setSaving(true)
+    setError(null)
+    void onSave(text)
+      .then(() => setEditing(false))
+      .catch((caught) => setError(caught instanceof Error ? caught.message : String(caught)))
+      .finally(() => setSaving(false))
+  }
+
+  return (
+    <details className="chat-summary" open>
+      <summary>
+        <span className="chat-summary-badge">Handoff</span>
+        <span className="chat-summary-title">Conversation summary</span>
+        <span className="chat-summary-meta">
+          Older messages compacted · updated {summaryTime(summary.updatedAt)}
+        </span>
+      </summary>
+      <div className="chat-summary-body">
+        {error && <div className="error-banner small">{error}</div>}
+        {editing ? (
+          <>
+            <textarea
+              className="chat-summary-editor"
+              value={draft}
+              onChange={(event) => setDraft(event.target.value)}
+              rows={14}
+              spellCheck={false}
+              aria-label="Conversation summary"
+            />
+            <div className="chat-summary-actions">
+              <button type="button" className="btn ghost small" onClick={cancel} disabled={saving}>
+                Cancel
+              </button>
+              <button
+                type="button"
+                className="btn primary small"
+                onClick={save}
+                disabled={saving || !draft.trim()}
+              >
+                {saving ? 'Saving…' : 'Save summary'}
+              </button>
+            </div>
+          </>
+        ) : (
+          <>
+            <div className="chat-summary-text">
+              <Markdown text={summary.summary} />
+            </div>
+            <div className="chat-summary-actions">
+              <button
+                type="button"
+                className="btn ghost small"
+                onClick={() => setEditing(true)}
+                disabled={disabled}
+              >
+                Edit
+              </button>
+              <button type="button" className="btn danger small" onClick={onDelete} disabled={disabled}>
+                Remove
+              </button>
+            </div>
+          </>
+        )}
+      </div>
+    </details>
+  )
+}
+
+function MessageSkeleton() {
+  return (
+    <div className="skeleton-stack" role="status" aria-label="Loading messages" aria-busy="true">
+      <div className="skeleton skeleton-message" style={{ width: '62%', marginLeft: 'auto' }} />
+      <div className="skeleton skeleton-line" style={{ width: '84%' }} />
+      <div className="skeleton skeleton-line" style={{ width: '70%' }} />
+      <div className="skeleton skeleton-line" style={{ width: '48%' }} />
+      <div className="skeleton skeleton-message" style={{ width: '76%' }} />
+    </div>
+  )
+}
+
+export function ChatView({
+  project,
+  chat,
+  messages,
+  models,
+  modelId,
+  chatExtensions,
+  summary,
+  summaryBusy,
+  summaryError,
+  live,
+  streaming,
+  steps,
+  questions,
+  onAnswerQuestion,
+  loading,
+  error,
+  failure,
+  retryStatus,
+  onModelChange,
+  onToggleChatExtension,
+  onSaveSummary,
+  onDeleteSummary,
+  onDismissSummaryError,
+  onSend,
+  onStop,
+  onOpenSidebar,
+  onEditChat,
+  rightSidebarOpen,
+  onToggleRightSidebar,
+  previewOpen,
+  previewTone,
+  onOpenPreview
+}: {
+  project: Project | null
+  chat: Chat | null
+  messages: Message[]
+  models: ModelEntry[]
+  modelId: string
+  chatExtensions: ChatExtensionsState | null
+  summary: ChatSummary | null
+  summaryBusy: boolean
+  summaryError: string | null
+  live: LiveState | null
+  streaming: boolean
+  steps: RunStep[]
+  questions: Question[]
+  onAnswerQuestion: (questionId: string, answer: string) => Promise<void>
+  loading: boolean
+  error: string | null
+  failure: FailureInfo | null
+  retryStatus: RetryStatus | null
+  onModelChange: (id: string) => void
+  onToggleChatExtension: (kind: ExtensionKind, name: string, enabled: boolean) => Promise<void>
+  onSaveSummary: (text: string) => Promise<void>
+  onDeleteSummary: () => void
+  onDismissSummaryError: () => void
+  onSend: (content: string) => void
+  onStop: () => void
+  onOpenSidebar: () => void
+  onEditChat: (chat: Chat) => void
+  rightSidebarOpen: boolean
+  onToggleRightSidebar: () => void
+  previewOpen: boolean
+  previewTone: 'idle' | 'ok' | 'starting' | 'error'
+  onOpenPreview: () => void
+}) {
+  const [draft, setDraft] = useState('')
+  const [now, setNow] = useState(Date.now())
+  const bottomRef = useRef<HTMLDivElement | null>(null)
+  const messagesRef = useRef<HTMLDivElement | null>(null)
+  const stickToBottomRef = useRef(true)
+  const composerRef = useRef<HTMLTextAreaElement | null>(null)
+  const rootPath = project?.path ?? ''
+
+  useEffect(() => {
+    if (!retryStatus) return
+    setNow(Date.now())
+    const timer = setInterval(() => setNow(Date.now()), 200)
+    return () => clearInterval(timer)
+  }, [retryStatus])
+
+  useEffect(() => {
+    setDraft('')
+  }, [chat?.id])
+
+  useEffect(() => {
+    const composer = composerRef.current
+    if (!composer) return
+    composer.style.height = 'auto'
+    composer.style.height = `${Math.min(composer.scrollHeight, 220)}px`
+  }, [draft])
+
+  useEffect(() => {
+    stickToBottomRef.current = true
+  }, [chat?.id])
+
+  useEffect(() => {
+    if (!stickToBottomRef.current) return
+    bottomRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' })
+  }, [messages, live?.content, live?.tools.length, streaming])
+
+  const handleMessagesScroll = () => {
+    const container = messagesRef.current
+    if (!container) return
+    const distance = container.scrollHeight - container.scrollTop - container.clientHeight
+    stickToBottomRef.current = distance <= 96
+  }
+
+  const toolResults = useMemo(() => {
+    const map = new Map<string, Message>()
+    for (const message of messages) {
+      if (message.role === 'tool' && message.toolCallId) map.set(message.toolCallId, message)
+    }
+    return map
+  }, [messages])
+
+  const hiddenToolCallIds = useMemo(() => {
+    const ids = new Set<string>()
+    for (const message of messages) {
+      if (message.role !== 'assistant' || !message.toolCalls) continue
+      for (const call of message.toolCalls) {
+        if (
+          call.function.name === 'update_plan' ||
+          call.function.name === 'set_task_report' ||
+          call.function.name === 'ask_question'
+        ) {
+          ids.add(call.id)
+        }
+      }
+    }
+    return ids
+  }, [messages])
+
+  const runReports = useMemo(
+    () => buildRunReports({ messages, steps, streaming, loading, halted: Boolean(error), rootPath }),
+    [messages, steps, streaming, loading, error, rootPath]
+  )
+
+  const reportsByFinalMessage = useMemo(
+    () => new Map(runReports.map((entry) => [entry.finalMessageId, entry])),
+    [runReports]
+  )
+
+  const messageGroups = useMemo(() => {
+    const leading: Message[] = []
+    const groups: Array<{ user: Message; messages: Message[]; report: RunReportEntry | null }> = []
+    let current: (typeof groups)[number] | null = null
+    for (const message of messages) {
+      if (message.role === 'user') {
+        current = { user: message, messages: [], report: null }
+        groups.push(current)
+      } else if (current) {
+        current.messages.push(message)
+      } else {
+        leading.push(message)
+      }
+    }
+    const reportsByUser = new Map(runReports.map((entry) => [entry.userMessageId, entry]))
+    for (const group of groups) group.report = reportsByUser.get(group.user.id) ?? null
+    return { leading, groups }
+  }, [messages, runReports])
+
+  const persistedToolCallIds = useMemo(() => {
+    const ids = new Set<string>()
+    for (const message of messages) {
+      if (message.role !== 'assistant' || !message.toolCalls) continue
+      for (const call of message.toolCalls) ids.add(call.id)
+    }
+    return ids
+  }, [messages])
+
+  const contextWindow = models.find((model) => model.id === modelId)?.contextWindow ?? DEFAULT_CONTEXT_WINDOW
+  const contextTokens = useMemo(
+    () => estimateContextTokens(messages, live, summary),
+    [messages, live, summary]
+  )
+  const contextRatio = contextWindow > 0 ? contextTokens / contextWindow : 0
+  const contextPercent = Math.max(0, Math.round(contextRatio * 100))
+  const contextLevel =
+    contextRatio >= CONTEXT_DANGER_RATIO ? 'red' : contextRatio >= CONTEXT_WARNING_RATIO ? 'yellow' : 'green'
+
+  const visibleTools = (tools: LiveState['tools']) =>
+    tools.filter(
+      (tool) =>
+        tool.name !== 'update_plan' &&
+        tool.name !== 'set_task_report' &&
+        tool.name !== 'ask_question' &&
+        !persistedToolCallIds.has(tool.id)
+    )
+
+  const send = (override?: string) => {
+    const content = (override ?? draft).trim()
+    if (!content || streaming || !modelId) return
+    stickToBottomRef.current = true
+    setDraft('')
+    onSend(content)
+  }
+
+  const continueRun = () => {
+    if (streaming || !modelId) return
+    if (draft.trim()) {
+      send()
+      return
+    }
+    send(CONTINUE_PROMPT)
+  }
+
+  const recheckRun = (task: string) => {
+    if (loading) return
+    send(recheckPrompt(task))
+  }
+
+  const previewRun = (task: string) => {
+    if (loading) return
+    send(previewPrompt(task))
+  }
+
+  const latestReport = runReports.find((entry) => entry.isLatest)
+  const stopped = latestReport?.report.status === 'stopped'
+
+  if (!project) {
+    return (
+      <main className="main">
+        <header className="main-head">
+          <button className="icon-btn mobile-only" onClick={onOpenSidebar} aria-label="Open sidebar">
+            <MenuIcon />
+          </button>
+          <div className="main-title">KS Agent</div>
+        </header>
+        {loading ? (
+          <div className="messages">
+            <MessageSkeleton />
+          </div>
+        ) : (
+          <div className="empty-state">
+            <h1>Build anything, extend everything</h1>
+            <p>Create a project in the sidebar, add a provider and model in Settings, then start chatting.</p>
+          </div>
+        )}
+      </main>
+    )
+  }
+
+  const renderMessage = (message: Message, includeReport: boolean) => {
+    if (message.role === 'user') {
+      return (
+        <div className="msg user" key={message.id}>
+          <Markdown text={message.content} />
+        </div>
+      )
+    }
+    if (message.role === 'assistant') {
+      const calls = (message.toolCalls ?? []).filter(
+        (call) =>
+          call.function.name !== 'update_plan' &&
+          call.function.name !== 'set_task_report' &&
+          call.function.name !== 'ask_question'
+      )
+      const hiddenOnly =
+        !message.content && calls.length === 0 && (message.toolCalls?.length ?? 0) > 0
+      if (hiddenOnly) return null
+      const reportEntry = reportsByFinalMessage.get(message.id)
+      const messageModelId = message.modelId ?? chat?.modelId ?? null
+      const messageModel = messageModelId
+        ? models.find((entry) => entry.id === messageModelId)
+        : undefined
+      return (
+        <Fragment key={message.id}>
+          <div className="msg assistant">
+            {message.content && <Markdown text={message.content} />}
+            {calls.map((call) => {
+              const result = toolResults.get(call.id)
+              return (
+                <ToolCard
+                  key={call.id}
+                  name={call.function.name}
+                  args={call.function.arguments}
+                  output={result?.content}
+                  ok={result ? true : undefined}
+                  running={streaming && !result}
+                  rootPath={project.path}
+                />
+              )
+            })}
+            {!message.content && calls.length === 0 && <p className="muted">(empty response)</p>}
+            {message.content && (
+              <MessageFooter
+                content={message.content}
+                model={messageModel}
+                modelId={messageModelId}
+                durationMs={message.durationMs}
+              />
+            )}
+          </div>
+          {includeReport && reportEntry && reportEntry.report.kind === 'task' && (
+            <RunReport
+              report={reportEntry.report}
+              onContinue={reportEntry.isLatest ? continueRun : undefined}
+              onRecheck={recheckRun}
+              onPreview={previewRun}
+              busy={streaming || loading || !modelId}
+            />
+          )}
+        </Fragment>
+      )
+    }
+    if (message.role === 'tool') {
+      const paired = messages.some(
+        (entry) => entry.role === 'assistant' && entry.toolCalls?.some((call) => call.id === message.toolCallId)
+      )
+      if (paired) return null
+      if (message.toolCallId && hiddenToolCallIds.has(message.toolCallId)) return null
+      return (
+        <div className="msg assistant" key={message.id}>
+          <ToolCard name="tool result" args="{}" output={message.content} ok />
+        </div>
+      )
+    }
+    return null
+  }
+
+  return (
+    <main className="main">
+      <header className="main-head">
+        <button className="icon-btn mobile-only" onClick={onOpenSidebar} aria-label="Open sidebar">
+          <MenuIcon />
+        </button>
+        <div className="main-title">
+          <span className="main-title-row">
+            <strong>{chat?.title || 'New chat'}</strong>
+            {chat && (
+              <button
+                className="icon-btn tiny"
+                title="Edit chat title and model"
+                aria-label="Edit chat"
+                onClick={() => onEditChat(chat)}
+              >
+                ✎
+              </button>
+            )}
+          </span>
+          <span>{project.name}</span>
+        </div>
+        <button
+          className={`preview-launch${previewOpen ? ' active' : ''}`}
+          onClick={onOpenPreview}
+          aria-label={`Open live app preview (${previewTone})`}
+          aria-pressed={previewOpen}
+          title={
+            previewTone === 'ok'
+              ? 'Preview is running'
+              : previewTone === 'starting'
+                ? 'Preview is starting'
+                : previewTone === 'error'
+                  ? 'Preview failed — open for details'
+                  : 'No preview running'
+          }
+        >
+          <PreviewIcon />
+          <span>Preview</span>
+          <span
+            className={`preview-dot${previewTone === 'idle' ? '' : ` ${previewTone}`}`}
+            aria-hidden="true"
+          />
+        </button>
+        <button
+          className={`icon-btn mobile-only ${rightSidebarOpen ? 'active' : ''}`}
+          onClick={onToggleRightSidebar}
+          aria-label="Toggle files"
+          aria-pressed={rightSidebarOpen}
+          title="Files"
+        >
+          <FilesIcon />
+        </button>
+        {chat && (
+          <div
+            className={`context-meter ${contextLevel}`}
+            title={`Estimated context usage: ${contextTokens.toLocaleString()} of ${contextWindow.toLocaleString()} tokens (${contextPercent}%)${
+              summary ? '. Older messages are represented by the conversation summary.' : ''
+            }`}
+            aria-label={`Context usage ${contextPercent}%`}
+          >
+            <span className="context-meter-dot" aria-hidden="true" />
+            <span className="context-meter-value">
+              {formatTokens(contextTokens)} / {formatTokens(contextWindow)}
+            </span>
+            <span className="context-meter-percent">{contextPercent}%</span>
+          </div>
+        )}
+      </header>
+
+      {!chat ? (
+        loading ? (
+          <div className="messages">
+            <MessageSkeleton />
+          </div>
+        ) : (
+          <div className="empty-state">
+            <h1>No chat selected</h1>
+            <p>Create a chat in the sidebar to start a task.</p>
+          </div>
+        )
+      ) : (
+        <>
+          <div className="messages" ref={messagesRef} onScroll={handleMessagesScroll}>
+            {loading ? (
+              <MessageSkeleton />
+            ) : (
+              <>
+            {summary && (
+              <SummaryCard
+                summary={summary}
+                disabled={streaming}
+                onSave={onSaveSummary}
+                onDelete={onDeleteSummary}
+              />
+            )}
+
+            {summaryBusy && (
+              <div className="chat-summary-working" role="status">
+                <span className="chat-summary-working-dot" aria-hidden="true" />
+                Summarizing older messages into a handoff summary…
+              </div>
+            )}
+
+            {messages.length === 0 && !live && (
+              <div className="empty-chat">
+                <h2>What should we build?</h2>
+                <p>
+                  Ask for a feature, a bug fix, a Minecraft plugin, a web app, an Android screen — the agent
+                  can use built-in tools and extensions.
+                </p>
+              </div>
+            )}
+
+            {messageGroups.leading.map((message) => renderMessage(message, true))}
+
+            {messageGroups.groups.map((group, index) => {
+              const isLatest = index === messageGroups.groups.length - 1
+              if (!isLatest && group.report) {
+                return (
+                  <RunReport
+                    key={group.user.id}
+                    report={group.report.report}
+                    compact
+                    defaultOpen={false}
+                    onRecheck={recheckRun}
+                    onPreview={previewRun}
+                    busy={streaming || loading || !modelId}
+                  >
+                    {renderMessage(group.user, false)}
+                    {group.messages.map((message) => renderMessage(message, false))}
+                  </RunReport>
+                )
+              }
+              return (
+                <Fragment key={group.user.id}>
+                  {renderMessage(group.user, true)}
+                  {group.messages.map((message) => renderMessage(message, true))}
+                </Fragment>
+              )
+            })}
+
+            {(streaming || live) && (
+              <div className="msg assistant live">
+                {live?.reasoning.trim() ? (
+                  <ThinkingBlock reasoning={live.reasoning} streaming={streaming} />
+                ) : null}
+                {live?.content ? <Markdown text={live.content} /> : null}
+                {visibleTools(live?.tools ?? []).map((tool) => (
+                  <ToolCard
+                    key={tool.id}
+                    name={tool.name}
+                    args={tool.arguments}
+                    output={tool.output}
+                    ok={tool.status === 'running' ? undefined : tool.status === 'ok'}
+                    durationMs={tool.durationMs}
+                    running={tool.status === 'running'}
+                    rootPath={project.path}
+                  />
+                ))}
+                {streaming && failure && <FailureCard failure={failure} />}
+                {streaming && !failure && retryStatus && <RetryCard retry={retryStatus} now={now} />}
+                {streaming && !failure && !retryStatus && !live?.reasoning.trim() && (
+                  <div className="thinking" role="status" aria-label="Thinking" aria-live="polite">
+                    <span>Thinking</span>
+                    <span className="thinking-dots" aria-hidden="true">
+                      <span>.</span>
+                      <span>.</span>
+                      <span>.</span>
+                    </span>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {failure && !streaming && (
+              <div className="msg assistant">
+                <FailureCard failure={failure} onContinue={continueRun} />
+              </div>
+            )}
+
+            <QuestionList questions={questions} onAnswer={onAnswerQuestion} />
+              </>
+            )}
+            <div ref={bottomRef} />
+          </div>
+
+          {summaryError && (
+            <div className="error-banner with-action">
+              <span>Context summary failed: {summaryError}. Older messages will be trimmed instead.</span>
+              <button type="button" className="btn ghost small" onClick={onDismissSummaryError}>
+                Dismiss
+              </button>
+            </div>
+          )}
+
+          {error && !failure && (
+            <div className={`error-banner ${!streaming && modelId && !stopped ? 'with-action' : ''}`}>
+              <span>{error}</span>
+              {!streaming && modelId && !stopped && (
+                <button type="button" className="btn ghost small" onClick={continueRun}>
+                  Continue
+                </button>
+              )}
+            </div>
+          )}
+
+          <div className="composer">
+            <textarea
+              ref={composerRef}
+              value={draft}
+              placeholder={
+                !modelId
+                  ? 'Add a provider and model in Settings first'
+                  : !streaming && (stopped || error)
+                    ? 'Add instructions to continue from here… (Enter to send)'
+                    : 'Describe a task… (Enter to send, Shift+Enter for newline)'
+              }
+              onChange={(event) => setDraft(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
+                  event.preventDefault()
+                  send()
+                }
+              }}
+              rows={2}
+              disabled={!modelId}
+            />
+            <div className="composer-actions">
+              <ChatExtensionsMenu
+                extensions={chatExtensions}
+                disabled={streaming}
+                onToggle={onToggleChatExtension}
+              />
+              <ModelSelect
+                className="composer-model"
+                value={modelId}
+                models={models}
+                onChange={onModelChange}
+                placeholder="No models"
+                disabled={streaming || models.length === 0}
+                ariaLabel="Model"
+              />
+              <div className="composer-right">
+                <StepMenu messages={messages} streaming={streaming} />
+                {streaming ? (
+                  <button className="icon-action" onClick={onStop} aria-label="Stop" title="Stop">
+                    <span aria-hidden="true">◼</span>
+                  </button>
+                ) : (
+                  <button
+                    className="icon-action primary"
+                    onClick={() => send()}
+                    disabled={!draft.trim() || !modelId}
+                    aria-label="Send"
+                    title="Send"
+                  >
+                    <span aria-hidden="true">⌯⌲</span>
+                  </button>
+                )}
+              </div>
+            </div>
+          </div>
+        </>
+      )}
+    </main>
+  )
+}

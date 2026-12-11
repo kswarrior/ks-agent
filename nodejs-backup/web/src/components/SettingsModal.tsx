@@ -1,0 +1,1334 @@
+import { useEffect, useState } from 'react'
+import { createPortal } from 'react-dom'
+import {
+  createModel,
+  createProvider,
+  deleteModel,
+  deleteProvider,
+  getDatabaseSettings,
+  getRetrySettings,
+  moveDatabase,
+  resetRetrySettings,
+  updateModel,
+  updateModelContext,
+  updateProvider,
+  updateRetrySettings
+} from '../api'
+import type { DatabaseSettings, ModelEntry, ProviderPublic, RetrySettings } from '../types'
+import { Modal, PromptModal } from './Modal'
+import { SelectMenu } from './SelectMenu'
+
+type SettingsTab = 'providers' | 'models' | 'retry' | 'database'
+type SettingsView =
+  | 'list'
+  | 'provider-picker'
+  | 'add-provider'
+  | 'edit-provider'
+  | 'add-model'
+  | 'edit-model'
+
+const RETRY_STATUS_CODES = [408, 409, 425, 429]
+
+function parseStatusCodes(value: string): { codes: number[]; invalid: string[] } {
+  const parts = value.split(/[\s,]+/).filter(Boolean)
+  const codes: number[] = []
+  const invalid: string[] = []
+  for (const part of parts) {
+    const code = Number(part)
+    if (Number.isInteger(code) && code >= 400 && code <= 599) {
+      if (!codes.includes(code)) codes.push(code)
+    } else {
+      invalid.push(part)
+    }
+  }
+  codes.sort((a, b) => a - b)
+  return { codes, invalid }
+}
+
+function formatBytes(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`
+  const units = ['KB', 'MB', 'GB', 'TB']
+  let value = bytes / 1024
+  let unit = 0
+  while (value >= 1024 && unit < units.length - 1) {
+    value /= 1024
+    unit += 1
+  }
+  return `${value < 10 ? value.toFixed(1) : Math.round(value)} ${units[unit]}`
+}
+
+function trimTrailingSeparators(value: string): string {
+  return value.replace(/[\\/]+$/, '')
+}
+
+type ProviderPreset = {
+  id: string
+  name: string
+  baseUrl: string
+  hint: string
+  mark: string
+}
+
+const PROVIDER_PRESETS: ProviderPreset[] = [
+  {
+    id: 'openai',
+    name: 'OpenAI',
+    baseUrl: 'https://api.openai.com/v1',
+    hint: 'GPT and o-series models',
+    mark: 'AI'
+  },
+  {
+    id: 'google',
+    name: 'Google Gemini',
+    baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai',
+    hint: 'Gemini via the OpenAI-compatible API',
+    mark: 'G'
+  },
+  {
+    id: 'nvidia',
+    name: 'NVIDIA NIM',
+    baseUrl: 'https://integrate.api.nvidia.com/v1',
+    hint: 'Nemotron and hosted NIM models',
+    mark: 'N'
+  },
+  {
+    id: 'deepseek',
+    name: 'DeepSeek',
+    baseUrl: 'https://api.deepseek.com/v1',
+    hint: 'DeepSeek Chat and Reasoner',
+    mark: 'DS'
+  },
+  {
+    id: 'openrouter',
+    name: 'OpenRouter',
+    baseUrl: 'https://openrouter.ai/api/v1',
+    hint: 'Hundreds of models with one key',
+    mark: 'OR'
+  },
+  {
+    id: 'groq',
+    name: 'Groq',
+    baseUrl: 'https://api.groq.com/openai/v1',
+    hint: 'Very fast inference',
+    mark: 'GQ'
+  },
+  {
+    id: 'mistral',
+    name: 'Mistral AI',
+    baseUrl: 'https://api.mistral.ai/v1',
+    hint: 'Mistral and Codestral models',
+    mark: 'M'
+  },
+  {
+    id: 'xai',
+    name: 'xAI',
+    baseUrl: 'https://api.x.ai/v1',
+    hint: 'Grok models',
+    mark: 'X'
+  },
+  {
+    id: 'together',
+    name: 'Together AI',
+    baseUrl: 'https://api.together.xyz/v1',
+    hint: 'Open models at scale',
+    mark: 'T'
+  },
+  {
+    id: 'fireworks',
+    name: 'Fireworks AI',
+    baseUrl: 'https://api.fireworks.ai/inference/v1',
+    hint: 'Fast open-model inference',
+    mark: 'F'
+  },
+  {
+    id: 'cerebras',
+    name: 'Cerebras',
+    baseUrl: 'https://api.cerebras.ai/v1',
+    hint: 'Ultra-fast inference',
+    mark: 'C'
+  },
+  {
+    id: 'moonshot',
+    name: 'Moonshot (Kimi)',
+    baseUrl: 'https://api.moonshot.ai/v1',
+    hint: 'Kimi models',
+    mark: 'K'
+  },
+  {
+    id: 'ollama',
+    name: 'Ollama',
+    baseUrl: 'http://localhost:11434/v1',
+    hint: 'Local models · no key needed',
+    mark: 'OL'
+  },
+  {
+    id: 'lmstudio',
+    name: 'LM Studio',
+    baseUrl: 'http://localhost:1234/v1',
+    hint: 'Local models · no key needed',
+    mark: 'LM'
+  },
+  {
+    id: 'custom',
+    name: 'Custom',
+    baseUrl: '',
+    hint: 'Any OpenAI-compatible endpoint',
+    mark: '+'
+  }
+]
+
+const CUSTOM_PRESET = PROVIDER_PRESETS[PROVIDER_PRESETS.length - 1]
+const DEFAULT_CONTEXT_WINDOW = 128_000
+
+function ModelContextEditor({
+  model,
+  disabled,
+  onSave
+}: {
+  model: ModelEntry
+  disabled: boolean
+  onSave: (contextWindow: number) => Promise<void>
+}) {
+  const [value, setValue] = useState(String(model.contextWindow))
+  const [saving, setSaving] = useState(false)
+
+  useEffect(() => {
+    setValue(String(model.contextWindow))
+  }, [model.contextWindow])
+
+  const save = async () => {
+    const next = Math.round(Number(value))
+    if (!Number.isFinite(next) || next < 1_000 || next > 10_000_000 || next === model.contextWindow) {
+      setValue(String(model.contextWindow))
+      return
+    }
+    setSaving(true)
+    try {
+      await onSave(next)
+    } catch {
+      setValue(String(model.contextWindow))
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  return (
+    <label className="model-context" title="Maximum context window in tokens">
+      <span className="muted small">Context window</span>
+      <input
+        type="number"
+        min={1_000}
+        max={10_000_000}
+        step={1_000}
+        value={value}
+        onChange={(event) => setValue(event.target.value)}
+        onBlur={() => void save()}
+        onKeyDown={(event) => {
+          if (event.key === 'Enter') {
+            event.preventDefault()
+            event.currentTarget.blur()
+          }
+        }}
+        disabled={disabled || saving}
+      />
+    </label>
+  )
+}
+
+export function SettingsModal({
+  providers,
+  models,
+  onClose,
+  onRefresh
+}: {
+  providers: ProviderPublic[]
+  models: ModelEntry[]
+  onClose: () => void
+  onRefresh: () => Promise<void>
+}) {
+  const [tab, setTab] = useState<SettingsTab>('providers')
+  const [view, setView] = useState<SettingsView>('list')
+  const [selectedPresetId, setSelectedPresetId] = useState('custom')
+  const [providerName, setProviderName] = useState('')
+  const [baseUrl, setBaseUrl] = useState('')
+  const [apiKey, setApiKey] = useState('')
+  const [clearProviderKey, setClearProviderKey] = useState(false)
+  const [editingProviderId, setEditingProviderId] = useState<string | null>(null)
+  const [providerId, setProviderId] = useState(providers[0]?.id ?? '')
+  const [modelName, setModelName] = useState('')
+  const [modelId, setModelId] = useState('')
+  const [modelContextWindow, setModelContextWindow] = useState(String(DEFAULT_CONTEXT_WINDOW))
+  const [editingModelId, setEditingModelId] = useState<string | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [retrySettings, setRetrySettings] = useState<RetrySettings | null>(null)
+  const [retryDraft, setRetryDraft] = useState<RetrySettings | null>(null)
+  const [retryCodes, setRetryCodes] = useState('')
+  const [retryLoading, setRetryLoading] = useState(true)
+  const [retrySaving, setRetrySaving] = useState(false)
+  const [retrySaved, setRetrySaved] = useState(false)
+  const [databaseSettings, setDatabaseSettings] = useState<DatabaseSettings | null>(null)
+  const [databaseTarget, setDatabaseTarget] = useState('')
+  const [databaseLoading, setDatabaseLoading] = useState(true)
+  const [databaseSaving, setDatabaseSaving] = useState(false)
+  const [databaseSaved, setDatabaseSaved] = useState(false)
+  const [openModelMenuId, setOpenModelMenuId] = useState<string | null>(null)
+  const [modelMenuRect, setModelMenuRect] = useState<DOMRect | null>(null)
+  const [openProviderMenuId, setOpenProviderMenuId] = useState<string | null>(null)
+  const [providerMenuRect, setProviderMenuRect] = useState<DOMRect | null>(null)
+  const [contextTarget, setContextTarget] = useState<ModelEntry | null>(null)
+
+  const selectedPreset = PROVIDER_PRESETS.find((preset) => preset.id === selectedPresetId) ?? CUSTOM_PRESET
+  const isLocalEndpoint = /^https?:\/\/(?:localhost|127\.0\.0\.1)(?::|\/|$)/i.test(baseUrl)
+  const modelContextValue = Math.round(Number(modelContextWindow))
+  const modelContextValid =
+    Number.isFinite(modelContextValue) && modelContextValue >= 1_000 && modelContextValue <= 10_000_000
+
+  useEffect(() => {
+    if (!providers.some((provider) => provider.id === providerId)) {
+      setProviderId(providers[0]?.id ?? '')
+    }
+  }, [providerId, providers])
+
+  useEffect(() => {
+    let cancelled = false
+    setRetryLoading(true)
+    void getRetrySettings()
+      .then((settings) => {
+        if (cancelled) return
+        setRetrySettings(settings)
+        setRetryDraft(settings)
+        setRetryCodes(settings.retryOnStatusCodes.join(', '))
+      })
+      .catch((caught) => {
+        if (!cancelled) setError(caught instanceof Error ? caught.message : String(caught))
+      })
+      .finally(() => {
+        if (!cancelled) setRetryLoading(false)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [])
+
+  useEffect(() => {
+    let cancelled = false
+    setDatabaseLoading(true)
+    void getDatabaseSettings()
+      .then((settings) => {
+        if (!cancelled) setDatabaseSettings(settings)
+      })
+      .catch((caught) => {
+        if (!cancelled) setError(caught instanceof Error ? caught.message : String(caught))
+      })
+      .finally(() => {
+        if (!cancelled) setDatabaseLoading(false)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [])
+
+  useEffect(() => {
+    if (!openModelMenuId) return
+    const onPointerDown = (event: MouseEvent) => {
+      const target = event.target as Node
+      if (!document.querySelector('.model-menu-popup')?.contains(target) && !document.querySelector('.model-menu-trigger')?.contains(target)) {
+        setOpenModelMenuId(null)
+        setModelMenuRect(null)
+      }
+    }
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setOpenModelMenuId(null)
+        setModelMenuRect(null)
+      }
+    }
+    const onScroll = () => {
+      setOpenModelMenuId(null)
+      setModelMenuRect(null)
+    }
+    window.addEventListener('mousedown', onPointerDown)
+    window.addEventListener('keydown', onKeyDown)
+    window.addEventListener('scroll', onScroll, true)
+    return () => {
+      window.removeEventListener('mousedown', onPointerDown)
+      window.removeEventListener('keydown', onKeyDown)
+      window.removeEventListener('scroll', onScroll, true)
+    }
+  }, [openModelMenuId])
+
+  useEffect(() => {
+    if (!openProviderMenuId) return
+    const onPointerDown = (event: MouseEvent) => {
+      const target = event.target as Node
+      if (!document.querySelector('.provider-menu-popup')?.contains(target) && !document.querySelector('.provider-menu-trigger')?.contains(target)) {
+        setOpenProviderMenuId(null)
+        setProviderMenuRect(null)
+      }
+    }
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setOpenProviderMenuId(null)
+        setProviderMenuRect(null)
+      }
+    }
+    const onScroll = () => {
+      setOpenProviderMenuId(null)
+      setProviderMenuRect(null)
+    }
+    window.addEventListener('mousedown', onPointerDown)
+    window.addEventListener('keydown', onKeyDown)
+    window.addEventListener('scroll', onScroll, true)
+    return () => {
+      window.removeEventListener('mousedown', onPointerDown)
+      window.removeEventListener('keydown', onKeyDown)
+      window.removeEventListener('scroll', onScroll, true)
+    }
+  }, [openProviderMenuId])
+
+  const run = async (task: () => Promise<unknown>) => {
+    setBusy(true)
+    setError(null)
+    try {
+      await task()
+      await onRefresh()
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : String(caught))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const saveModelContext = async (id: string, contextWindow: number) => {
+    setBusy(true)
+    setError(null)
+    try {
+      await updateModelContext(id, contextWindow)
+      await onRefresh()
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : String(caught))
+      throw caught
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const openTab = (next: SettingsTab) => {
+    setTab(next)
+    setView('list')
+    setError(null)
+  }
+
+  const back = () => {
+    setError(null)
+    if (view === 'add-provider') {
+      setView('provider-picker')
+      return
+    }
+    setView('list')
+  }
+
+  const cancel = () => {
+    setView('list')
+    setError(null)
+  }
+
+  const chooseProvider = (preset: ProviderPreset) => {
+    setSelectedPresetId(preset.id)
+    setProviderName(preset.id === 'custom' ? '' : preset.name)
+    setBaseUrl(preset.baseUrl)
+    setApiKey('')
+    setClearProviderKey(false)
+    setEditingProviderId(null)
+    setError(null)
+    setView('add-provider')
+  }
+
+  const startEditProvider = (provider: ProviderPublic) => {
+    setEditingProviderId(provider.id)
+    setProviderName(provider.name)
+    setBaseUrl(provider.baseUrl)
+    setApiKey('')
+    setClearProviderKey(false)
+    setError(null)
+    setView('edit-provider')
+  }
+
+  const startEditModel = (model: ModelEntry) => {
+    setEditingModelId(model.id)
+    setProviderId(model.providerId)
+    setModelName(model.name)
+    setModelId(model.modelId)
+    setModelContextWindow(String(model.contextWindow))
+    setError(null)
+    setView('edit-model')
+  }
+
+  const cancelProviderForm = () => {
+    setEditingProviderId(null)
+    setClearProviderKey(false)
+    setView('list')
+    setError(null)
+  }
+
+  const cancelModelForm = () => {
+    setEditingModelId(null)
+    setView('list')
+    setError(null)
+  }
+
+  const updateRetry = <K extends keyof RetrySettings>(key: K, value: RetrySettings[K]) => {
+    setRetrySaved(false)
+    setRetryDraft((current) => (current ? { ...current, [key]: value } : current))
+  }
+
+  const parsedCodes = parseStatusCodes(retryCodes)
+
+  const toggleStatusCode = (code: number) => {
+    const next = parsedCodes.codes.includes(code)
+      ? parsedCodes.codes.filter((entry) => entry !== code)
+      : [...parsedCodes.codes, code]
+    next.sort((a, b) => a - b)
+    setRetrySaved(false)
+    setRetryCodes(next.join(', '))
+  }
+
+  const retryDirty =
+    Boolean(retryDraft && retrySettings) &&
+    JSON.stringify({ ...retryDraft, retryOnStatusCodes: parsedCodes.codes }) !==
+      JSON.stringify(retrySettings)
+
+  const saveRetry = async () => {
+    if (!retryDraft) return
+    if (parsedCodes.invalid.length) {
+      setError(`Invalid HTTP status code: ${parsedCodes.invalid.join(', ')}. Use 400–599.`)
+      return
+    }
+    if (retryDraft.baseDelayMs < 100 || retryDraft.baseDelayMs > 120_000) {
+      setError('Initial delay must be between 100 and 120000 ms.')
+      return
+    }
+    if (retryDraft.maxDelayMs < retryDraft.baseDelayMs || retryDraft.maxDelayMs > 600_000) {
+      setError('Max delay must be at least the initial delay and at most 600000 ms.')
+      return
+    }
+    if (retryDraft.maxRetries < 0 || retryDraft.maxRetries > 100) {
+      setError('Retries must be between 0 and 100, or use unlimited.')
+      return
+    }
+    if (retryDraft.multiplier < 1 || retryDraft.multiplier > 10) {
+      setError('Backoff multiplier must be between 1 and 10.')
+      return
+    }
+    setRetrySaving(true)
+    setError(null)
+    setRetrySaved(false)
+    try {
+      const saved = await updateRetrySettings({ ...retryDraft, retryOnStatusCodes: parsedCodes.codes })
+      setRetrySettings(saved)
+      setRetryDraft(saved)
+      setRetryCodes(saved.retryOnStatusCodes.join(', '))
+      setRetrySaved(true)
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : String(caught))
+    } finally {
+      setRetrySaving(false)
+    }
+  }
+
+  const resetRetry = async () => {
+    setRetrySaving(true)
+    setError(null)
+    setRetrySaved(false)
+    try {
+      const saved = await resetRetrySettings()
+      setRetrySettings(saved)
+      setRetryDraft(saved)
+      setRetryCodes(saved.retryOnStatusCodes.join(', '))
+      setRetrySaved(true)
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : String(caught))
+    } finally {
+      setRetrySaving(false)
+    }
+  }
+
+  const moveDatabaseLocation = async () => {
+    const target = databaseTarget.trim()
+    if (!target || !databaseSettings) return
+    setDatabaseSaving(true)
+    setError(null)
+    setDatabaseSaved(false)
+    try {
+      const next = await moveDatabase(target)
+      setDatabaseSettings(next)
+      setDatabaseTarget('')
+      setDatabaseSaved(true)
+      await onRefresh()
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : String(caught))
+    } finally {
+      setDatabaseSaving(false)
+    }
+  }
+
+  const providerForm = (
+    <form
+      className="settings-form"
+      onSubmit={(event) => {
+        event.preventDefault()
+        void run(async () => {
+          if (editingProviderId) {
+            await updateProvider(editingProviderId, {
+              name: providerName,
+              baseUrl,
+              ...(clearProviderKey ? { apiKey: '' } : apiKey.trim() ? { apiKey: apiKey.trim() } : {})
+            })
+          } else {
+            await createProvider({ name: providerName, baseUrl, apiKey })
+          }
+          setProviderName('')
+          setBaseUrl('')
+          setApiKey('')
+          setClearProviderKey(false)
+          setEditingProviderId(null)
+          setView('list')
+        })
+      }}
+    >
+      <p className="muted">
+        {isLocalEndpoint
+          ? 'Local endpoints usually need no API key. Keys stay in SQLite on the server and are never returned to the browser.'
+          : 'Any OpenAI-compatible endpoint works. Keys stay in SQLite on the server and are never returned to the browser.'}
+      </p>
+      <label className="field">
+        <span>Name</span>
+        <input
+          value={providerName}
+          onChange={(event) => setProviderName(event.target.value)}
+          placeholder={selectedPreset.id === 'custom' ? 'My provider' : selectedPreset.name}
+          autoFocus={selectedPreset.id === 'custom' || Boolean(editingProviderId)}
+        />
+      </label>
+      <label className="field">
+        <span>Base URL</span>
+        <input
+          value={baseUrl}
+          onChange={(event) => setBaseUrl(event.target.value)}
+          placeholder={selectedPreset.baseUrl || 'https://api.example.com/v1'}
+        />
+      </label>
+      <label className="field">
+        <span>API key {editingProviderId ? '(leave blank to keep the saved key)' : '(optional)'}</span>
+        <input
+          value={apiKey}
+          onChange={(event) => {
+            setApiKey(event.target.value)
+            if (event.target.value.trim()) setClearProviderKey(false)
+          }}
+          placeholder={
+            editingProviderId
+              ? providers.find((provider) => provider.id === editingProviderId)?.hasKey
+                ? 'Saved key stays unless replaced'
+                : 'No key saved'
+              : isLocalEndpoint
+                ? 'No key needed for local endpoints'
+                : 'sk-…'
+          }
+          type="password"
+          autoComplete="off"
+          autoFocus={selectedPreset.id !== 'custom' && !editingProviderId}
+        />
+      </label>
+      {editingProviderId && providers.find((provider) => provider.id === editingProviderId)?.hasKey && (
+        <label className="check-row">
+          <input
+            type="checkbox"
+            checked={clearProviderKey}
+            onChange={(event) => {
+              setClearProviderKey(event.target.checked)
+              if (event.target.checked) setApiKey('')
+            }}
+            disabled={Boolean(apiKey.trim())}
+          />
+          <span>Remove the saved API key</span>
+        </label>
+      )}
+      <div className="settings-form-actions">
+        <button
+          type="button"
+          className="btn ghost"
+          onClick={editingProviderId ? cancelProviderForm : cancel}
+        >
+          Cancel
+        </button>
+        <button
+          className="btn primary"
+          type="submit"
+          disabled={busy || !providerName.trim() || !/^https?:\/\//i.test(baseUrl.trim())}
+        >
+          {editingProviderId ? 'Save provider' : 'Add provider'}
+        </button>
+      </div>
+    </form>
+  )
+
+  const providerPicker = (
+    <>
+      <p className="muted">Pick a provider to prefill its API endpoint, or choose Custom for any OpenAI-compatible API.</p>
+      <div className="provider-preset-grid">
+        {PROVIDER_PRESETS.map((preset) => (
+          <button
+            key={preset.id}
+            type="button"
+            className={`provider-preset ${preset.id === 'custom' ? 'custom' : ''}`}
+            onClick={() => chooseProvider(preset)}
+          >
+            <span className="provider-preset-mark" aria-hidden="true">
+              {preset.mark}
+            </span>
+            <span className="provider-preset-text">
+              <strong>{preset.name}</strong>
+              <span>{preset.hint}</span>
+              <code>{preset.baseUrl || 'Custom endpoint'}</code>
+            </span>
+          </button>
+        ))}
+      </div>
+    </>
+  )
+
+  const modelForm = (
+    <form
+      className="settings-form"
+      onSubmit={(event) => {
+        event.preventDefault()
+        void run(async () => {
+          if (editingModelId) {
+            await updateModel(editingModelId, {
+              providerId,
+              name: modelName,
+              modelId,
+              contextWindow: modelContextValue
+            })
+          } else {
+            await createModel({
+              providerId,
+              name: modelName,
+              modelId,
+              contextWindow: modelContextValue
+            })
+          }
+          setModelName('')
+          setModelId('')
+          setModelContextWindow(String(DEFAULT_CONTEXT_WINDOW))
+          setEditingModelId(null)
+          setView('list')
+        })
+      }}
+    >
+      <p className="muted">
+        {editingModelId
+          ? 'Change the provider, display label, model id or context window. Existing chats keep using this model.'
+          : 'Models are grouped under a provider. Add a provider first if the list is empty.'}
+      </p>
+      <label className="field">
+        <span>Provider</span>
+        <SelectMenu
+          value={providerId}
+          options={providers.map((provider) => ({ value: provider.id, label: provider.name }))}
+          onChange={setProviderId}
+          placeholder={providers.length === 0 ? 'Add a provider first' : 'Select provider'}
+          disabled={providers.length === 0}
+          ariaLabel="Provider"
+        />
+      </label>
+      <label className="field">
+        <span>Label</span>
+        <input
+          value={modelName}
+          onChange={(event) => setModelName(event.target.value)}
+          placeholder="DeepSeek Chat"
+          autoFocus
+        />
+      </label>
+      <label className="field">
+        <span>Model id</span>
+        <input
+          value={modelId}
+          onChange={(event) => setModelId(event.target.value)}
+          placeholder="deepseek-chat"
+        />
+      </label>
+      <label className="field">
+        <span>Context window (tokens)</span>
+        <input
+          type="number"
+          min={1_000}
+          max={10_000_000}
+          step={1_000}
+          value={modelContextWindow}
+          onChange={(event) => setModelContextWindow(event.target.value)}
+          placeholder="128000"
+        />
+        <small className="muted">Used by the chat header context meter. Default 128,000 tokens.</small>
+      </label>
+      <div className="settings-form-actions">
+        <button
+          type="button"
+          className="btn ghost"
+          onClick={editingModelId ? cancelModelForm : back}
+        >
+          Cancel
+        </button>
+        <button
+          className="btn primary"
+          type="submit"
+          disabled={busy || !providerId || !modelName.trim() || !modelId.trim() || !modelContextValid}
+        >
+          {editingModelId ? 'Save model' : 'Add model'}
+        </button>
+      </div>
+    </form>
+  )
+
+  const retryPanel = !retryDraft ? (
+    <p className="empty-hint">{retryLoading ? 'Loading retry settings…' : 'Retry settings are unavailable.'}</p>
+  ) : (
+    <>
+      <div className="settings-toolbar">
+        <h3>Retry</h3>
+        {retrySaved && <span className="settings-saved">Saved</span>}
+      </div>
+      <div className="settings-card retry-master">
+        <div className="settings-card-main">
+          <strong>Automatic retry</strong>
+          <span className="muted small">
+            Retry provider requests after transient failures such as rate limits, server errors and network
+            timeouts.
+          </span>
+        </div>
+        <label className="switch">
+          <input
+            type="checkbox"
+            checked={retryDraft.enabled}
+            onChange={(event) => updateRetry('enabled', event.target.checked)}
+            aria-label="Enable automatic retry"
+          />
+          <span className="switch-track" aria-hidden="true" />
+        </label>
+      </div>
+
+      <fieldset className="retry-fields" disabled={!retryDraft.enabled}>
+        <div className="settings-section">
+          <div className="settings-section-head">
+            <h4>Attempts</h4>
+            <div className="segmented" role="group" aria-label="Retry limit">
+              <button
+                type="button"
+                className={!retryDraft.unlimited ? 'active' : ''}
+                onClick={() => updateRetry('unlimited', false)}
+              >
+                Limited
+              </button>
+              <button
+                type="button"
+                className={retryDraft.unlimited ? 'active' : ''}
+                onClick={() => updateRetry('unlimited', true)}
+              >
+                Unlimited
+              </button>
+            </div>
+          </div>
+          <label className="field">
+            <span>Retries after the first attempt</span>
+            <input
+              type="number"
+              min={0}
+              max={100}
+              step={1}
+              value={retryDraft.maxRetries}
+              disabled={retryDraft.unlimited}
+              onChange={(event) => updateRetry('maxRetries', Number(event.target.value))}
+            />
+          </label>
+          <p className="muted small">
+            {retryDraft.unlimited
+              ? 'Keeps retrying until the request succeeds, you stop the run, or the error is not retryable.'
+              : `Up to ${retryDraft.maxRetries + 1} total attempt${retryDraft.maxRetries === 0 ? '' : 's'} (the first try plus ${retryDraft.maxRetries} retr${retryDraft.maxRetries === 1 ? 'y' : 'ies'}).`}
+          </p>
+        </div>
+
+        <div className="settings-section">
+          <h4>Backoff</h4>
+          <div className="settings-inline-grid">
+            <label className="field">
+              <span>Initial delay (ms)</span>
+              <input
+                type="number"
+                min={100}
+                max={120000}
+                step={100}
+                value={retryDraft.baseDelayMs}
+                onChange={(event) => updateRetry('baseDelayMs', Number(event.target.value))}
+              />
+            </label>
+            <label className="field">
+              <span>Max delay (ms)</span>
+              <input
+                type="number"
+                min={100}
+                max={600000}
+                step={100}
+                value={retryDraft.maxDelayMs}
+                onChange={(event) => updateRetry('maxDelayMs', Number(event.target.value))}
+              />
+            </label>
+            <label className="field">
+              <span>Backoff multiplier</span>
+              <input
+                type="number"
+                min={1}
+                max={10}
+                step={0.1}
+                value={retryDraft.multiplier}
+                onChange={(event) => updateRetry('multiplier', Number(event.target.value))}
+              />
+            </label>
+          </div>
+          <div className="settings-checks">
+            <label className="check-row">
+              <input
+                type="checkbox"
+                checked={retryDraft.jitter}
+                onChange={(event) => updateRetry('jitter', event.target.checked)}
+              />
+              Add random jitter (75–100% of the delay)
+            </label>
+            <label className="check-row">
+              <input
+                type="checkbox"
+                checked={retryDraft.honorRetryAfter}
+                onChange={(event) => updateRetry('honorRetryAfter', event.target.checked)}
+              />
+              Honor the Retry-After response header
+            </label>
+          </div>
+        </div>
+
+        <div className="settings-section">
+          <h4>Retry when</h4>
+          <div className="settings-checks">
+            <label className="check-row">
+              <input
+                type="checkbox"
+                checked={retryDraft.retryOnNetwork}
+                onChange={(event) => updateRetry('retryOnNetwork', event.target.checked)}
+              />
+              Network errors and timeouts
+            </label>
+            <label className="check-row">
+              <input
+                type="checkbox"
+                checked={retryDraft.retryOnServerErrors}
+                onChange={(event) => updateRetry('retryOnServerErrors', event.target.checked)}
+              />
+              Server errors (5xx)
+            </label>
+          </div>
+          <div className="settings-field">
+            <span className="field-label">Additional HTTP status codes</span>
+            <div className="code-chips">
+              {RETRY_STATUS_CODES.map((code) => (
+                <button
+                  type="button"
+                  key={code}
+                  className={`code-chip ${parsedCodes.codes.includes(code) ? 'active' : ''}`}
+                  onClick={() => toggleStatusCode(code)}
+                  aria-pressed={parsedCodes.codes.includes(code)}
+                >
+                  {code}
+                </button>
+              ))}
+            </div>
+            <input
+              value={retryCodes}
+              onChange={(event) => {
+                setRetrySaved(false)
+                setRetryCodes(event.target.value)
+              }}
+              placeholder="e.g. 429, 503"
+              aria-label="Retry status codes"
+            />
+            <p className={`muted small ${parsedCodes.invalid.length ? 'field-error' : ''}`}>
+              {parsedCodes.invalid.length
+                ? `Invalid code${parsedCodes.invalid.length === 1 ? '' : 's'}: ${parsedCodes.invalid.join(', ')}`
+                : 'Comma-separated status codes between 400 and 599. 429 is the usual rate-limit code.'}
+            </p>
+          </div>
+        </div>
+      </fieldset>
+
+      <div className="settings-form-actions">
+        <button type="button" className="btn ghost" onClick={() => void resetRetry()} disabled={retrySaving}>
+          Reset defaults
+        </button>
+        <button
+          type="button"
+          className="btn primary"
+          onClick={() => void saveRetry()}
+          disabled={retrySaving || !retryDirty || parsedCodes.invalid.length > 0}
+        >
+          {retrySaving ? 'Saving…' : 'Save retry settings'}
+        </button>
+      </div>
+    </>
+  )
+
+  const databaseTargetValue = databaseTarget.trim()
+  const databaseTargetSame =
+    Boolean(databaseSettings && databaseTargetValue) &&
+    trimTrailingSeparators(databaseTargetValue) === trimTrailingSeparators(databaseSettings?.directory ?? '')
+
+  const databasePanel = !databaseSettings ? (
+    <p className="empty-hint">
+      {databaseLoading ? 'Loading database settings…' : 'Database settings are unavailable.'}
+    </p>
+  ) : (
+    <>
+      <div className="settings-toolbar">
+        <h3>Database</h3>
+        {databaseSaved && <span className="settings-saved">Database moved</span>}
+      </div>
+      <div className="settings-section">
+        <h4>Current location</h4>
+        <code className="database-path">{databaseSettings.path}</code>
+        <p className="muted small">
+          {formatBytes(databaseSettings.sizeBytes)} on disk · Default: <code>{databaseSettings.defaultPath}</code>
+        </p>
+      </div>
+      <form
+        className="settings-form"
+        onSubmit={(event) => {
+          event.preventDefault()
+          void moveDatabaseLocation()
+        }}
+      >
+        <div className="settings-section">
+          <h4>Move database</h4>
+          <label className="field">
+            <span>New folder</span>
+            <input
+              value={databaseTarget}
+              onChange={(event) => {
+                setDatabaseTarget(event.target.value)
+                setDatabaseSaved(false)
+                setError(null)
+              }}
+              placeholder={databaseSettings.defaultDirectory}
+              disabled={databaseSaving || databaseSettings.managedByEnv}
+            />
+            <small className="muted">Absolute folder path. The database file keeps its current name.</small>
+          </label>
+          <p className="muted small">
+            The database is checkpointed, copied and verified before the old copy is removed. If anything goes
+            wrong, the current database stays in place.
+          </p>
+        </div>
+        {databaseSettings.managedByEnv && (
+          <p className="muted small field-error">
+            Database location is pinned by KS_DB_PATH. Unset it and restart to move the database here.
+          </p>
+        )}
+        <div className="settings-form-actions">
+          <button
+            type="button"
+            className="btn ghost"
+            onClick={() => {
+              setDatabaseTarget(databaseSettings.defaultDirectory)
+              setDatabaseSaved(false)
+              setError(null)
+            }}
+            disabled={databaseSaving || databaseSettings.managedByEnv}
+          >
+            Use default folder
+          </button>
+          <button
+            className="btn primary"
+            type="submit"
+            disabled={
+              databaseSaving || !databaseTargetValue || databaseTargetSame || databaseSettings.managedByEnv
+            }
+          >
+            {databaseSaving ? 'Moving…' : 'Move database'}
+          </button>
+        </div>
+      </form>
+    </>
+  )
+
+  return (
+    <>
+      <Modal title="Settings" onClose={onClose} wide fullHeight>
+      <div className="settings-tabs" role="tablist" aria-label="Settings">
+        <button
+          className={`settings-tab ${tab === 'providers' ? 'active' : ''}`}
+          onClick={() => openTab('providers')}
+          role="tab"
+          aria-selected={tab === 'providers'}
+        >
+          Providers
+        </button>
+        <button
+          className={`settings-tab ${tab === 'models' ? 'active' : ''}`}
+          onClick={() => openTab('models')}
+          role="tab"
+          aria-selected={tab === 'models'}
+        >
+          Models
+        </button>
+        <button
+          className={`settings-tab ${tab === 'retry' ? 'active' : ''}`}
+          onClick={() => openTab('retry')}
+          role="tab"
+          aria-selected={tab === 'retry'}
+        >
+          Retry
+        </button>
+        <button
+          className={`settings-tab ${tab === 'database' ? 'active' : ''}`}
+          onClick={() => openTab('database')}
+          role="tab"
+          aria-selected={tab === 'database'}
+        >
+          Database
+        </button>
+      </div>
+
+      {error && <div className="error-banner">{error}</div>}
+
+      {view !== 'list' ? (
+        <>
+          <div className="settings-subhead">
+            <button className="icon-btn" onClick={back} aria-label="Back">
+              ←
+            </button>
+            <h3>
+              {view === 'provider-picker'
+                ? 'Add provider'
+                : view === 'add-provider'
+                  ? selectedPreset.id === 'custom'
+                    ? 'Custom provider'
+                    : `Add ${selectedPreset.name}`
+                  : view === 'edit-provider'
+                    ? 'Edit provider'
+                    : view === 'edit-model'
+                      ? 'Edit model'
+                      : 'Add model'}
+            </h3>
+          </div>
+          {view === 'provider-picker'
+            ? providerPicker
+            : view === 'add-provider' || view === 'edit-provider'
+              ? providerForm
+              : modelForm}
+        </>
+      ) : tab === 'providers' ? (
+        <>
+          <div className="settings-toolbar">
+            <h3>Providers</h3>
+            <button className="btn primary small" onClick={() => setView('provider-picker')}>
+              + Add
+            </button>
+          </div>
+          <div className="settings-cards">
+            {providers.map((provider) => (
+              <div className="settings-card" key={provider.id}>
+                <div className="settings-card-main">
+                  <strong>{provider.name}</strong>
+                  <span className="muted small">
+                    {provider.baseUrl} · {provider.hasKey ? 'key saved' : 'no key'}
+                  </span>
+                </div>
+                <div className="provider-menu" style={{ position: 'relative' }}>
+                  <button
+                    className="icon-btn provider-menu-trigger"
+                    aria-label="Provider actions"
+                    aria-haspopup="menu"
+                    aria-expanded={openProviderMenuId === provider.id}
+                    disabled={busy}
+                    onClick={(event) => {
+                      const rect = (event.currentTarget as HTMLElement).getBoundingClientRect()
+                      if (openProviderMenuId === provider.id) {
+                        setOpenProviderMenuId(null)
+                        setProviderMenuRect(null)
+                      } else {
+                        setOpenProviderMenuId(provider.id)
+                        setProviderMenuRect(rect)
+                      }
+                    }}
+                  >
+                    ⋯
+                  </button>
+                  {openProviderMenuId === provider.id && providerMenuRect && createPortal(
+                    <div
+                      className="provider-menu-popup"
+                      role="menu"
+                      style={{
+                        position: 'fixed',
+                        top: providerMenuRect.bottom + 6,
+                        left: providerMenuRect.left,
+                        zIndex: 1000
+                      }}
+                    >
+                      <button
+                        className="model-menu-item"
+                        role="menuitem"
+                        disabled={busy}
+                        onClick={() => {
+                          setOpenProviderMenuId(null)
+                          setProviderMenuRect(null)
+                          startEditProvider(provider)
+                        }}
+                      >
+                        Edit
+                      </button>
+                      <button
+                        className="model-menu-item danger"
+                        role="menuitem"
+                        disabled={busy}
+                        onClick={() => {
+                          setOpenProviderMenuId(null)
+                          setProviderMenuRect(null)
+                          void run(() => deleteProvider(provider.id))
+                        }}
+                      >
+                        Delete
+                      </button>
+                    </div>,
+                    document.body
+                  )}
+                </div>
+              </div>
+            ))}
+            {providers.length === 0 && <p className="empty-hint">No providers yet.</p>}
+          </div>
+        </>
+      ) : tab === 'retry' ? (
+        retryPanel
+      ) : tab === 'database' ? (
+        databasePanel
+      ) : (
+        <>
+          <div className="settings-toolbar">
+            <h3>Models</h3>
+            <button className="btn primary small" onClick={() => setView('add-model')}>
+              + Add
+            </button>
+          </div>
+          <div className="settings-cards">
+            {models.map((model) => (
+              <div className="settings-card model-card" key={model.id}>
+                <div className="settings-card-main">
+                  <strong>{model.name}</strong>
+                  <span className="muted small">
+                    {model.modelId} · {model.providerName ?? 'provider'} · {model.contextWindow.toLocaleString()} tokens
+                  </span>
+                </div>
+                <div className="model-menu" style={{ position: 'relative' }}>
+                  <button
+                    className="icon-btn model-menu-trigger"
+                    aria-label="Model actions"
+                    aria-haspopup="menu"
+                    aria-expanded={openModelMenuId === model.id}
+                    disabled={busy}
+                    onClick={(event) => {
+                      const rect = (event.currentTarget as HTMLElement).getBoundingClientRect()
+                      if (openModelMenuId === model.id) {
+                        setOpenModelMenuId(null)
+                        setModelMenuRect(null)
+                      } else {
+                        setOpenModelMenuId(model.id)
+                        setModelMenuRect(rect)
+                      }
+                    }}
+                  >
+                    ⋯
+                  </button>
+                  {openModelMenuId === model.id && modelMenuRect && createPortal(
+                    <div
+                      className="model-menu-popup"
+                      role="menu"
+                      style={{
+                        position: 'fixed',
+                        top: modelMenuRect.bottom + 6,
+                        left: modelMenuRect.left,
+                        zIndex: 1000
+                      }}
+                    >
+                      <button
+                        className="model-menu-item"
+                        role="menuitem"
+                        disabled={busy}
+                        onClick={() => {
+                          setOpenModelMenuId(null)
+                          setModelMenuRect(null)
+                          startEditModel(model)
+                        }}
+                      >
+                        Edit
+                      </button>
+                      <button
+                        className="model-menu-item"
+                        role="menuitem"
+                        disabled={busy}
+                        onClick={() => {
+                          setOpenModelMenuId(null)
+                          setModelMenuRect(null)
+                          setContextTarget(model)
+                        }}
+                      >
+                        Set context window
+                      </button>
+                      <button
+                        className="model-menu-item danger"
+                        role="menuitem"
+                        disabled={busy}
+                        onClick={() => {
+                          setOpenModelMenuId(null)
+                          setModelMenuRect(null)
+                          void run(() => deleteModel(model.id))
+                        }}
+                      >
+                        Delete
+                      </button>
+                    </div>,
+                    document.body
+                  )}
+                </div>
+              </div>
+            ))}
+            {models.length === 0 && <p className="empty-hint">No models yet.</p>}
+          </div>
+        </>
+      )}
+    </Modal>
+      {contextTarget && (
+        <PromptModal
+          title="Set context window"
+          label="Context window (tokens)"
+          initialValue={String(contextTarget.contextWindow)}
+          onSubmit={(value) => {
+            const next = Math.round(Number(value))
+            if (Number.isFinite(next) && next >= 1_000 && next <= 10_000_000) {
+              void saveModelContext(contextTarget.id, next)
+            }
+            setContextTarget(null)
+          }}
+          onClose={() => setContextTarget(null)}
+        />
+      )}
+    </>
+  )
+}
