@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -77,19 +78,13 @@ func (s *Service) Create(project model.Project, body map[string]any) (*model.Bac
 	if location == "" {
 		location = strings.TrimSpace(str(body["directory"]))
 	}
-	dir := project.Path
-	if location != "" {
-		dir = configExpand(location)
-		if !filepath.IsAbs(dir) {
-			dir = filepath.Join(project.Path, dir)
-		}
-	}
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return nil, apperr.BadRequest("cannot create backup folder: %v", err)
+	dir, err := resolveBackupDirectory(project, location)
+	if err != nil {
+		return nil, err
 	}
 	name := sanitizeName(str(body["name"]))
 	if name == "" {
-		name = projectSlug(project.Name) + "-backup-" + time.Now().Format("2006-01-02-15-04-05") + ".zip"
+		name = projectSlug(project.Name) + "-backup-" + time.Now().UTC().Format("2006-01-02-15-04-05") + ".zip"
 	}
 	dest := filepath.Join(dir, name)
 	if _, err := os.Stat(dest); err == nil {
@@ -114,7 +109,13 @@ func (s *Service) Create(project model.Project, body map[string]any) (*model.Bac
 			m.Chats = append(m.Chats, mc)
 		}
 	}
-	if err := writeZip(project.Path, dest, &m); err != nil {
+	excluded := map[string]bool{}
+	if existing, err := s.Store.ListBackups(project.ID); err == nil {
+		for _, b := range existing {
+			excluded[filepath.Clean(b.Path)] = true
+		}
+	}
+	if err := writeZip(project.Path, dest, &m, excluded); err != nil {
 		_ = os.Remove(dest)
 		return nil, err
 	}
@@ -133,19 +134,19 @@ func (s *Service) Create(project model.Project, body map[string]any) (*model.Bac
 	return b, nil
 }
 
-func (s *Service) Upload(project model.Project, name string, r io.Reader) (*model.Backup, error) {
-	name = sanitizeName(name)
-	if name == "" {
-		name = projectSlug(project.Name) + "-backup-upload-" + time.Now().Format("20060102-150405") + ".zip"
-	}
-	dir := project.Path
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return nil, err
-	}
-	dest := filepath.Join(dir, name)
-	f, err := os.Create(dest)
+func (s *Service) Upload(project model.Project, name, location string, r io.Reader) (*model.Backup, error) {
+	dir, err := resolveBackupDirectory(project, location)
 	if err != nil {
 		return nil, err
+	}
+	name = sanitizeName(name)
+	if name == "" {
+		name = projectSlug(project.Name) + "-backup-" + time.Now().UTC().Format("2006-01-02-15-04-05") + ".zip"
+	}
+	dest := uniqueBackupPath(dir, name)
+	f, err := os.Create(dest)
+	if err != nil {
+		return nil, apperr.BadRequest("cannot save uploaded backup: %v", err)
 	}
 	written, err := io.Copy(f, io.LimitReader(r, maxBackupBytes+1))
 	closeErr := f.Close()
@@ -153,15 +154,20 @@ func (s *Service) Upload(project model.Project, name string, r io.Reader) (*mode
 		os.Remove(dest)
 		return nil, apperr.BadRequest("cannot save uploaded backup")
 	}
+	if written == 0 {
+		os.Remove(dest)
+		return nil, apperr.BadRequest("the backup file is empty")
+	}
 	if written > maxBackupBytes {
 		os.Remove(dest)
-		return nil, apperr.New(413, "backup is too large (over 512 MB)")
+		return nil, apperr.New(413, "the backup file exceeds the 512 MB limit")
 	}
 	chats, _, err := readManifest(dest)
 	if err != nil {
-		chats = false
+		os.Remove(dest)
+		return nil, apperr.BadRequest("the selected file is not a valid ZIP backup")
 	}
-	b, err := s.Store.CreateBackup(model.Backup{ProjectID: project.ID, Name: name, Path: dest, Size: written, IncludesChats: chats, Source: model.BackupUploaded})
+	b, err := s.Store.CreateBackup(model.Backup{ProjectID: project.ID, Name: filepath.Base(dest), Path: dest, Size: written, IncludesChats: chats, Source: model.BackupUploaded})
 	if err != nil {
 		return nil, err
 	}
@@ -169,23 +175,34 @@ func (s *Service) Upload(project model.Project, name string, r io.Reader) (*mode
 	return b, nil
 }
 
-func (s *Service) FromURL(project model.Project, rawURL, name string) (*model.Backup, error) {
+func (s *Service) FromURL(project model.Project, rawURL, name, location string) (*model.Backup, error) {
 	rawURL = strings.TrimSpace(rawURL)
-	if !strings.HasPrefix(rawURL, "http://") && !strings.HasPrefix(rawURL, "https://") {
-		return nil, apperr.BadRequest("url must be an http(s) URL")
+	if rawURL == "" {
+		return nil, apperr.BadRequest("backup URL is required")
 	}
-	resp, err := http.Get(rawURL)
+	parsed, err := url.Parse(rawURL)
 	if err != nil {
-		return nil, apperr.BadRequest("could not download backup: %v", err)
+		return nil, apperr.BadRequest("backup URL is invalid")
+	}
+	if parsed.Scheme != "http" && parsed.Scheme != "https" {
+		return nil, apperr.BadRequest("backup URL must use http or https")
+	}
+	client := &http.Client{Timeout: 120 * time.Second}
+	resp, err := client.Get(rawURL)
+	if err != nil {
+		return nil, apperr.New(502, "could not download backup: %v", err)
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return nil, apperr.BadRequest("download failed with HTTP %d", resp.StatusCode)
+		return nil, apperr.New(502, "backup download failed (HTTP %d)", resp.StatusCode)
 	}
-	if name == "" {
-		name = filepath.Base(strings.Split(rawURL, "?")[0])
+	if resp.ContentLength > maxBackupBytes {
+		return nil, apperr.New(413, "the backup file exceeds the 512 MB limit")
 	}
-	return s.Upload(project, name, resp.Body)
+	if strings.TrimSpace(name) == "" {
+		name = remoteFileName(parsed, resp.Header.Get("Content-Disposition"), defaultBackupName(project.Name))
+	}
+	return s.Upload(project, name, location, resp.Body)
 }
 
 func (s *Service) Delete(projectID, id string) error {
@@ -218,18 +235,22 @@ func (s *Service) Restore(project model.Project, id string) (*model.BackupRestor
 	if m != nil && m.IncludesChats {
 		chatList := make([]model.Chat, 0, len(m.Chats))
 		msgList := []model.Message{}
+		summaries := map[string]model.ChatSummary{}
 		for _, mc := range m.Chats {
 			chatList = append(chatList, model.Chat{ID: mc.ID, ProjectID: project.ID, Title: mc.Title, ModelID: mc.ModelID, CreatedAt: mc.CreatedAt, UpdatedAt: mc.UpdatedAt})
 			for _, msg := range mc.Messages {
 				msgList = append(msgList, model.Message{ID: msg.ID, ChatID: mc.ID, Role: msg.Role, Content: msg.Content, ToolCalls: msg.ToolCalls, ToolCallID: msg.ToolCallID, ModelID: msg.ModelID, DurationMS: msg.DurationMS, CreatedAt: msg.CreatedAt})
 			}
+			if mc.Summary != nil && strings.TrimSpace(mc.Summary.Summary) != "" {
+				summaries[mc.ID] = model.ChatSummary{ChatID: mc.ID, Summary: mc.Summary.Summary, CoveredMessageID: mc.Summary.CoveredMessageID, UpdatedAt: mc.Summary.UpdatedAt}
+			}
 		}
-		chats, messages, _ = s.Store.ImportChats(project.ID, chatList, msgList)
+		chats, messages, _ = s.Store.ImportChats(project.ID, chatList, msgList, summaries)
 	}
 	return &model.BackupRestoreResult{OK: true, Files: files, Chats: chats, Messages: messages}, nil
 }
 
-func writeZip(root, dest string, m *manifest) error {
+func writeZip(root, dest string, m *manifest, excluded map[string]bool) error {
 	tmp := dest + ".tmp"
 	f, err := os.Create(tmp)
 	if err != nil {
@@ -249,7 +270,8 @@ func writeZip(root, dest string, m *manifest) error {
 			return nil
 		}
 		rel = filepath.ToSlash(rel)
-		if rel == manifestName || filepath.Clean(path) == filepath.Clean(dest) || filepath.Clean(path) == filepath.Clean(tmp) {
+		clean := filepath.Clean(path)
+		if rel == manifestName || clean == filepath.Clean(dest) || clean == filepath.Clean(tmp) || excluded[clean] {
 			return nil
 		}
 		if d.IsDir() {
@@ -326,6 +348,9 @@ func readManifest(file string) (bool, *manifest, error) {
 		if err := json.NewDecoder(rc).Decode(&m); err != nil {
 			return false, nil, err
 		}
+		if m.Format != "ks-agent-backup" {
+			return false, nil, nil
+		}
 		return m.IncludesChats, &m, nil
 	}
 	return false, nil, nil
@@ -352,7 +377,7 @@ func extractZip(root, file string) (int, *manifest, error) {
 			rc, err := entry.Open()
 			if err == nil {
 				var parsed manifest
-				if json.NewDecoder(rc).Decode(&parsed) == nil {
+				if json.NewDecoder(rc).Decode(&parsed) == nil && parsed.Format == "ks-agent-backup" {
 					m = &parsed
 				}
 				rc.Close()
@@ -388,6 +413,99 @@ func extractZip(root, file string) (int, *manifest, error) {
 		files++
 	}
 	return files, m, nil
+}
+
+func resolveBackupDirectory(project model.Project, requested string) (string, error) {
+	raw := strings.TrimSpace(requested)
+	if raw == "" {
+		raw = project.Path
+	}
+	expanded := raw
+	if expanded == "~" {
+		if home, err := os.UserHomeDir(); err == nil {
+			expanded = home
+		}
+	} else if strings.HasPrefix(expanded, "~/") || strings.HasPrefix(expanded, "~\\") {
+		if home, err := os.UserHomeDir(); err == nil {
+			expanded = filepath.Join(home, expanded[2:])
+		}
+	}
+	if !filepath.IsAbs(expanded) {
+		expanded = filepath.Join(project.Path, expanded)
+	}
+	target, err := filepath.Abs(expanded)
+	if err != nil {
+		return "", apperr.BadRequest("invalid backup location")
+	}
+	if err := os.MkdirAll(target, 0o755); err != nil {
+		return "", apperr.BadRequest("cannot create backup folder: %v", err)
+	}
+	info, err := os.Stat(target)
+	if err != nil || !info.IsDir() {
+		return "", apperr.BadRequest("backup location is not a folder: %s", target)
+	}
+	probe, err := os.CreateTemp(target, ".ks-agent-write-*")
+	if err != nil {
+		return "", apperr.BadRequest("cannot write to backup location %s: %v", target, err)
+	}
+	probe.Close()
+	os.Remove(probe.Name())
+	return target, nil
+}
+
+func uniqueBackupPath(dir, name string) string {
+	candidate := filepath.Join(dir, name)
+	if _, err := os.Stat(candidate); os.IsNotExist(err) {
+		return candidate
+	}
+	ext := filepath.Ext(name)
+	base := strings.TrimSuffix(name, ext)
+	for i := 2; ; i++ {
+		candidate = filepath.Join(dir, fmt.Sprintf("%s (%d)%s", base, i, ext))
+		if _, err := os.Stat(candidate); os.IsNotExist(err) {
+			return candidate
+		}
+	}
+}
+
+func defaultBackupName(projectName string) string {
+	return projectSlug(projectName) + "-backup-" + time.Now().UTC().Format("2006-01-02-15-04-05") + ".zip"
+}
+
+func remoteFileName(u *url.URL, disposition, fallback string) string {
+	if disposition != "" {
+		for _, part := range strings.Split(disposition, ";") {
+			part = strings.TrimSpace(part)
+			if strings.HasPrefix(strings.ToLower(part), "filename*=") {
+				value := strings.TrimPrefix(part, part[:len("filename*=")])
+				value = strings.Trim(strings.TrimSpace(value), `"`)
+				if idx := strings.Index(value, "''"); idx >= 0 {
+					value = value[idx+2:]
+				}
+				if decoded, err := url.QueryUnescape(value); err == nil && decoded != "" {
+					return decoded
+				}
+			}
+		}
+		for _, part := range strings.Split(disposition, ";") {
+			part = strings.TrimSpace(part)
+			if strings.HasPrefix(strings.ToLower(part), "filename=") {
+				value := strings.TrimSpace(part[len("filename="):])
+				value = strings.Trim(value, `"`)
+				if value != "" {
+					return value
+				}
+			}
+		}
+	}
+	segments := strings.Split(strings.Trim(u.Path, "/"), "/")
+	if len(segments) > 0 && segments[len(segments)-1] != "" {
+		if decoded, err := url.PathUnescape(segments[len(segments)-1]); err == nil && decoded != "" {
+			return decoded
+		}
+		return segments[len(segments)-1]
+	}
+	return fallback
 }
 
 func sanitizeName(name string) string {

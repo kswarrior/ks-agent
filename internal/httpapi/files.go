@@ -480,7 +480,7 @@ func (s *Server) uploadBackup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer file.Close()
-	b, err := s.backup.Upload(*project, header.Filename, file)
+	b, err := s.backup.Upload(*project, header.Filename, r.FormValue("location"), file)
 	if err != nil {
 		writeError(w, err)
 		return
@@ -498,7 +498,7 @@ func (s *Server) backupFromURL(w http.ResponseWriter, r *http.Request) {
 	if !decodeJSON(w, r, &body) {
 		return
 	}
-	b, err := s.backup.FromURL(*project, strVal(body["url"]), strVal(body["name"]))
+	b, err := s.backup.FromURL(*project, strVal(body["url"]), strVal(body["name"]), strVal(body["location"]))
 	if err != nil {
 		writeError(w, err)
 		return
