@@ -22,10 +22,10 @@ import (
 )
 
 type Store struct {
-	mu     sync.RWMutex
-	db     *sql.DB
-	path   string
-	cfg    *config.Config
+	mu      sync.RWMutex
+	db      *sql.DB
+	path    string
+	cfg     *config.Config
 	locFile string
 }
 
@@ -403,14 +403,10 @@ func (s *Store) InsertChat(c model.Chat) error {
 func (s *Store) UpdateChat(id, title string, modelID *string) (*model.Chat, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	_, err := s.db.Exec(`UPDATE chats SET title = ?, model_id = ?, updated_at = ? WHERE id = ?`, title, modelID, Now(), id)
-	if err != nil {
+	if _, err := s.db.Exec(`UPDATE chats SET title = ?, model_id = ?, updated_at = ? WHERE id = ?`, title, modelID, Now(), id); err != nil {
 		return nil, err
 	}
-	s.mu.Unlock()
-	c, err := s.GetChat(id)
-	s.mu.Lock()
-	return c, err
+	return s.getChat(id)
 }
 
 func (s *Store) TouchChat(id string) error {
@@ -701,15 +697,18 @@ func (s *Store) CreateModel(providerID, name, modelID string, contextWindow int6
 func (s *Store) UpdateModel(id, providerID, name, modelID string, contextWindow int64) (*model.ModelEntry, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	_, err := s.db.Exec(`UPDATE models SET provider_id = ?, name = ?, model_id = ?, context_window = ? WHERE id = ?`,
-		providerID, name, modelID, contextWindow, id)
-	if err != nil {
+	if _, err := s.db.Exec(`UPDATE models SET provider_id = ?, name = ?, model_id = ?, context_window = ? WHERE id = ?`,
+		providerID, name, modelID, contextWindow, id); err != nil {
 		return nil, err
 	}
-	s.mu.Unlock()
-	m, err := s.GetModel(id)
-	s.mu.Lock()
-	return m, err
+	var m model.ModelEntry
+	err := s.db.QueryRow(`SELECT m.id, m.provider_id, m.name, m.model_id, m.context_window, m.created_at, p.name
+		FROM models m JOIN providers p ON p.id = m.provider_id WHERE m.id = ?`, id).
+		Scan(&m.ID, &m.ProviderID, &m.Name, &m.ModelID, &m.ContextWindow, &m.CreatedAt, &m.ProviderName)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, apperr.NotFound("model not found")
+	}
+	return &m, err
 }
 
 func (s *Store) DeleteModel(id string) error {
@@ -758,7 +757,7 @@ func (s *Store) ListKnowledge(scope model.KnowledgeScope, projectID string) ([]m
 	if scope == model.KnowledgeProject {
 		rows, err = s.db.Query(query+` WHERE scope = 'project' AND project_id = ? ORDER BY created_at ASC`, projectID)
 	} else if scope == model.KnowledgeGlobal {
-		rows, err = s.db.Query(query+` WHERE scope = 'global' ORDER BY created_at ASC`)
+		rows, err = s.db.Query(query + ` WHERE scope = 'global' ORDER BY created_at ASC`)
 	} else {
 		rows, err = s.db.Query(query + ` ORDER BY created_at ASC`)
 	}
@@ -840,10 +839,19 @@ func (s *Store) UpdateKnowledge(id, title, content string, enabled *bool) (*mode
 			return nil, err
 		}
 	}
-	s.mu.Unlock()
-	k, err := s.GetKnowledge(id)
-	s.mu.Lock()
-	return k, err
+	rows, err := s.db.Query(`SELECT id, scope, project_id, title, content, enabled, source, created_at, updated_at FROM knowledge WHERE id = ?`, id)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	if !rows.Next() {
+		return nil, apperr.NotFound("knowledge entry not found")
+	}
+	k, err := scanKnowledge(rows)
+	if err != nil {
+		return nil, err
+	}
+	return &k, nil
 }
 
 func (s *Store) DeleteKnowledge(id string) error {
@@ -1116,14 +1124,7 @@ func (s *Store) SizeBytes() int64 {
 func (s *Store) Settings() model.DatabaseSettings {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	return model.DatabaseSettings{
-		Path:             s.path,
-		Directory:        filepath.Dir(s.path),
-		DefaultPath:      s.cfg.DefaultDBPath(),
-		DefaultDirectory: s.cfg.DefaultDBDir(),
-		SizeBytes:        s.SizeBytes(),
-		ManagedByEnv:     s.cfg.DBManagedByEnv,
-	}
+	return s.settingsLocked()
 }
 
 func (s *Store) Relocate(input string) (model.DatabaseSettings, error) {
