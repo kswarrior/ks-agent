@@ -1,0 +1,336 @@
+package lsp
+
+import (
+	"encoding/json"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"sort"
+	"strings"
+	"sync"
+
+	"ks-agent/internal/apperr"
+	"ks-agent/internal/config"
+	"ks-agent/internal/model"
+	"ks-agent/internal/skills"
+)
+
+var nameRE = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,40}$`)
+
+type ServerConfig struct {
+	Name                  string         `json:"-"`
+	Command               string         `json:"command"`
+	Args                  []string       `json:"args,omitempty"`
+	Extensions            []string       `json:"extensions"`
+	LanguageID            string         `json:"languageId,omitempty"`
+	Env                   map[string]string `json:"env,omitempty"`
+	InitializationOptions map[string]any `json:"initializationOptions,omitempty"`
+	InstallCommand        string         `json:"installCommand,omitempty"`
+	Projects              []string       `json:"projects,omitempty"`
+}
+
+type Manager struct {
+	cfg     *config.Config
+	mu      sync.Mutex
+	servers map[string]ServerConfig
+}
+
+func New(cfg *config.Config) *Manager {
+	m := &Manager{cfg: cfg, servers: map[string]ServerConfig{}}
+	m.Reload()
+	return m
+}
+
+func (m *Manager) Reload() []model.LspServerInfo {
+	servers, err := readConfig(m.cfg.LSPFile)
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if err != nil {
+		m.servers = map[string]ServerConfig{}
+		return []model.LspServerInfo{}
+	}
+	m.servers = servers
+	return m.listLocked()
+}
+
+func readConfig(file string) (map[string]ServerConfig, error) {
+	raw, err := os.ReadFile(file)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return map[string]ServerConfig{}, nil
+		}
+		return nil, err
+	}
+	var root map[string]any
+	if err := json.Unmarshal(raw, &root); err != nil {
+		return nil, err
+	}
+	source, _ := root["lspServers"].(map[string]any)
+	if source == nil {
+		source, _ = root["servers"].(map[string]any)
+	}
+	if source == nil {
+		source = root
+	}
+	out := map[string]ServerConfig{}
+	for name, rawCfg := range source {
+		if !nameRE.MatchString(name) {
+			continue
+		}
+		obj, ok := rawCfg.(map[string]any)
+		if !ok {
+			continue
+		}
+		cfg := parseServer(name, obj)
+		if cfg.Command != "" {
+			out[name] = cfg
+		}
+	}
+	return out, nil
+}
+
+func parseServer(name string, obj map[string]any) ServerConfig {
+	return ServerConfig{
+		Name: name, Command: str(obj["command"]), Args: strSlice(obj["args"]),
+		Extensions: normalizeExtensions(obj["extensions"]), LanguageID: str(obj["languageId"]),
+		Env: strMap(obj["env"]), InitializationOptions: mapAny(obj["initializationOptions"]),
+		InstallCommand: str(obj["installCommand"]), Projects: skills.NormalizeProjects(obj["projects"]),
+	}
+}
+
+func normalizeExtensions(v any) []string {
+	out := []string{}
+	for _, item := range strSlice(v) {
+		item = strings.ToLower(strings.TrimSpace(item))
+		if item == "" {
+			continue
+		}
+		if !strings.HasPrefix(item, ".") {
+			item = "." + item
+		}
+		out = append(out, item)
+	}
+	return out
+}
+
+func (m *Manager) List() []model.LspServerInfo {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.listLocked()
+}
+
+func (m *Manager) listLocked() []model.LspServerInfo {
+	names := make([]string, 0, len(m.servers))
+	for name := range m.servers {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	out := []model.LspServerInfo{}
+	for _, name := range names {
+		cfg := m.servers[name]
+		status, errText := statusFor(cfg.Command)
+		out = append(out, model.LspServerInfo{
+			Name: name, Command: cfg.Command, Extensions: cfg.Extensions,
+			LanguageID: cfg.LanguageID, InstallCommand: cfg.InstallCommand,
+			Status: status, Error: errText, Projects: cfg.Projects,
+		})
+	}
+	return out
+}
+
+func statusFor(command string) (string, string) {
+	if command == "" {
+		return "error", "command is required"
+	}
+	if _, err := exec.LookPath(command); err != nil {
+		if filepath.IsAbs(command) {
+			if st, statErr := os.Stat(command); statErr == nil && !st.IsDir() {
+				return "available", ""
+			}
+		}
+		return "missing", "command not found: " + command
+	}
+	return "available", ""
+}
+
+func (m *Manager) ListForProject(projectID string) []model.LspServerInfo {
+	out := []model.LspServerInfo{}
+	for _, server := range m.List() {
+		if skills.Enabled(server.Projects, projectID) {
+			out = append(out, server)
+		}
+	}
+	return out
+}
+
+func (m *Manager) Get(name string) (*model.LspServerDetail, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	cfg, ok := m.servers[name]
+	if !ok {
+		return nil, apperr.NotFound("language server not found")
+	}
+	status, errText := statusFor(cfg.Command)
+	return &model.LspServerDetail{
+		LspServerInfo: model.LspServerInfo{
+			Name: name, Command: cfg.Command, Extensions: cfg.Extensions,
+			LanguageID: cfg.LanguageID, InstallCommand: cfg.InstallCommand,
+			Status: status, Error: errText, Projects: cfg.Projects,
+		},
+		Args: nonNil(cfg.Args), Env: nonNilMap(cfg.Env),
+		InitializationOptions: cfg.InitializationOptions,
+	}, nil
+}
+
+func (m *Manager) Add(input map[string]any) (*model.LspServerDetail, error) {
+	name := strings.ToLower(str(input["name"]))
+	if !nameRE.MatchString(name) {
+		return nil, apperr.BadRequest("invalid language server name")
+	}
+	m.mu.Lock()
+	if _, exists := m.servers[name]; exists {
+		m.mu.Unlock()
+		return nil, apperr.Conflict("language server %q already exists", name)
+	}
+	cfg := parseServer(name, input)
+	if cfg.Command == "" {
+		m.mu.Unlock()
+		return nil, apperr.BadRequest("language server requires command")
+	}
+	if len(cfg.Extensions) == 0 {
+		m.mu.Unlock()
+		return nil, apperr.BadRequest("language server requires extensions")
+	}
+	m.servers[name] = cfg
+	err := m.writeLocked()
+	m.mu.Unlock()
+	if err != nil {
+		return nil, err
+	}
+	return m.Get(name)
+}
+
+func (m *Manager) Update(name string, input map[string]any) (*model.LspServerDetail, error) {
+	m.mu.Lock()
+	old, ok := m.servers[name]
+	if !ok {
+		m.mu.Unlock()
+		return nil, apperr.NotFound("language server not found")
+	}
+	merged := map[string]any{
+		"command": old.Command, "args": old.Args, "extensions": old.Extensions,
+		"languageId": old.LanguageID, "env": old.Env, "initializationOptions": old.InitializationOptions,
+		"installCommand": old.InstallCommand, "projects": old.Projects,
+	}
+	for k, v := range input {
+		merged[k] = v
+	}
+	cfg := parseServer(name, merged)
+	m.servers[name] = cfg
+	err := m.writeLocked()
+	m.mu.Unlock()
+	if err != nil {
+		return nil, err
+	}
+	return m.Get(name)
+}
+
+func (m *Manager) Delete(name string) error {
+	m.mu.Lock()
+	if _, ok := m.servers[name]; !ok {
+		m.mu.Unlock()
+		return apperr.NotFound("language server not found")
+	}
+	delete(m.servers, name)
+	err := m.writeLocked()
+	m.mu.Unlock()
+	return err
+}
+
+func (m *Manager) Install(name string) (map[string]any, error) {
+	m.mu.Lock()
+	cfg, ok := m.servers[name]
+	m.mu.Unlock()
+	if !ok {
+		return nil, apperr.NotFound("language server not found")
+	}
+	if cfg.InstallCommand == "" {
+		return nil, apperr.BadRequest("language server has no install command")
+	}
+	cmd := exec.Command("sh", "-lc", cfg.InstallCommand)
+	out, err := cmd.CombinedOutput()
+	text := string(out)
+	if len(text) > 4000 {
+		text = text[len(text)-4000:]
+	}
+	if err != nil {
+		return map[string]any{"ok": false, "output": text}, nil
+	}
+	return map[string]any{"ok": true, "output": text}, nil
+}
+
+func (m *Manager) writeLocked() error {
+	root := map[string]any{"lspServers": m.servers}
+	data, _ := json.MarshalIndent(root, "", "  ")
+	if err := os.MkdirAll(filepath.Dir(m.cfg.LSPFile), 0o755); err != nil {
+		return err
+	}
+	return os.WriteFile(m.cfg.LSPFile, append(data, '\n'), 0o644)
+}
+
+func str(v any) string {
+	if s, ok := v.(string); ok {
+		return s
+	}
+	return ""
+}
+
+func strSlice(v any) []string {
+	switch list := v.(type) {
+	case []string:
+		return list
+	case []any:
+		out := []string{}
+		for _, item := range list {
+			if s, ok := item.(string); ok {
+				out = append(out, s)
+			}
+		}
+		return out
+	}
+	return []string{}
+}
+
+func strMap(v any) map[string]string {
+	out := map[string]string{}
+	if obj, ok := v.(map[string]any); ok {
+		for k, item := range obj {
+			if s, ok := item.(string); ok {
+				out[k] = s
+			}
+		}
+	}
+	return out
+}
+
+func mapAny(v any) map[string]any {
+	if obj, ok := v.(map[string]any); ok {
+		return obj
+	}
+	return nil
+}
+
+func nonNil(v []string) []string {
+	if v == nil {
+		return []string{}
+	}
+	return v
+}
+
+func nonNilMap(v map[string]string) map[string]string {
+	if v == nil {
+		return map[string]string{}
+	}
+	return v
+}
