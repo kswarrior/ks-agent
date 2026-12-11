@@ -17,6 +17,7 @@ import (
 
 	"ks-agent/internal/fsx"
 	"ks-agent/internal/model"
+	"ks-agent/internal/skills"
 )
 
 const (

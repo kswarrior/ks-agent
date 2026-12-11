@@ -31,27 +31,43 @@ type ServerConfig struct {
 }
 
 type Manager struct {
-	cfg     *config.Config
-	mu      sync.Mutex
-	servers map[string]ServerConfig
+	cfg      *config.Config
+	mu       sync.Mutex
+	servers  map[string]ServerConfig
+	clients  map[string]*lspClient
+	starting map[string]*startEntry
 }
 
 func New(cfg *config.Config) *Manager {
-	m := &Manager{cfg: cfg, servers: map[string]ServerConfig{}}
+	m := &Manager{cfg: cfg, servers: map[string]ServerConfig{}, clients: map[string]*lspClient{}, starting: map[string]*startEntry{}}
 	m.Reload()
 	return m
 }
 
 func (m *Manager) Reload() []model.LspServerInfo {
 	servers, err := readConfig(m.cfg.LSPFile)
+	var clients []*lspClient
 	m.mu.Lock()
-	defer m.mu.Unlock()
+	for _, client := range m.clients {
+		clients = append(clients, client)
+	}
+	m.clients = map[string]*lspClient{}
+	m.starting = map[string]*startEntry{}
 	if err != nil {
 		m.servers = map[string]ServerConfig{}
-		return []model.LspServerInfo{}
+	} else {
+		m.servers = servers
 	}
-	m.servers = servers
-	return m.listLocked()
+	list := m.listLocked()
+	m.mu.Unlock()
+	for _, client := range clients {
+		client.stop()
+	}
+	return list
+}
+
+func (m *Manager) StopAll() {
+	m.stopAll()
 }
 
 func readConfig(file string) (map[string]ServerConfig, error) {
@@ -146,6 +162,33 @@ func (m *Manager) listLocked() []model.LspServerInfo {
 	for _, name := range names {
 		cfg := m.servers[name]
 		status, errText := statusFor(cfg.Command)
+		if status != "error" {
+			ready, starting, clientErr := false, false, ""
+			for key, client := range m.clients {
+				if !strings.HasPrefix(key, name+"\x00") {
+					continue
+				}
+				clientStatus, clientErrText := client.state()
+				switch clientStatus {
+				case "ready":
+					ready = true
+				case "starting":
+					starting = true
+				case "error":
+					if clientErr == "" {
+						clientErr = clientErrText
+					}
+				}
+			}
+			switch {
+			case ready:
+				status, errText = "ready", ""
+			case starting:
+				status, errText = "starting", ""
+			case clientErr != "":
+				status, errText = "error", clientErr
+			}
+		}
 		out = append(out, model.LspServerInfo{
 			Name: name, Command: displayCommand(cfg), Extensions: cfg.Extensions,
 			LanguageID: cfg.LanguageID, InstallCommand: cfg.InstallCommand,
@@ -189,6 +232,22 @@ func (m *Manager) Get(name string) (*model.LspServerDetail, error) {
 		return nil, apperr.NotFound("language server not found")
 	}
 	status, errText := statusFor(cfg.Command)
+	for key, client := range m.clients {
+		if !strings.HasPrefix(key, name+"\x00") {
+			continue
+		}
+		clientStatus, clientErrText := client.state()
+		if clientStatus == "ready" {
+			status, errText = "ready", ""
+			break
+		}
+		if clientStatus == "starting" && status != "error" {
+			status, errText = "starting", ""
+		}
+		if clientStatus == "error" && status != "ready" {
+			status, errText = "error", clientErrText
+		}
+	}
 	return &model.LspServerDetail{
 		LspServerInfo: model.LspServerInfo{
 			Name: name, Command: displayCommand(cfg), Extensions: cfg.Extensions,

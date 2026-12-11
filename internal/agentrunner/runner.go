@@ -417,7 +417,7 @@ func (m *Manager) executeTool(ctx context.Context, raw json.RawMessage) (any, er
 	case p.Name == "list_chat_extensions":
 		return m.chatExtensionsStatus(p.ProjectID, disabled), nil
 	case p.Name == "lsp_diagnostics":
-		return model.ToolResult{OK: false, Output: "No language server runtime is available in this build; fix reported errors using the compiler or test output instead."}, nil
+		return m.lsp.CallTool(p.Name, p.Args, p.ProjectPath, p.ProjectID, disabled["lsp"]), nil
 	case p.Name == "preview_app" || p.Name == "open_preview":
 		return m.previewTool(p, false)
 	case strings.HasPrefix(p.Name, "mcp_"):
