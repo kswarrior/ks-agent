@@ -21,150 +21,160 @@ computing gzip size...
 [2m../dist/[22m[2massets/[22m[36mreact-D-en1VfG.js     [39m[1m[2m133.93 kB[22m[1m[22m[2m │ gzip:  43.13 kB[22m
 [2m../dist/[22m[2massets/[22m[36mmarkdown-CyftGLFs.js  [39m[1m[2m175.80 kB[22m[1m[22m[2m │ gzip:  53.64 kB[22m
 [2m../dist/[22m[2massets/[22m[36mindex-58HsLUwT.js     [39m[1m[2m565.45 kB[22m[1m[22m[2m │ gzip: 145.56 kB[22m
-[32m✓ built in 1.85s[39m
+[32m✓ built in 1.86s[39m
 Building Go server...
 go: downloading github.com/gorilla/websocket v1.5.3
 go: downloading modernc.org/sqlite v1.34.5
 go: downloading github.com/creack/pty v1.1.21
-go: downloading golang.org/x/sys v0.22.0
 go: downloading modernc.org/libc v1.55.3
+go: downloading golang.org/x/sys v0.22.0
+go: downloading modernc.org/mathutil v1.6.0
 go: downloading github.com/dustin/go-humanize v1.1.0
 go: downloading github.com/google/uuid v1.6.0
-go: downloading modernc.org/mathutil v1.6.0
 go: downloading modernc.org/memory v1.8.0
 go: downloading github.com/remyoudompheng/bigfft v0.0.0-20230129092748-24d4a6f8daec
 Building Rust engine...
     Updating crates.io index
  Downloading crates ...
-  Downloaded errno v0.3.15
   Downloaded atomic-waker v1.1.2
-  Downloaded cfg-if v1.0.5
-  Downloaded cfg_aliases v0.2.2
-  Downloaded form_urlencoded v1.2.3
-  Downloaded http-body v1.1.0
   Downloaded tower-service v0.3.3
-  Downloaded futures-core v0.3.34
-  Downloaded futures-task v0.3.34
-  Downloaded try-lock v0.2.5
   Downloaded tower-layer v0.3.3
-  Downloaded futures-macro v0.3.34
-  Downloaded lru-slab v0.1.3
-  Downloaded displaydoc v0.2.7
-  Downloaded futures-io v0.3.34
-  Downloaded itoa v1.0.19
-  Downloaded cpufeatures v0.3.2
-  Downloaded futures-sink v0.3.34
-  Downloaded http-body-util v0.1.5
-  Downloaded hyper-rustls v0.27.10
-  Downloaded want v0.3.2
+  Downloaded bitflags v2.13.2
+  Downloaded base64 v0.22.1
+  Downloaded base64 v0.23.1
+  Downloaded proc-macro2 v1.0.107
+  Downloaded aho-corasick v1.1.5
+  Downloaded getrandom v0.4.4
+  Downloaded tokio-rustls v0.26.6
+  Downloaded futures-core v0.3.34
+  Downloaded getrandom v0.2.17
+  Downloaded try-lock v0.2.5
+  Downloaded unicode-ident v1.0.27
+  Downloaded futures-task v0.3.34
   Downloaded yoke-derive v0.8.4
   Downloaded zerofrom-derive v0.1.8
-  Downloaded idna_adapter v1.2.2
-  Downloaded potential_utf v0.1.6
+  Downloaded http v1.6.0
+  Downloaded rustls-webpki v0.103.17
+  Downloaded tower v0.5.3
   Downloaded untrusted v0.9.0
-  Downloaded serde_urlencoded v0.7.1
   Downloaded zerofrom v0.1.8
-  Downloaded writeable v0.6.4
-  Downloaded percent-encoding v2.3.2
-  Downloaded sync_wrapper v1.0.3
-  Downloaded utf8_iter v1.1.0
-  Downloaded zerovec-derive v0.11.7
-  Downloaded zeroize v1.9.2
-  Downloaded stable_deref_trait v1.2.1
-  Downloaded subtle v2.6.1
+  Downloaded futures-util v0.3.34
+  Downloaded http-body v1.1.0
   Downloaded tokio-macros v2.7.2
   Downloaded tracing-core v0.1.36
+  Downloaded utf8_iter v1.1.0
+  Downloaded parking_lot_core v0.9.12
   Downloaded utf_types v1.0.0
+  Downloaded want v0.3.2
+  Downloaded zeroize v1.9.2
   Downloaded zmij v1.0.23
-  Downloaded globset v0.4.22
-  Downloaded rand_core v0.10.1
-  Downloaded rand_pcg v0.10.3
-  Downloaded rustc-hash v2.1.4
-  Downloaded smallvec v1.16.6
-  Downloaded thiserror v2.0.21
-  Downloaded unicode-ident v1.0.27
-  Downloaded find-msvc-tools v0.1.18
-  Downloaded futures-channel v0.3.34
-  Downloaded getrandom v0.2.17
-  Downloaded httparse v1.10.1
+  Downloaded writeable v0.6.4
   Downloaded yoke v0.8.4
-  Downloaded scopeguard v1.2.0
-  Downloaded bitflags v2.13.2
+  Downloaded form_urlencoded v1.2.3
+  Downloaded futures-channel v0.3.34
+  Downloaded rand_core v0.10.1
+  Downloaded serde_derive v1.0.230
+  Downloaded syn v3.0.10
+  Downloaded zerovec-derive v0.11.7
+  Downloaded bytes v1.12.2
+  Downloaded cfg-if v1.0.5
+  Downloaded find-msvc-tools v0.1.18
+  Downloaded mio v1.2.5
+  Downloaded potential_utf v0.1.6
+  Downloaded zerotrie v0.2.5
+  Downloaded tower-http v0.6.11
+  Downloaded url v2.5.9
+  Downloaded zerovec v0.11.9
+  Downloaded sync_wrapper v1.0.3
+  Downloaded lock_api v0.4.14
+  Downloaded lru-slab v0.1.3
+  Downloaded rand_pcg v0.10.3
+  Downloaded webpki-roots v1.0.12
+  Downloaded subtle v2.6.1
+  Downloaded tokio v1.54.1
+  Downloaded tracing v0.1.44
+  Downloaded futures-io v0.3.34
+  Downloaded futures-macro v0.3.34
+  Downloaded cfg_aliases v0.2.2
+  Downloaded displaydoc v0.2.7
+  Downloaded errno v0.3.15
+  Downloaded percent-encoding v2.3.2
+  Downloaded rustc-hash v2.1.4
+  Downloaded serde_urlencoded v0.7.1
+  Downloaded http-body-util v0.1.5
+  Downloaded cpufeatures v0.3.2
+  Downloaded hyper-rustls v0.27.10
+  Downloaded once_cell v1.21.4
+  Downloaded idna_adapter v1.2.2
+  Downloaded itoa v1.0.19
+  Downloaded stable_deref_trait v1.2.1
+  Downloaded thiserror v2.0.21
+  Downloaded futures-sink v0.3.34
+  Downloaded icu_provider v2.4.0
   Downloaded quote v1.0.47
+  Downloaded scopeguard v1.2.0
+  Downloaded serde_core v1.0.230
+  Downloaded shlex v2.0.1
   Downloaded signal-hook-registry v1.4.9
+  Downloaded slab v0.4.12
+  Downloaded synstructure v0.14.0
   Downloaded thiserror-impl v2.0.21
   Downloaded tinystr v0.8.5
-  Downloaded tokio-rustls v0.26.6
-  Downloaded url v2.5.9
-  Downloaded zerotrie v0.2.5
-  Downloaded pin-project-lite v0.2.19
-  Downloaded slab v0.4.12
-  Downloaded tower-http v0.6.11
-  Downloaded zerovec v0.11.9
-  Downloaded chacha20 v0.10.2
-  Downloaded getrandom v0.4.4
-  Downloaded litemap v0.8.3
-  Downloaded lock_api v0.4.14
-  Downloaded once_cell v1.21.4
-  Downloaded parking_lot v0.12.5
-  Downloaded parking_lot_core v0.9.12
-  Downloaded quinn-udp v0.5.16
-  Downloaded shlex v2.0.1
-  Downloaded base64 v0.22.1
-  Downloaded bytes v1.12.2
-  Downloaded synstructure v0.14.0
-  Downloaded webpki-roots v1.0.12
-  Downloaded icu_normalizer_data v2.4.0
-  Downloaded ipnet v2.12.3
-  Downloaded log v0.4.35
-  Downloaded rustls-pki-types v1.16.0
-  Downloaded ryu v1.0.23
-  Downloaded serde_core v1.0.230
   Downloaded tinyvec v1.13.3
-  Downloaded icu_provider v2.4.0
-  Downloaded proc-macro2 v1.0.107
-  Downloaded serde_derive v1.0.230
-  Downloaded socket2 v0.6.5
-  Downloaded base64 v0.23.1
-  Downloaded quinn v0.11.12
-  Downloaded icu_collections v2.4.0
-  Downloaded icu_locale_core v2.4.0
-  Downloaded tracing v0.1.44
-  Downloaded mio v1.2.5
-  Downloaded rustls-webpki v0.103.17
+  Downloaded globset v0.4.22
+  Downloaded httparse v1.10.1
+  Downloaded ipnet v2.12.3
+  Downloaded litemap v0.8.3
+  Downloaded log v0.4.35
+  Downloaded ryu v1.0.23
+  Downloaded chacha20 v0.10.2
+  Downloaded parking_lot v0.12.5
+  Downloaded pin-project-lite v0.2.19
+  Downloaded rustls-pki-types v1.16.0
   Downloaded serde v1.0.230
-  Downloaded http v1.6.0
+  Downloaded smallvec v1.16.6
+  Downloaded socket2 v0.6.5
+  Downloaded icu_locale_core v2.4.0
+  Downloaded quinn-udp v0.5.16
+  Downloaded icu_normalizer_data v2.4.0
+  Downloaded quinn v0.11.12
   Downloaded memchr v2.8.4
   Downloaded rand v0.10.5
+  Downloaded cc v1.14.0
   Downloaded hyper-util v0.1.22
-  Downloaded tower v0.5.3
-  Downloaded aho-corasick v1.1.5
-  Downloaded serde_json v1.0.157
+  Downloaded icu_collections v2.4.0
+  Downloaded regex v1.13.2
   Downloaded tokio-util v0.7.20
-  Downloaded futures-util v0.3.34
-  Downloaded hyper v1.13.1
   Downloaded icu_properties v2.4.0
   Downloaded idna v1.1.0
-  Downloaded regex v1.13.2
-  Downloaded cc v1.14.0
   Downloaded reqwest v0.12.28
+  Downloaded serde_json v1.0.157
+  Downloaded hyper v1.13.1
   Downloaded icu_properties_data v2.4.0
   Downloaded quinn-proto v0.11.19
-  Downloaded syn v3.0.10
   Downloaded bstr v1.14.0
   Downloaded regex-syntax v0.8.12
   Downloaded rustls v0.23.48
   Downloaded icu_normalizer v2.4.0
   Downloaded regex-automata v0.4.19
   Downloaded libc v0.2.191
-  Downloaded tokio v1.54.1
   Downloaded ring v0.17.14
    Compiling proc-macro2 v1.0.107
    Compiling unicode-ident v1.0.27
    Compiling quote v1.0.47
    Compiling libc v0.2.191
-   Compiling cfg-if v1.0.5
    Compiling smallvec v1.16.6
    Compiling stable_deref_trait v1.2.1
+   Compiling cfg-if v1.0.5
+   Compiling parking_lot_core v0.9.12
    Compiling pin-project-lite v0.2.19
    Compiling bytes v1.12.2
+   Compiling scopeguard v1.2.0
+   Compiling futures-core v0.3.34
+   Compiling lock_api v0.4.14
+   Compiling itoa v1.0.19
+   Compiling shlex v2.0.1
+   Compiling find-msvc-tools v0.1.18
+   Compiling syn v3.0.10
+   Compiling litemap v0.8.3
+   Compiling cc v1.14.0
