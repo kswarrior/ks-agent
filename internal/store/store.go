@@ -1255,3 +1255,39 @@ func samePath(a, b string) bool {
 	bb, _ := filepath.Abs(b)
 	return aa == bb
 }
+
+func (s *Store) ListQuestions(chatID string) ([]model.Question, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	rows, err := s.db.Query(`SELECT id, chat_id, header, question, options, allow_custom, custom_placeholder, status, answer, selected_option, tool_call_id, created_at, answered_at
+		FROM questions WHERE chat_id = ? ORDER BY created_at ASC`, chatID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []model.Question{}
+	for rows.Next() {
+		var q model.Question
+		var options string
+		var allow int
+		var answer, selected, toolCall sql.NullString
+		var answered sql.NullInt64
+		if err := rows.Scan(&q.ID, &q.ChatID, &q.Header, &q.Question, &options, &allow, &q.CustomPlaceholder, &q.Status, &answer, &selected, &toolCall, &q.CreatedAt, &answered); err != nil {
+			return nil, err
+		}
+		_ = json.Unmarshal([]byte(options), &q.Options)
+		if q.Options == nil {
+			q.Options = []string{}
+		}
+		q.AllowCustom = allow != 0
+		q.Answer = nullStringPtr(answer)
+		q.SelectedOption = nullStringPtr(selected)
+		q.ToolCallID = nullStringPtr(toolCall)
+		if answered.Valid {
+			v := answered.Int64
+			q.AnsweredAt = &v
+		}
+		out = append(out, q)
+	}
+	return out, rows.Err()
+}

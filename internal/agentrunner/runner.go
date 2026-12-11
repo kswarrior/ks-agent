@@ -695,3 +695,7 @@ func (m *Manager) Complete(ctx context.Context, project model.Project, modelID, 
 	}
 	return out.Content, nil
 }
+
+func (m *Manager) AppendQuestionEvent(runID string, question *model.Question) {
+	m.appendEvent(runID, model.AgentEvent{"type": "question", "question": question})
+}
