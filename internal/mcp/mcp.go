@@ -730,7 +730,8 @@ func validateServer(cfg ServerConfig) error {
 	if strings.TrimSpace(cfg.URL) == "" {
 		return apperr.BadRequest("%s MCP server requires url", cfg.Transport)
 	}
-	if !strings.HasPrefix(cfg.URL, "http://") && !strings.HasPrefix(cfg.URL, "https://") {
+	lowerURL := strings.ToLower(cfg.URL)
+	if !strings.HasPrefix(lowerURL, "http://") && !strings.HasPrefix(lowerURL, "https://") {
 		return apperr.BadRequest("MCP server url must start with http:// or https://")
 	}
 	return nil
