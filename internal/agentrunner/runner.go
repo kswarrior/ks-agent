@@ -156,10 +156,12 @@ func (m *Manager) Cancel(chatID string) bool {
 }
 
 type StartOptions struct {
-	Chat    model.Chat
-	Project model.Project
-	Content string
-	ModelID string
+	Chat             model.Chat
+	Project          model.Project
+	Content          string
+	ModelID          string
+	ModelOverride    *model.ModelEntry
+	ProviderOverride *model.Provider
 }
 
 func (m *Manager) Start(opts StartOptions) (*model.Chat, error) {
@@ -180,13 +182,33 @@ func (m *Manager) Start(opts StartOptions) (*model.Chat, error) {
 	if modelID == "" {
 		return nil, apperr.BadRequest("modelId is required (add a provider and model first)")
 	}
-	mdl, err := m.store.GetModel(modelID)
-	if err != nil {
-		return nil, err
-	}
-	provider, err := m.store.GetProvider(mdl.ProviderID)
-	if err != nil {
-		return nil, err
+	var mdl *model.ModelEntry
+	var provider *model.Provider
+	if opts.ModelOverride != nil || opts.ProviderOverride != nil {
+		if opts.ModelOverride == nil || opts.ProviderOverride == nil {
+			return nil, apperr.BadRequest("both a model and a provider override are required")
+		}
+		mdl = opts.ModelOverride
+		provider = opts.ProviderOverride
+		if mdl.ID == "" {
+			mdl.ID = modelID
+		}
+		if strings.TrimSpace(mdl.ModelID) == "" {
+			return nil, apperr.BadRequest("model override requires a model id")
+		}
+		if !strings.HasPrefix(strings.ToLower(provider.BaseURL), "http://") && !strings.HasPrefix(strings.ToLower(provider.BaseURL), "https://") {
+			return nil, apperr.BadRequest("provider override requires an http(s) base URL")
+		}
+	} else {
+		var err error
+		mdl, err = m.store.GetModel(modelID)
+		if err != nil {
+			return nil, err
+		}
+		provider, err = m.store.GetProvider(mdl.ProviderID)
+		if err != nil {
+			return nil, err
+		}
 	}
 	if _, err := m.store.InsertMessage(model.Message{ChatID: chat.ID, Role: "user", Content: opts.Content}); err != nil {
 		return nil, err

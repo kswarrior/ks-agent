@@ -49,9 +49,10 @@ func (s *Server) createChat(w http.ResponseWriter, r *http.Request) {
 	if len(title) > 120 {
 		title = title[:120]
 	}
+	clientModel, _ := body["clientModel"].(bool)
 	var modelID *string
 	if id := strings.TrimSpace(strVal(body["modelId"])); id != "" {
-		if _, err := s.store.GetModel(id); err != nil {
+		if _, err := s.store.GetModel(id); err != nil && !clientModel {
 			writeError(w, err)
 			return
 		}
@@ -92,12 +93,13 @@ func (s *Server) updateChat(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	clientModel, _ := body["clientModel"].(bool)
 	modelID := chat.ModelID
 	if raw, present := body["modelId"]; present {
 		if raw == nil {
 			modelID = nil
 		} else if id, ok := raw.(string); ok && id != "" {
-			if _, err := s.store.GetModel(id); err != nil {
+			if _, err := s.store.GetModel(id); err != nil && !clientModel {
 				writeError(w, err)
 				return
 			}

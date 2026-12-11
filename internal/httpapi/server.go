@@ -121,6 +121,8 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("POST /api/settings/retry/reset", s.resetRetry)
 	s.mux.HandleFunc("GET /api/settings/database", s.getDatabase)
 	s.mux.HandleFunc("PUT /api/settings/database", s.putDatabase)
+	s.mux.HandleFunc("GET /api/ui-state", s.listUIState)
+	s.mux.HandleFunc("PUT /api/ui-state", s.putUIState)
 
 	s.mux.HandleFunc("GET /api/extensions", func(w http.ResponseWriter, r *http.Request) { writeJSON(w, 200, []model.ExtensionInfo{}) })
 	s.mux.HandleFunc("POST /api/extensions/reload", func(w http.ResponseWriter, r *http.Request) { writeJSON(w, 200, []model.ExtensionInfo{}) })
