@@ -144,9 +144,9 @@ pub fn blocked_command(command: &str, project_root: &str) -> Option<String> {
     let decoded = percent_decode(command);
     let cmd = decoded.split_whitespace().collect::<Vec<_>>().join(" ");
     let patterns: &[(&str, &str)] = &[
-        (r"\0", "NUL byte"),
-        (r"(?:^|[\s;&|()`'\"=])\.\.(?:[/\\\s;&|)`'\"]|$)", "parent-directory traversal"),
-        (r"(?:^|[\s;&|()`'\"])(?:~|\$HOME|\$\{HOME\})(?:[/\\\s;&|)`'\"]|$)", "home-directory access"),
+        (r#"\0"#, "NUL byte"),
+        (r#"(?:^|[\s;&|()`'"=])\.\.(?:[/\\\s;&|)`'"]|$)"#, "parent-directory traversal"),
+        (r#"(?:^|[\s;&|()`'"])(?:~|\$HOME|\$\{HOME\})(?:[/\\\s;&|)`'"]|$)"#, "home-directory access"),
         (r"\b(?:sudo|doas|su)\b", "privilege escalation"),
         (r"\b(?:mkfs(?:\.\w+)?|mount|umount|shutdown|reboot|halt|poweroff|init)\b", "system-level command"),
         (r"\b(?:nc|ncat|netcat)\s+.*\s-l\b", "listening socket"),
