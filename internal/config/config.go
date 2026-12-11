@@ -10,23 +10,23 @@ import (
 )
 
 type Config struct {
-	Root             string
-	Port             string
-	Workspace        string
-	DBPath           string
-	DBManagedByEnv   bool
-	SkillsDirs       []string
-	MCPFile          string
-	LSPFile          string
-	ConfigDir        string
-	ProjectRegistry  string
-	DistDir          string
-	EngineBin        string
-	EngineDebug      bool
-	ShellTimeoutMS   int
-	ToolOutputLimit  int
-	PreviewBind      string
-	PreviewProxy     string
+	Root            string
+	Port            string
+	Workspace       string
+	DBPath          string
+	DBManagedByEnv  bool
+	SkillsDirs      []string
+	MCPFile         string
+	LSPFile         string
+	ConfigDir       string
+	ProjectRegistry string
+	DistDir         string
+	EngineBin       string
+	EngineDebug     bool
+	ShellTimeoutMS  int
+	ToolOutputLimit int
+	PreviewBind     string
+	PreviewProxy    string
 }
 
 func FromEnv() *Config {
@@ -36,7 +36,10 @@ func FromEnv() *Config {
 	}
 	root, _ = filepath.Abs(root)
 
-	workspace := strings.TrimSpace(os.Getenv("KS_WORKSPACE"))
+	workspace := strings.TrimSpace(os.Getenv("KS_PROJECTS_DIR"))
+	if workspace == "" {
+		workspace = strings.TrimSpace(os.Getenv("KS_WORKSPACE"))
+	}
 	if workspace == "" {
 		workspace = filepath.Join(root, "project")
 	}
