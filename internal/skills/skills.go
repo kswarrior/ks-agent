@@ -252,7 +252,7 @@ type Input struct {
 	Projects    []string `json:"projects"`
 }
 
-func (r *Registry) Create(in Input) (*model.SkillDetail, error) {
+func (r *Registry) Create(in Input, overwrite bool) (*model.SkillDetail, error) {
 	name := strings.ToLower(strings.TrimSpace(in.Name))
 	if !nameRE.MatchString(name) {
 		return nil, apperr.BadRequest("skill name must match ^[a-z0-9][a-z0-9_-]{0,63}$")
@@ -261,7 +261,10 @@ func (r *Registry) Create(in Input) (*model.SkillDetail, error) {
 		return nil, apperr.BadRequest("skill instructions must be under 200000 characters")
 	}
 	if r.exists(name) {
-		return nil, apperr.Conflict("skill %q already exists", name)
+		if !overwrite {
+			return nil, apperr.Conflict("skill %q already exists", name)
+		}
+		return r.Update(name, in)
 	}
 	root := r.cfg.SkillsDirs[0]
 	folder := filepath.Join(root, name)
@@ -303,10 +306,11 @@ func (r *Registry) Update(original string, in Input) (*model.SkillDetail, error)
 	if strings.TrimSpace(content) == "" {
 		content = item.Content
 	}
-	projects := NormalizeProjects(in.Projects)
-	if len(projects) == 0 && len(in.Projects) == 0 {
+	projects := in.Projects
+	if projects == nil {
 		projects = item.Projects
 	}
+	projects = NormalizeProjects(projects)
 	if len(in.Content) > maxSkillBytes {
 		return nil, apperr.BadRequest("skill instructions must be under 200000 characters")
 	}

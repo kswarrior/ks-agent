@@ -65,6 +65,15 @@ func (s *Server) createChat(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 201, chat)
 }
 
+func (s *Server) getChat(w http.ResponseWriter, r *http.Request) {
+	chat, err := s.store.GetChat(r.PathValue("id"))
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	writeJSON(w, 200, chat)
+}
+
 func (s *Server) updateChat(w http.ResponseWriter, r *http.Request) {
 	chat, err := s.store.GetChat(r.PathValue("id"))
 	if err != nil {

@@ -614,7 +614,8 @@ func (s *Server) createSkill(w http.ResponseWriter, r *http.Request) {
 	if !decodeJSON(w, r, &body) {
 		return
 	}
-	detail, err := s.skills.Create(skills.Input{Name: strVal(body["name"]), Description: strVal(body["description"]), Content: strVal(body["content"]), Projects: projectList(body["projects"])})
+	overwrite, _ := body["overwrite"].(bool)
+	detail, err := s.skills.Create(skills.Input{Name: strVal(body["name"]), Description: strVal(body["description"]), Content: strVal(body["content"]), Projects: projectList(body["projects"])}, overwrite)
 	if err != nil {
 		writeError(w, err)
 		return
@@ -636,9 +637,9 @@ func (s *Server) updateSkill(w http.ResponseWriter, r *http.Request) {
 	if !decodeJSON(w, r, &body) {
 		return
 	}
-	in := skills.Input{Name: strVal(body["name"]), Description: strVal(body["description"]), Content: strVal(body["content"]), Projects: projectList(body["projects"])}
-	if _, present := body["projects"]; !present {
-		in.Projects = []string{}
+	in := skills.Input{Name: strVal(body["name"]), Description: strVal(body["description"]), Content: strVal(body["content"])}
+	if raw, present := body["projects"]; present {
+		in.Projects = projectList(raw)
 	}
 	detail, err := s.skills.Update(r.PathValue("name"), in)
 	if err != nil {
