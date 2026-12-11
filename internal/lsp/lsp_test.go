@@ -171,6 +171,9 @@ while True:
 	if result.OK || !strings.Contains(result.Output, "disabled") {
 		t.Fatalf("expected disabled message, got %#v", result)
 	}
+	if err := os.WriteFile(filepath.Join(projectDir, "a.txt"), []byte("hello\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	result = m.CallTool("lsp_diagnostics", map[string]any{"path": "a.txt"}, projectDir, "", nil)
 	if result.OK || !strings.Contains(result.Output, "No language server is enabled") {
 		t.Fatalf("expected no server message, got %#v", result)
