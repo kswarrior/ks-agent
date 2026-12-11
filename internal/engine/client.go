@@ -156,17 +156,17 @@ func (c *Client) readLoop(stdout io.Reader) {
 
 func (c *Client) handleRequest(id, method string, params json.RawMessage) {
 	if c.handler == nil {
-		c.write(map[string]any{"id": json.RawMessage(id), "error": map[string]string{"message": "no handler"}})
+		c.write(map[string]any{"id": id, "error": map[string]string{"message": "no handler"}})
 		return
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Minute)
 	defer cancel()
 	result, err := c.handler(ctx, method, params)
 	if err != nil {
-		c.write(map[string]any{"id": json.RawMessage(id), "error": map[string]string{"message": err.Error()}})
+		c.write(map[string]any{"id": id, "error": map[string]string{"message": err.Error()}})
 		return
 	}
-	c.write(map[string]any{"id": json.RawMessage(id), "result": result})
+	c.write(map[string]any{"id": id, "result": result})
 }
 
 func (c *Client) write(v any) error {
