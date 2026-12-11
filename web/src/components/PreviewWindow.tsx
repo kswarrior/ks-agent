@@ -11,8 +11,8 @@ interface Geometry {
   height: number
 }
 
-const STORAGE_KEY = 'ks-preview-window-v1'
-const DEVICE_STORAGE_KEY = 'ks-preview-device-v1'
+const STORAGE_KEY = 'preview.window'
+const DEVICE_STORAGE_KEY = 'preview.device'
 const MIN_WIDTH = 380
 const MIN_HEIGHT = 320
 const VIEWPORT_MARGIN = 8
@@ -41,23 +41,21 @@ interface DeviceState {
   customHeight: string
 }
 
-function loadDevice(): DeviceState {
-  const fallback: DeviceState = { preset: 'responsive', customWidth: '390', customHeight: '844' }
-  try {
-    const raw = localStorage.getItem(DEVICE_STORAGE_KEY)
-    if (!raw) return fallback
-    const parsed = JSON.parse(raw) as Partial<DeviceState>
-    const preset = DEVICE_OPTIONS.some((option) => option.value === parsed.preset)
-      ? (parsed.preset as DevicePreset)
-      : 'responsive'
-    return {
-      preset,
-      customWidth: typeof parsed.customWidth === 'string' && parsed.customWidth.trim() ? parsed.customWidth : '390',
-      customHeight:
-        typeof parsed.customHeight === 'string' && parsed.customHeight.trim() ? parsed.customHeight : '844'
-    }
-  } catch {
-    return fallback
+function defaultDevice(): DeviceState {
+  return { preset: 'responsive', customWidth: '390', customHeight: '844' }
+}
+
+function parseDevice(value: unknown): DeviceState {
+  if (!value || typeof value !== 'object') return defaultDevice()
+  const parsed = value as Partial<DeviceState>
+  const preset = DEVICE_OPTIONS.some((option) => option.value === parsed.preset)
+    ? (parsed.preset as DevicePreset)
+    : 'responsive'
+  return {
+    preset,
+    customWidth: typeof parsed.customWidth === 'string' && parsed.customWidth.trim() ? parsed.customWidth : '390',
+    customHeight:
+      typeof parsed.customHeight === 'string' && parsed.customHeight.trim() ? parsed.customHeight : '844'
   }
 }
 
@@ -94,23 +92,18 @@ function defaultGeometry(): Geometry {
   })
 }
 
-function loadGeometry(): Geometry {
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY)
-    if (!raw) return defaultGeometry()
-    const parsed = JSON.parse(raw) as Partial<Geometry>
-    if (
-      typeof parsed.x !== 'number' ||
-      typeof parsed.y !== 'number' ||
-      typeof parsed.width !== 'number' ||
-      typeof parsed.height !== 'number'
-    ) {
-      return defaultGeometry()
-    }
-    return clampGeometry(parsed as Geometry)
-  } catch {
+function parseGeometry(value: unknown): Geometry {
+  if (!value || typeof value !== 'object') return defaultGeometry()
+  const parsed = value as Partial<Geometry>
+  if (
+    typeof parsed.x !== 'number' ||
+    typeof parsed.y !== 'number' ||
+    typeof parsed.width !== 'number' ||
+    typeof parsed.height !== 'number'
+  ) {
     return defaultGeometry()
   }
+  return clampGeometry(parsed as Geometry)
 }
 
 function previewHostUrl(proxyPort: number): string {
@@ -158,7 +151,7 @@ export function PreviewWindow({
   const [draft, setDraft] = useState('')
   const [command, setCommand] = useState('')
   const [port, setPort] = useState('')
-  const [geometry, setGeometry] = useState<Geometry>(loadGeometry)
+  const [geometry, setGeometry] = useState<Geometry>(defaultGeometry)
   const [minimized, setMinimized] = useState(false)
   const [maximized, setMaximized] = useState(false)
   const [iframeKey, setIframeKey] = useState(0)
@@ -166,7 +159,8 @@ export function PreviewWindow({
   const [address, setAddress] = useState('localhost:5173')
   const [customUrl, setCustomUrl] = useState<string | null>(null)
   const [addressError, setAddressError] = useState<string | null>(null)
-  const [device, setDevice] = useState<DeviceState>(loadDevice)
+  const [device, setDevice] = useState<DeviceState>(defaultDevice)
+  const layoutLoaded = useRef(false)
   const addressTouched = useRef(false)
   const commandTouched = useRef(false)
   const portTouched = useRef(false)
