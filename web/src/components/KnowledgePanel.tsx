@@ -9,6 +9,7 @@ import {
   startProjectKnowledge,
   updateKnowledge
 } from '../api'
+import { browserRunConfig } from '../providerStore'
 import type { KnowledgeEntry, KnowledgeJob, ModelEntry } from '../types'
 import { ConfirmModal } from './Modal'
 
@@ -248,7 +249,8 @@ export function KnowledgePanel({
     setError(null)
     setNotice(null)
     try {
-      const started = await startProjectKnowledge(projectId, selectedModel || undefined)
+      const overrides = selectedModel ? browserRunConfig(selectedModel) : null
+      const started = await startProjectKnowledge(projectId, selectedModel || undefined, overrides)
       setJob(started)
       setNotice('Generating the project summary in the background. You can leave this tab.')
     } catch (caught) {

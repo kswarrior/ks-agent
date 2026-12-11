@@ -584,15 +584,19 @@ func (s *Server) generateKnowledge(w http.ResponseWriter, r *http.Request) {
 	}
 	var body map[string]any
 	_ = decodeBodyOptional(r, &body)
-	modelID := strings.TrimSpace(strVal(body["modelId"]))
-	if modelID != "" {
+	modelID, modelOverride, providerOverride, err := parseRunOverrides(body, strVal(body["modelId"]))
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	if modelID != "" && modelOverride == nil {
 		if _, err := s.store.GetModel(modelID); err != nil {
 			writeJSON(w, 404, map[string]string{"error": "model not found"})
 			return
 		}
 	}
 	if body["background"] == true || r.URL.Query().Get("background") == "true" {
-		job, err := s.knowledge.Start(*project, modelID)
+		job, err := s.knowledge.StartWithOverride(*project, modelID, providerOverride, modelOverride)
 		if err != nil {
 			writeError(w, err)
 			return
@@ -602,7 +606,7 @@ func (s *Server) generateKnowledge(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 120*time.Second)
 	defer cancel()
-	entry, err := s.knowledge.Generate(ctx, *project, modelID)
+	entry, err := s.knowledge.GenerateWithOverride(ctx, *project, modelID, providerOverride, modelOverride)
 	if err != nil {
 		if ctx.Err() != nil {
 			writeJSON(w, 504, map[string]string{"error": "project summary generation timed out"})

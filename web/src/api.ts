@@ -192,15 +192,15 @@ export const updateKnowledge = (
 ) => req<KnowledgeEntry>(`/api/knowledge/${encodeURIComponent(id)}`, json('PATCH', body))
 export const deleteKnowledge = (id: string) =>
   req<{ ok: true }>(`/api/knowledge/${encodeURIComponent(id)}`, { method: 'DELETE' })
-export const generateProjectKnowledge = (projectId: string, modelId?: string) =>
+export const generateProjectKnowledge = (projectId: string, modelId?: string, overrides?: BrowserRunOverrides | null) =>
   req<KnowledgeEntry>(
     `/api/projects/${projectId}/knowledge/summary`,
-    json('POST', modelId ? { modelId } : {})
+    json('POST', { ...(modelId ? { modelId } : {}), ...(overrides ?? {}) })
   )
-export const startProjectKnowledge = (projectId: string, modelId?: string) =>
+export const startProjectKnowledge = (projectId: string, modelId?: string, overrides?: BrowserRunOverrides | null) =>
   req<KnowledgeJob>(
     `/api/projects/${projectId}/knowledge/summary`,
-    json('POST', { background: true, ...(modelId ? { modelId } : {}) })
+    json('POST', { background: true, ...(modelId ? { modelId } : {}), ...(overrides ?? {}) })
   )
 export const getProjectKnowledgeJob = (projectId: string) =>
   req<{ job: KnowledgeJob | null }>(`/api/projects/${projectId}/knowledge/summary/status`)
