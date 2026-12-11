@@ -129,11 +129,15 @@ export async function setBrowserProviderStorage(
         )
       if (existing) {
         idMap.set(provider.id, existing.id)
-        if (provider.apiKey) {
+        if (
+          provider.apiKey ||
+          existing.name !== provider.name ||
+          trimBaseUrl(existing.baseUrl) !== trimBaseUrl(provider.baseUrl)
+        ) {
           await api.updateProvider(existing.id, {
             name: provider.name,
             baseUrl: provider.baseUrl,
-            apiKey: provider.apiKey
+            ...(provider.apiKey ? { apiKey: provider.apiKey } : {})
           })
         }
       } else {
