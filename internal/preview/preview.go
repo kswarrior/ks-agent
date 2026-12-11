@@ -658,3 +658,7 @@ func fileExists(file string) bool {
 	st, err := os.Stat(file)
 	return err == nil && !st.IsDir()
 }
+
+func (m *Manager) Proxy() http.Handler {
+	return &proxyHandler{manager: m}
+}
