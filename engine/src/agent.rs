@@ -401,8 +401,10 @@ pub async fn run(
             value.clear();
         }
         let output_started = Arc::new(AtomicBool::new(false));
+        #[allow(unused_assignments)]
         let mut arrived: Option<llm::StreamResult> = None;
         let mut attempt = 0i64;
+        #[allow(unused_assignments)]
         let mut provider_attempts = 0i64;
 
         loop {
