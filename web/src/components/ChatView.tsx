@@ -12,6 +12,7 @@ import type {
   Project,
   Question,
   RetryStatus,
+  AgentMode,
   RunModeOptions,
   RunStep,
   SubagentRecord,
@@ -46,6 +47,8 @@ const DEFAULT_SUBAGENT_MODELS = { explore: '', execute: '', debug: '', test: '',
 
 const DEFAULT_RUN_MODE: RunModeOptions = {
   mode: 'single',
+  parallelSubagents: false,
+  delegator: false,
   testFailurePolicy: 'autofix',
   previewMismatchPolicy: 'autofix',
   singleAgentModelId: '',
@@ -54,15 +57,30 @@ const DEFAULT_RUN_MODE: RunModeOptions = {
 
 function loadRunModeOptions(): RunModeOptions {
   try {
-    const mode = window.localStorage.getItem('ks.agentMode')
+    const storedMode = window.localStorage.getItem('ks.agentMode')
+    const storedParallel = window.localStorage.getItem('ks.parallelSubagents')
+    const storedDelegator = window.localStorage.getItem('ks.delegator')
     const testPolicy = window.localStorage.getItem('ks.testFailurePolicy')
     const previewPolicy = window.localStorage.getItem('ks.previewMismatchPolicy')
     const subagentModels = { ...DEFAULT_SUBAGENT_MODELS }
     for (const role of SUBAGENT_ROLES) {
       subagentModels[role] = window.localStorage.getItem(`ks.subagentModel.${role}`) ?? ''
     }
+    let mode: AgentMode = storedMode === 'multi' ? 'multi' : 'single'
+    let parallelSubagents = storedParallel === 'true'
+    let delegator = storedDelegator === 'true'
+    // Migrate mode values saved before Parallel Subagents and Delegator became toggles.
+    if (storedMode === 'parallel') {
+      mode = 'multi'
+      parallelSubagents = true
+    } else if (storedMode === 'delegate') {
+      mode = 'multi'
+      delegator = true
+    }
     return {
-      mode: mode === 'multi' || mode === 'delegate' || mode === 'parallel' ? mode : 'single',
+      mode,
+      parallelSubagents,
+      delegator,
       testFailurePolicy: testPolicy === 'report' ? 'report' : 'autofix',
       previewMismatchPolicy: previewPolicy === 'report' ? 'report' : 'autofix',
       singleAgentModelId: window.localStorage.getItem('ks.singleAgentModel') ?? '',
@@ -1892,6 +1910,8 @@ export function ChatView({
     setRunMode(next)
     try {
       window.localStorage.setItem('ks.agentMode', next.mode)
+      window.localStorage.setItem('ks.parallelSubagents', String(next.parallelSubagents))
+      window.localStorage.setItem('ks.delegator', String(next.delegator))
       window.localStorage.setItem('ks.testFailurePolicy', next.testFailurePolicy)
       window.localStorage.setItem('ks.previewMismatchPolicy', next.previewMismatchPolicy)
       window.localStorage.setItem('ks.singleAgentModel', next.singleAgentModelId ?? '')

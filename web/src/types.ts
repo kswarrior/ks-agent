@@ -280,13 +280,15 @@ export interface RetryStatus extends FailureInfo {
   unlimited: boolean
 }
 
-export type AgentMode = 'single' | 'multi' | 'delegate' | 'parallel'
+export type AgentMode = 'single' | 'multi'
 export type FailurePolicy = 'autofix' | 'report'
 export type SubagentRole = 'explore' | 'execute' | 'debug' | 'test' | 'preview'
 export type SubagentModelAssignments = Record<SubagentRole, string>
 
 export interface RunModeOptions {
   mode: AgentMode
+  parallelSubagents: boolean
+  delegator: boolean
   testFailurePolicy: FailurePolicy
   previewMismatchPolicy: FailurePolicy
   singleAgentModelId: string

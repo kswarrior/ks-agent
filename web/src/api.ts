@@ -240,6 +240,8 @@ export const startChatRun = (
   const modeFields = runMode
     ? {
         mode: runMode.mode,
+        parallelSubagents: runMode.parallelSubagents,
+        delegator: runMode.delegator,
         testFailurePolicy: runMode.testFailurePolicy,
         previewMismatchPolicy: runMode.previewMismatchPolicy
       }
