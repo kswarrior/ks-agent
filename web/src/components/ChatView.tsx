@@ -1498,35 +1498,6 @@ export function ChatView({
                   key={`${chat?.id ?? 'chat'}-${activePrompt.index}`}
                   aria-label={`Prompt ${activePrompt.index} of ${promptTabs.length}`}
                 >
-                  <div className="book-page-head">
-                    <div className="book-page-chapter">
-                      <span className="book-page-number">
-                        Page {activePrompt.index} of {promptTabs.length}
-                      </span>
-                      <span className="book-page-topic" title={activePrompt.title}>
-                        {activePrompt.title}
-                      </span>
-                    </div>
-                    <div className="book-page-meta">
-                      <span
-                        className={`prompt-card-status ${activePrompt.kind === 'chat' ? 'chat' : activePrompt.status}`}
-                      >
-                        {promptTabStatusLabel(activePrompt.status, activePrompt.kind)}
-                      </span>
-                      {activePrompt.durationMs > 0 && <span>{formatDuration(activePrompt.durationMs)}</span>}
-                      {activePrompt.steps > 0 && (
-                        <span>
-                          {activePrompt.steps} {activePrompt.steps === 1 ? 'step' : 'steps'}
-                        </span>
-                      )}
-                      {activePrompt.tools > 0 && (
-                        <span>
-                          {activePrompt.tools} {activePrompt.tools === 1 ? 'tool' : 'tools'}
-                        </span>
-                      )}
-                    </div>
-                  </div>
-
                   <div className="book-page-body">
                     {renderMessage(activeGroup.user)}
                     {activeGroup.messages.map((message) => renderMessage(message))}
