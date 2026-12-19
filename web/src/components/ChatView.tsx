@@ -507,6 +507,178 @@ function ToolCard({
   )
 }
 
+function DelegateCard({
+  args,
+  output,
+  running,
+  record,
+  modelLabel,
+  onOpen
+}: {
+  args: string
+  output?: string
+  running?: boolean
+  record?: SubagentRecord
+  modelLabel?: string
+  onOpen: () => void
+}) {
+  const parsedArgs = parseToolArgs(args)
+  const role = record?.role || argsString(parsedArgs, 'role') || 'general'
+  const task = record?.task || argsString(parsedArgs, 'task')
+  const status = delegateStatus(record, output, Boolean(running))
+  const statusLabel =
+    status === 'running'
+      ? record && record.maxSteps > 0
+        ? `step ${record.steps}/${record.maxSteps}`
+        : 'working'
+      : status === 'done'
+        ? 'complete'
+        : 'failed'
+  const tools = record?.tools ?? []
+  return (
+    <div
+      className={`subagent-card ${status} delegate-card`}
+      role="button"
+      tabIndex={0}
+      onClick={onOpen}
+      onKeyDown={(event) => {
+        if (event.key === 'Enter' || event.key === ' ') {
+          event.preventDefault()
+          onOpen()
+        }
+      }}
+      title="Open subagent details"
+    >
+      <div className="subagent-head">
+        <span className={`subagent-role ${role}`}>{subagentRoleLabel(role)}</span>
+        <span className="subagent-task" title={task}>
+          {task}
+        </span>
+        {modelLabel && (
+          <span className="subagent-model" title={modelLabel}>
+            {modelLabel}
+          </span>
+        )}
+        <span className="subagent-status">{statusLabel}</span>
+      </div>
+      {tools.length > 0 && (
+        <div className="subagent-tools">
+          {tools.map((tool) => (
+            <span className={`subagent-tool ${tool.status}`} key={tool.id} title={tool.output}>
+              {toolLabel(tool.name, tool.status === 'running')}
+            </span>
+          ))}
+        </div>
+      )}
+      {status === 'running' && record?.content.trim() && (
+        <div className="subagent-body">
+          <Markdown text={record.content} />
+        </div>
+      )}
+    </div>
+  )
+}
+
+function SubagentPage({
+  args,
+  output,
+  record,
+  models,
+  rootPath,
+  streaming,
+  onBack
+}: {
+  args: string
+  output?: string
+  record?: SubagentRecord
+  models: ModelEntry[]
+  rootPath: string
+  streaming: boolean
+  onBack: () => void
+}) {
+  const parsedArgs = parseToolArgs(args)
+  const role = record?.role || argsString(parsedArgs, 'role') || 'general'
+  const task = record?.task || argsString(parsedArgs, 'task')
+  const modelId = record?.modelId ?? ''
+  const modelLabel = modelId ? models.find((model) => model.id === modelId)?.name : undefined
+  const status = delegateStatus(record, output, streaming)
+  const statusLabel = status === 'running' ? 'Running' : status === 'done' ? 'Complete' : 'Failed'
+  const report = record?.summary.trim() || delegateReportText(output)
+  const tools = record?.tools ?? []
+  const steps = record?.steps ?? 0
+  return (
+    <section className="prompt-page subagent-page" aria-label="Subagent details">
+      <div className="prompt-page-inner">
+        <div className="prompt-page-head">
+          <button
+            type="button"
+            className="prompt-page-back"
+            onClick={onBack}
+            aria-label="Back to chat"
+            title="Back to chat"
+          >
+            <ArrowLeftIcon />
+          </button>
+          <div className="prompt-page-heading">
+            <h2>
+              <span className={`subagent-role ${role}`}>{subagentRoleLabel(role)}</span>
+              <span className="subagent-page-title">{clipPromptText(task || 'Subagent task', 80)}</span>
+            </h2>
+            <p>
+              {statusLabel}
+              {steps > 0 && ` · ${steps} ${steps === 1 ? 'step' : 'steps'}`}
+              {tools.length > 0 && ` · ${tools.length} ${tools.length === 1 ? 'tool' : 'tools'}`}
+              {record?.durationMs ? ` · ${formatDuration(record.durationMs)}` : ''}
+              {modelLabel ? ` · ${modelLabel}` : ''}
+            </p>
+          </div>
+          <span className={`subagent-page-status ${status}`}>{statusLabel}</span>
+        </div>
+
+        <div className="subagent-page-section">
+          <div className="tool-label">task</div>
+          <pre className="subagent-page-task">{task || '(empty)'}</pre>
+        </div>
+
+        {tools.length > 0 && (
+          <div className="subagent-page-section">
+            <div className="tool-label">
+              subagent tools · {tools.length}
+            </div>
+            <div className="subagent-page-tools">
+              {tools.map((tool) => (
+                <ToolCard
+                  key={tool.id}
+                  name={tool.name}
+                  args={tool.arguments}
+                  output={tool.output}
+                  ok={tool.status === 'running' ? undefined : tool.status === 'ok'}
+                  durationMs={tool.durationMs}
+                  running={tool.status === 'running'}
+                  rootPath={rootPath}
+                />
+              ))}
+            </div>
+          </div>
+        )}
+
+        <div className="subagent-page-section">
+          <div className="tool-label">final report</div>
+          {report ? (
+            <div className="tool-markdown subagent-page-report">
+              <Markdown text={report} />
+            </div>
+          ) : status === 'running' ? (
+            <p className="muted">The subagent is still working…</p>
+          ) : (
+            <p className="muted">(no report)</p>
+          )}
+        </div>
+      </div>
+    </section>
+  )
+}
+
 function MenuIcon() {
   return (
     <svg
