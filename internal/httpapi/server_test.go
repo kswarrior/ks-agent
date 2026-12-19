@@ -81,6 +81,29 @@ func request(t *testing.T, h http.Handler, method, path string, body any) *httpt
 	return rec
 }
 
+func TestGenerateChatSummaryValidation(t *testing.T) {
+	h := testServer(t)
+	project := decode[map[string]any](t, request(t, h, "POST", "/api/projects", map[string]any{"name": "summary-demo"}))
+	projectID, _ := project["id"].(string)
+	chats := decode[[]map[string]any](t, request(t, h, "GET", "/api/projects/"+projectID+"/chats", nil))
+	chatID, _ := chats[0]["id"].(string)
+
+	if rec := request(t, h, "POST", "/api/chats/"+chatID+"/summary/generate", map[string]any{}); rec.Code != 400 {
+		t.Fatalf("missing model status = %d %s", rec.Code, rec.Body.String())
+	}
+	if rec := request(t, h, "POST", "/api/chats/"+chatID+"/summary/generate", map[string]any{"modelId": "unknown-model"}); rec.Code != 404 {
+		t.Fatalf("unknown host model status = %d %s", rec.Code, rec.Body.String())
+	}
+	rec := request(t, h, "POST", "/api/chats/"+chatID+"/summary/generate", map[string]any{
+		"modelId":  "browser-model",
+		"provider": map[string]any{"baseUrl": "http://127.0.0.1:1/v1", "apiKey": "secret"},
+		"model":    map[string]any{"id": "browser-model", "name": "Browser", "modelId": "remote-model", "contextWindow": 128000},
+	})
+	if rec.Code != 400 || !bytes.Contains(rec.Body.Bytes(), []byte("no messages")) {
+		t.Fatalf("empty chat summary status = %d %s", rec.Code, rec.Body.String())
+	}
+}
+
 func decode[T any](t *testing.T, rec *httptest.ResponseRecorder) T {
 	t.Helper()
 	var out T

@@ -1,6 +1,53 @@
 package agentrunner
 
-import "testing"
+import (
+	"strings"
+	"testing"
+
+	"ks-agent/internal/model"
+)
+
+func TestBuildSummaryTranscriptIncludesToolCallsAndPrefersRecentMessages(t *testing.T) {
+	callID := "call_1"
+	messages := []model.Message{
+		{ID: "m1", Role: "user", Content: "old request"},
+		{ID: "m2", Role: "assistant", Content: "old reply"},
+		{ID: "m3", Role: "user", Content: "new request"},
+		{
+			ID:   "m4",
+			Role: "assistant",
+			ToolCalls: []model.ToolCall{{
+				ID:       callID,
+				Type:     "function",
+				Function: model.ToolCallFunction{Name: "read_file", Arguments: `{"path":"a.txt"}`},
+			}},
+		},
+		{ID: "m5", Role: "tool", Content: "file body", ToolCallID: &callID},
+	}
+	full := buildSummaryTranscript(messages, 10000)
+	for _, want := range []string{
+		"USER: old request",
+		"ASSISTANT: old reply",
+		"USER: new request",
+		"tool call read_file",
+		`{"path":"a.txt"}`,
+		"tool result (call_1): file body",
+	} {
+		if !strings.Contains(full, want) {
+			t.Fatalf("transcript missing %q:\n%s", want, full)
+		}
+	}
+	trimmed := buildSummaryTranscript(messages, 120)
+	if !strings.Contains(trimmed, "earlier transcript truncated") {
+		t.Fatalf("expected truncated marker, got:\n%s", trimmed)
+	}
+	if strings.Contains(trimmed, "old request") {
+		t.Fatalf("expected oldest message to be dropped, got:\n%s", trimmed)
+	}
+	if !strings.Contains(trimmed, "new request") {
+		t.Fatalf("expected recent message to remain, got:\n%s", trimmed)
+	}
+}
 
 func TestTitleFromPromptMatchesNode(t *testing.T) {
 	cases := map[string]string{
