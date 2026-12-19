@@ -2459,15 +2459,6 @@ export function ChatView({
                   disabled={streaming}
                   onToggle={onToggleChatExtension}
                 />
-                <ModelSelect
-                  className="composer-model"
-                  value={modelId}
-                  models={models}
-                  onChange={onModelChange}
-                  placeholder="No models"
-                  disabled={streaming || models.length === 0}
-                  ariaLabel="Model"
-                />
                 <div className="composer-right">
                   <StepMenu messages={messages} streaming={streaming} planText={planText} />
                   {streaming ? (
