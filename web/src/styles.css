@@ -1903,68 +1903,66 @@ code {
   font-size: 13px;
 }
 
-.thinking-block {
-  max-width: 100%;
-  margin: 4px 0 10px;
-}
-
-.thinking-block summary {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  width: fit-content;
-  max-width: 100%;
-  padding: 5px 8px 5px 10px;
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  background: var(--bg-soft);
-  color: var(--muted);
-  font-size: 12px;
-  line-height: 1.4;
-  list-style: none;
-  cursor: pointer;
+.thought-card summary {
   user-select: none;
 }
 
-.thinking-block summary::-webkit-details-marker {
-  display: none;
+.thought-card summary:hover {
+  background: var(--bg-soft);
 }
 
-.thinking-block summary:hover {
-  border-color: var(--line-strong);
-  background: var(--bg-hover);
-  color: var(--text);
+.thought-card .thinking-dots {
+  color: var(--tool-running);
 }
 
-.thinking-block .thinking-dots {
-  color: var(--muted);
-}
-
-.thinking-chevron {
+.tool-chevron {
+  flex: none;
   width: 13px;
   height: 13px;
-  margin-left: 1px;
+  margin-left: auto;
+  color: var(--muted);
   transition: transform 0.15s ease;
 }
 
-.thinking-block[open] .thinking-chevron {
+.thought-card[open] .tool-chevron {
   transform: rotate(180deg);
+}
+
+.thought-body {
+  padding: 8px 10px 10px;
 }
 
 .thinking-context {
   max-height: 260px;
-  margin: 6px 0 0;
-  padding: 9px 10px;
+  margin: 0;
+  padding: 0;
   overflow-y: auto;
-  border: 1px solid var(--line);
-  border-radius: 9px;
-  background: var(--bg-soft);
-  color: var(--muted);
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: #c7c7d0;
   font-family: inherit;
-  font-size: 12px;
-  line-height: 1.55;
+  font-size: 12.5px;
+  line-height: 1.6;
   white-space: pre-wrap;
   word-break: break-word;
+}
+
+.tool-thought {
+  margin-bottom: 8px;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--bg-soft);
+}
+
+.tool-thought .tool-label {
+  margin: 0 0 4px;
+}
+
+.tool-thought .thinking-context {
+  max-height: 190px;
+  color: #c7c7d0;
 }
 
 /* -------------------------------------------------------------- markdown */
