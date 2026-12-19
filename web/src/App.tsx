@@ -916,7 +916,7 @@ export default function App() {
         if (single && models.some((model) => model.id === single)) runModelId = single
       }
       overrides = providerStore.browserRunConfig(runModelId)
-      if ((runMode?.mode === 'multi' || runMode?.mode === 'delegate') && runMode.subagentModels) {
+      if (runMode && runMode.mode !== 'single' && runMode.subagentModels) {
         const payload: Record<string, api.SubagentModelPayload> = {}
         const known = new Set(models.map((model) => model.id))
         for (const role of ['explore', 'execute', 'debug', 'test', 'preview'] as const) {

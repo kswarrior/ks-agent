@@ -70,6 +70,14 @@ function ModeIcon({ mode }: { mode: AgentMode }) {
           <circle cx="19" cy="18" r="2.2" />
           <path d="M12 7.2v4.3M10.2 13.4 6.6 16.2M13.8 13.4l3.6 2.8" />
         </>
+      ) : mode === 'parallel' ? (
+        <>
+          <circle cx="7" cy="6" r="2" />
+          <circle cx="17" cy="6" r="2" />
+          <circle cx="7" cy="18" r="2" />
+          <circle cx="17" cy="18" r="2" />
+          <path d="M12 9v6M9 6h6M9 18h6M9 8l6 8M15 8l-6 8" />
+        </>
       ) : mode === 'delegate' ? (
         <>
           <circle cx="5.5" cy="12" r="2.2" />
@@ -99,7 +107,13 @@ export function AgentModeMenu({
   onOpen: () => void
 }) {
   const modeLabel =
-    value.mode === 'multi' ? 'Multi' : value.mode === 'delegate' ? 'Delegate' : 'Single'
+    value.mode === 'multi'
+      ? 'Multi'
+      : value.mode === 'delegate'
+        ? 'Delegate'
+        : value.mode === 'parallel'
+          ? 'Parallel'
+          : 'Single'
   return (
     <div className="agent-mode-menu">
       <button
@@ -109,7 +123,7 @@ export function AgentModeMenu({
         disabled={disabled}
         aria-expanded={open}
         aria-label="Agent mode settings"
-        title="Open agent mode settings: Single Agent, Multi-Agent, or Delegator (main agent only chats and delegates work to subagents)"
+        title="Open agent mode settings: Single Agent, Multi-Agent, Parallel Subagents, or Delegator (main agent only chats and delegates work to subagents)"
       >
         <ModeIcon mode={value.mode} />
         <span className="agent-mode-prefix">Mode: </span>
@@ -157,7 +171,8 @@ export function AgentModeSubpage({
   const singleMode = value.mode === 'single'
   const multiMode = value.mode === 'multi'
   const delegateMode = value.mode === 'delegate'
-  const teamMode = multiMode || delegateMode
+  const parallelMode = value.mode === 'parallel'
+  const teamMode = multiMode || delegateMode || parallelMode
 
   return (
     <section className="prompt-page agent-mode-page" aria-label="Agent mode">
@@ -208,6 +223,18 @@ export function AgentModeSubpage({
           </button>
           <button
             type="button"
+            className={`agent-mode-card ${parallelMode ? 'active' : ''}`}
+            aria-pressed={parallelMode}
+            onClick={() => setMode('parallel')}
+          >
+            <span className="agent-mode-radio" aria-hidden="true" />
+            <span className="agent-mode-card-text">
+              <strong>Parallel Subagents</strong>
+              <span>Main agent runs many specialist subagents at the same time.</span>
+            </span>
+          </button>
+          <button
+            type="button"
             className={`agent-mode-card ${delegateMode ? 'active' : ''}`}
             aria-pressed={delegateMode}
             onClick={() => setMode('delegate')}
@@ -248,7 +275,9 @@ export function AgentModeSubpage({
                 <span className="agent-role-desc">
                   {delegateMode
                     ? 'Chats with you and forwards work to subagents; never edits or runs tools itself.'
-                    : 'Orchestrates the run and reviews subagent reports.'}
+                    : parallelMode
+                      ? 'Orchestrates many subagents running in parallel and combines their reports.'
+                      : 'Orchestrates the run and reviews subagent reports.'}
                 </span>
               </div>
               <ModelSelect
@@ -294,7 +323,9 @@ export function AgentModeSubpage({
               ? 'The Single Agent model applies when Single Agent mode is selected.'
               : delegateMode
                 ? 'In Delegator mode the main agent only talks and delegates; subagents do all project work.'
-                : 'Subagent models and failure policies apply in Multi-Agent mode.'}
+                : parallelMode
+                  ? 'In Parallel Subagents mode the main agent launches independent delegate_task calls together and reviews every report.'
+                  : 'Subagent models and failure policies apply in Multi-Agent mode.'}
           </p>
         </div>
 

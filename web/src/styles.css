@@ -2725,6 +2725,16 @@ code {
   border-color: var(--green);
 }
 
+.agent-mode-btn.parallel {
+  border-color: rgba(255, 184, 107, 0.45);
+  background: rgba(255, 184, 107, 0.08);
+}
+
+.agent-mode-btn.parallel:hover:not(:disabled),
+.agent-mode-btn.parallel.open {
+  border-color: #ffb86b;
+}
+
 .agent-mode-btn.delegate {
   border-color: rgba(213, 168, 255, 0.45);
   background: rgba(213, 168, 255, 0.08);
@@ -2756,6 +2766,10 @@ code {
 
 .agent-mode-btn.multi .agent-mode-value {
   color: var(--green);
+}
+
+.agent-mode-btn.parallel .agent-mode-value {
+  color: #ffb86b;
 }
 
 .agent-mode-btn.delegate .agent-mode-value {
@@ -2839,7 +2853,7 @@ code {
 
 .agent-mode-options {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 8px;
   padding: 10px 0;
 }
@@ -3308,6 +3322,12 @@ code {
   border: 1px solid var(--line);
   border-radius: 10px;
   background: var(--bg-soft);
+}
+
+@media (max-width: 900px) {
+  .agent-mode-options {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 
 @media (max-width: 640px) {
