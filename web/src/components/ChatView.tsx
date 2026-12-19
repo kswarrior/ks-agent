@@ -22,6 +22,7 @@ import {
   shortenPath,
   toolLabel
 } from '../toolDisplay'
+import { formatDuration } from '../format'
 import { ChatExtensionsMenu } from './ChatExtensionsMenu'
 import { Markdown } from './Markdown'
 import { MessageFooter } from './MessageFooter'
@@ -44,6 +45,47 @@ function recheckPrompt(task: string): string {
 
 function previewPrompt(task: string): string {
   return `Open the live preview for the web app from this task: ${task}\n\nUse the preview_app or open_preview tool with the port the app runs on. If the dev server is not running, start it first, then make sure the preview window is open. If this task was not a web app, say so instead of starting a server.`
+}
+
+type PromptTabStatus = 'complete' | 'stopped' | 'running'
+
+interface PromptTab {
+  id: string
+  index: number
+  title: string
+  rawPrompt: string
+  summary: string
+  status: PromptTabStatus
+  kind: 'task' | 'chat'
+  steps: number
+  tools: number
+  files: number
+  durationMs: number
+  changes: Array<{ action: string; path: string }>
+  searchText: string
+}
+
+function plainPromptText(value: string): string {
+  return value
+    .replace(/```[\s\S]*?```/g, ' [code] ')
+    .replace(/!\[[^\]]*\]\([^)]*\)/g, '')
+    .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
+    .replace(/[#>*_`~]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+}
+
+function clipPromptText(value: string, max: number): string {
+  if (value.length <= max) return value
+  const cut = value.slice(0, max)
+  const at = cut.lastIndexOf(' ')
+  return `${cut.slice(0, at > max * 0.6 ? at : max).trimEnd()}…`
+}
+
+function promptTabStatusLabel(tab: PromptTab): string {
+  if (tab.status === 'running') return 'Running'
+  if (tab.status === 'stopped') return 'Stopped'
+  return tab.kind === 'chat' ? 'Chat' : 'Complete'
 }
 
 function formatTokens(value: number): string {
@@ -412,6 +454,50 @@ function PreviewIcon() {
   )
 }
 
+function ChevronLeftIcon() {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="m15 18-6-6 6-6" />
+    </svg>
+  )
+}
+
+function ChevronRightIcon() {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="m9 18 6-6-6-6" />
+    </svg>
+  )
+}
+
+function ArrowLeftIcon() {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M19 12H5" />
+      <path d="m12 19-7-7 7-7" />
+    </svg>
+  )
+}
+
+function SearchIcon() {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <circle cx="11" cy="11" r="7" />
+      <path d="m20 20-4-4" />
+    </svg>
+  )
+}
+
+function AllPromptsIcon() {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <rect x="3" y="4" width="18" height="5" rx="1.5" />
+      <rect x="3" y="12" width="18" height="5" rx="1.5" />
+      <path d="M7 19h10" />
+    </svg>
+  )
+}
+
 function ThinkingBlock({ reasoning, streaming }: { reasoning: string; streaming: boolean }) {
   return (
     <details className="thinking-block">
@@ -712,10 +798,18 @@ export function ChatView({
   const [draft, setDraft] = useState('')
   const [planText, setPlanText] = useState('')
   const [now, setNow] = useState(Date.now())
+  const [activePromptId, setActivePromptId] = useState<string | null>(null)
+  const [promptPageOpen, setPromptPageOpen] = useState(false)
+  const [promptQuery, setPromptQuery] = useState('')
+  const [promptScrollTick, setPromptScrollTick] = useState(0)
   const bottomRef = useRef<HTMLDivElement | null>(null)
   const messagesRef = useRef<HTMLDivElement | null>(null)
   const stickToBottomRef = useRef(true)
   const composerRef = useRef<HTMLTextAreaElement | null>(null)
+  const promptTabsRef = useRef<HTMLDivElement | null>(null)
+  const promptTabRefs = useRef<Record<string, HTMLButtonElement | null>>({})
+  const pendingPromptScrollRef = useRef<string | null>(null)
+  const lastLatestPromptRef = useRef<string | null>(null)
   const rootPath = project?.path ?? ''
 
   useEffect(() => {
@@ -727,6 +821,11 @@ export function ChatView({
 
   useEffect(() => {
     setDraft('')
+    setActivePromptId(null)
+    setPromptPageOpen(false)
+    setPromptQuery('')
+    pendingPromptScrollRef.current = null
+    lastLatestPromptRef.current = null
   }, [chat?.id])
 
   useEffect(() => {
@@ -825,6 +924,123 @@ export function ChatView({
     for (const group of groups) group.report = reportsByUser.get(group.user.id) ?? null
     return { leading, groups }
   }, [messages, runReports])
+
+  const promptTabs = useMemo<PromptTab[]>(() => {
+    const total = messageGroups.groups.length
+    return messageGroups.groups.map((group, index) => {
+      const report = group.report?.report ?? null
+      const isLatest = index === total - 1
+      const status: PromptTabStatus =
+        isLatest && streaming ? 'running' : report?.status === 'stopped' ? 'stopped' : 'complete'
+      const rawPrompt = plainPromptText(group.user.content)
+      const fallbackTitle = report?.task ? plainPromptText(report.task) : ''
+      const title = clipPromptText(rawPrompt || fallbackTitle || 'Untitled prompt', 96)
+      let summary = report?.summary?.trim() ?? ''
+      if (!summary) {
+        for (let messageIndex = group.messages.length - 1; messageIndex >= 0; messageIndex -= 1) {
+          const message = group.messages[messageIndex]
+          if (message.role === 'assistant' && message.content.trim()) {
+            summary = clipPromptText(plainPromptText(message.content), 220)
+            break
+          }
+        }
+      }
+      if (!summary && status === 'running') summary = 'Working on this prompt…'
+      const changes = (report?.changes ?? []).map((change) => ({
+        action: change.action,
+        path: change.path
+      }))
+      const searchText = [
+        rawPrompt,
+        title,
+        summary,
+        promptTabStatusLabel({
+          id: group.user.id,
+          index: index + 1,
+          title,
+          rawPrompt,
+          summary,
+          status,
+          kind: report?.kind ?? 'task',
+          steps: report?.steps ?? 0,
+          tools: report?.tools ?? 0,
+          files: report?.files ?? 0,
+          durationMs: report?.durationMs ?? 0,
+          changes,
+          searchText: ''
+        }),
+        ...changes.map((change) => `${change.action} ${change.path}`)
+      ]
+        .join(' ')
+        .toLowerCase()
+      return {
+        id: group.user.id,
+        index: index + 1,
+        title,
+        rawPrompt: clipPromptText(rawPrompt, 240),
+        summary,
+        status,
+        kind: report?.kind ?? 'task',
+        steps: report?.steps ?? 0,
+        tools: report?.tools ?? 0,
+        files: report?.files ?? 0,
+        durationMs: report?.durationMs ?? 0,
+        changes,
+        searchText
+      }
+    })
+  }, [messageGroups, streaming])
+
+  const latestPromptId = promptTabs.length > 0 ? promptTabs[promptTabs.length - 1].id : null
+
+  useEffect(() => {
+    const previous = lastLatestPromptRef.current
+    lastLatestPromptRef.current = latestPromptId
+    if (!latestPromptId) {
+      setActivePromptId(null)
+      return
+    }
+    setActivePromptId((current) => (!current || current === previous ? latestPromptId : current))
+  }, [latestPromptId])
+
+  useEffect(() => {
+    if (promptPageOpen || !pendingPromptScrollRef.current) return
+    const id = pendingPromptScrollRef.current
+    pendingPromptScrollRef.current = null
+    let second = 0
+    const first = window.requestAnimationFrame(() => {
+      second = window.requestAnimationFrame(() => {
+        document
+          .getElementById(`prompt-turn-${id}`)
+          ?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+      })
+    })
+    return () => {
+      window.cancelAnimationFrame(first)
+      window.cancelAnimationFrame(second)
+    }
+  }, [promptPageOpen, promptScrollTick])
+
+  useEffect(() => {
+    if (!activePromptId) return
+    const container = promptTabsRef.current
+    const tab = promptTabRefs.current[activePromptId]
+    if (!container || !tab) return
+    const containerRect = container.getBoundingClientRect()
+    const tabRect = tab.getBoundingClientRect()
+    if (tabRect.left < containerRect.left + 4 || tabRect.right > containerRect.right - 4) {
+      tab.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' })
+    }
+  }, [activePromptId, promptTabs.length])
+
+  useEffect(() => {
+    if (!promptPageOpen) return
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setPromptPageOpen(false)
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [promptPageOpen])
 
   const persistedToolCallIds = useMemo(() => {
     const ids = new Set<string>()
