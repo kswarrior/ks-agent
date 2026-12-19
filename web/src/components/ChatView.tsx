@@ -558,6 +558,17 @@ function WarningIcon() {
   )
 }
 
+function SummaryIcon() {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M5 4.5h14A1.5 1.5 0 0 1 20.5 6v12a1.5 1.5 0 0 1-1.5 1.5H5A1.5 1.5 0 0 1 3.5 18V6A1.5 1.5 0 0 1 5 4.5Z" />
+      <path d="M7 9h10" />
+      <path d="M7 12.5h10" />
+      <path d="M7 16h6" />
+    </svg>
+  )
+}
+
 function ThinkingBlock({ reasoning, streaming }: { reasoning: string; streaming: boolean }) {
   return (
     <details className="thinking-block">
@@ -719,7 +730,7 @@ function SummaryCard({
   return (
     <details className="chat-summary" open>
       <summary>
-        <span className="chat-summary-badge">Handoff</span>
+        <span className="chat-summary-badge">Summary</span>
         <span className="chat-summary-title">Conversation summary</span>
         <span className="chat-summary-meta">
           Older messages compacted · updated {summaryTime(summary.updatedAt)}
@@ -776,6 +787,247 @@ function SummaryCard({
   )
 }
 
+function SummarySubpage({
+  summary,
+  summaryBusy,
+  summaryError,
+  contextTokens,
+  contextWindow,
+  contextPercent,
+  coveredCount,
+  messageCount,
+  modelReady,
+  stopConfirm,
+  onBack,
+  onRequestGenerate,
+  onConfirmStopGenerate,
+  onCancelStop,
+  onDismissError,
+  onSaveSummary,
+  onDeleteSummary
+}: {
+  summary: ChatSummary | null
+  summaryBusy: boolean
+  summaryError: string | null
+  contextTokens: number
+  contextWindow: number
+  contextPercent: number
+  coveredCount: number
+  messageCount: number
+  modelReady: boolean
+  stopConfirm: boolean
+  onBack: () => void
+  onRequestGenerate: () => void
+  onConfirmStopGenerate: () => void
+  onCancelStop: () => void
+  onDismissError: () => void
+  onSaveSummary: (text: string) => Promise<void>
+  onDeleteSummary: () => void
+}) {
+  const [editing, setEditing] = useState(false)
+  const [draft, setDraft] = useState(summary?.summary ?? '')
+  const [saving, setSaving] = useState(false)
+  const [editError, setEditError] = useState<string | null>(null)
+
+  useEffect(() => {
+    if (!editing) setDraft(summary?.summary ?? '')
+  }, [summary?.summary, editing])
+
+  useEffect(() => {
+    if (!summaryBusy || !editing) return
+    setDraft(summary?.summary ?? '')
+    setEditError(null)
+    setEditing(false)
+  }, [summaryBusy, editing, summary?.summary])
+
+  useEffect(() => {
+    setEditing(false)
+    setEditError(null)
+  }, [summary?.chatId])
+
+  const save = () => {
+    const text = draft.trim()
+    if (!text) {
+      setEditError('Summary cannot be empty.')
+      return
+    }
+    setSaving(true)
+    setEditError(null)
+    void onSaveSummary(text)
+      .then(() => setEditing(false))
+      .catch((caught) => setEditError(caught instanceof Error ? caught.message : String(caught)))
+      .finally(() => setSaving(false))
+  }
+
+  const generateDisabled = summaryBusy || !modelReady || messageCount === 0
+  const generateTitle = !modelReady
+    ? 'Select a model before generating a summary'
+    : messageCount === 0
+      ? 'Send a prompt before generating a summary'
+      : summary
+        ? 'Regenerate the conversation summary from the chat history'
+        : 'Generate a handoff summary from the chat history'
+
+  return (
+    <section className="prompt-page summary-page" aria-label="Conversation summary">
+      <div className="prompt-page-inner summary-page-inner">
+        <div className="prompt-page-head">
+          <button
+            type="button"
+            className="prompt-page-back"
+            onClick={onBack}
+            aria-label="Back to chat"
+            title="Back to chat"
+          >
+            <ArrowLeftIcon />
+          </button>
+          <div className="prompt-page-heading">
+            <h2>Context summary</h2>
+            <p>
+              {formatTokens(contextTokens)} / {formatTokens(contextWindow)} tokens · {contextPercent}%
+              of context window
+            </p>
+          </div>
+          <button
+            type="button"
+            className={`btn small summary-page-generate${summary ? '' : ' primary'}`}
+            onClick={onRequestGenerate}
+            disabled={generateDisabled}
+            title={generateTitle}
+          >
+            {summaryBusy ? 'Summarizing…' : summary ? 'Regenerate' : 'Generate summary'}
+          </button>
+        </div>
+
+        {summaryError && (
+          <div className="error-banner with-action summary-page-error" role="alert">
+            <span>Summary failed: {summaryError}</span>
+            <button type="button" className="btn ghost small" onClick={onDismissError}>
+              Dismiss
+            </button>
+          </div>
+        )}
+
+        {stopConfirm && (
+          <div className="prompt-delete-warning summary-stop-confirm" role="alertdialog" aria-label="Stop AI and generate summary">
+            <WarningIcon />
+            <div>
+              <strong>AI is running on this chat</strong>
+              <p>
+                Stop the current run and start generating a summary? The run will be cancelled before
+                the summary is created.
+              </p>
+              <div className="summary-stop-actions">
+                <button type="button" className="btn ghost small" onClick={onCancelStop}>
+                  Cancel
+                </button>
+                <button type="button" className="btn primary small" onClick={onConfirmStopGenerate}>
+                  Stop AI &amp; generate summary
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {summaryBusy && (
+          <div className="summary-page-working" role="status" aria-live="polite">
+            <span className="summary-page-spinner" aria-hidden="true" />
+            <div>
+              <strong>Summarizing chat…</strong>
+              <span>AI is creating a handoff summary for the context window.</span>
+            </div>
+          </div>
+        )}
+
+        {summary ? (
+          <div className={`summary-page-card${summaryBusy ? ' is-busy' : ''}`}>
+            <div className="summary-page-meta">
+              <span className="chat-summary-badge">Summary</span>
+              <span>AI generated</span>
+              <span className="summary-page-meta-right">Updated {summaryTime(summary.updatedAt)}</span>
+            </div>
+            <div className="summary-page-coverage">
+              {coveredCount > 0
+                ? `Covers ${coveredCount} of ${messageCount} ${messageCount === 1 ? 'message' : 'messages'}`
+                : `Covers earlier messages · ${messageCount} total`}
+              {' · '}
+              {formatTokens(contextTokens)} / {formatTokens(contextWindow)} context
+            </div>
+            {editError && <div className="error-banner small">{editError}</div>}
+            {editing ? (
+              <>
+                <textarea
+                  className="chat-summary-editor summary-page-editor"
+                  value={draft}
+                  onChange={(event) => setDraft(event.target.value)}
+                  rows={16}
+                  spellCheck={false}
+                  aria-label="Conversation summary"
+                />
+                <div className="summary-page-actions">
+                  <button
+                    type="button"
+                    className="btn ghost small"
+                    onClick={() => {
+                      setDraft(summary.summary)
+                      setEditError(null)
+                      setEditing(false)
+                    }}
+                    disabled={saving}
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    className="btn primary small"
+                    onClick={save}
+                    disabled={saving || !draft.trim()}
+                  >
+                    {saving ? 'Saving…' : 'Save summary'}
+                  </button>
+                </div>
+              </>
+            ) : (
+              <>
+                <div className="summary-page-text">
+                  <Markdown text={summary.summary} />
+                </div>
+                <div className="summary-page-actions">
+                  <button
+                    type="button"
+                    className="btn ghost small"
+                    onClick={() => setEditing(true)}
+                    disabled={summaryBusy}
+                  >
+                    Edit
+                  </button>
+                  <button
+                    type="button"
+                    className="btn danger small"
+                    onClick={onDeleteSummary}
+                    disabled={summaryBusy}
+                  >
+                    Remove
+                  </button>
+                </div>
+              </>
+            )}
+          </div>
+        ) : !summaryBusy ? (
+          <div className="summary-page-empty">
+            <SummaryIcon />
+            <strong>No summary created yet</strong>
+            <p>
+              When the context window gets full, AI automatically creates a handoff summary here.
+              You can also generate one now from the button in the top right.
+            </p>
+          </div>
+        ) : null}
+      </div>
+    </section>
+  )
+}
+
 function MessageSkeleton() {
   return (
     <div className="skeleton-stack" role="status" aria-label="Loading messages" aria-busy="true">
@@ -810,6 +1062,7 @@ export function ChatView({
   onModelChange,
   onToggleChatExtension,
   onSaveSummary,
+  onGenerateSummary,
   onDeleteSummary,
   onDismissSummaryError,
   onSend,
@@ -844,6 +1097,7 @@ export function ChatView({
   onModelChange: (id: string) => void
   onToggleChatExtension: (kind: ExtensionKind, name: string, enabled: boolean) => Promise<void>
   onSaveSummary: (text: string) => Promise<void>
+  onGenerateSummary: (options?: { stopRun?: boolean }) => Promise<void>
   onDeleteSummary: () => void
   onDismissSummaryError: () => void
   onSend: (content: string) => void
@@ -874,6 +1128,8 @@ export function ChatView({
   const [deleteOrigin, setDeleteOrigin] = useState<'chat' | 'prompt-page'>('chat')
   const [deletingPrompt, setDeletingPrompt] = useState(false)
   const [deleteError, setDeleteError] = useState<string | null>(null)
+  const [summaryPageOpen, setSummaryPageOpen] = useState(false)
+  const [summaryStopConfirm, setSummaryStopConfirm] = useState(false)
   const bottomRef = useRef<HTMLDivElement | null>(null)
   const messagesRef = useRef<HTMLDivElement | null>(null)
   const stickToBottomRef = useRef(true)
@@ -900,6 +1156,8 @@ export function ChatView({
     setDeleteTarget(null)
     setDeleteError(null)
     setDeletingPrompt(false)
+    setSummaryPageOpen(false)
+    setSummaryStopConfirm(false)
     pendingPromptScrollRef.current = null
     lastLatestPromptRef.current = null
   }, [chat?.id])
@@ -1108,7 +1366,7 @@ export function ChatView({
   }, [tabMenu])
 
   useEffect(() => {
-    if (!promptPageOpen && !deleteTarget && !tabMenu) return
+    if (!promptPageOpen && !deleteTarget && !tabMenu && !summaryPageOpen && !summaryStopConfirm) return
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key !== 'Escape') return
       if (tabMenu) {
@@ -1121,11 +1379,19 @@ export function ChatView({
         setPromptPageOpen(deleteOrigin === 'prompt-page')
         return
       }
+      if (summaryStopConfirm) {
+        setSummaryStopConfirm(false)
+        return
+      }
+      if (summaryPageOpen) {
+        setSummaryPageOpen(false)
+        return
+      }
       setPromptPageOpen(false)
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [promptPageOpen, deleteTarget, deleteOrigin, tabMenu])
+  }, [promptPageOpen, deleteTarget, deleteOrigin, tabMenu, summaryPageOpen, summaryStopConfirm])
 
   const persistedToolCallIds = useMemo(() => {
     const ids = new Set<string>()
@@ -1169,8 +1435,11 @@ export function ChatView({
     return promptTabs.filter((tab) => tab.searchText.includes(query))
   }, [promptTabs, promptQuery])
   const tabMenuItem = tabMenu ? promptTabs.find((tab) => tab.id === tabMenu.id) ?? null : null
+  const coveredCount = summary?.coveredMessageId
+    ? messages.findIndex((message) => message.id === summary.coveredMessageId) + 1
+    : 0
 
-  const deleteBlocked = streaming || loading
+  const deleteBlocked = streaming || loading || summaryBusy
 
   const selectPrompt = (id: string) => {
     const targetIndex = promptTabs.findIndex((tab) => tab.id === id)
@@ -1181,10 +1450,40 @@ export function ChatView({
     setTabMenu(null)
     setDeleteTarget(null)
     setDeleteError(null)
+    setSummaryPageOpen(false)
+    setSummaryStopConfirm(false)
     setPromptPageOpen(false)
     setActivePromptId(id)
     pendingPromptScrollRef.current = id
     setPromptScrollTick((tick) => tick + 1)
+  }
+
+  const toggleSummaryPage = () => {
+    setTabMenu(null)
+    setDeleteTarget(null)
+    setDeleteError(null)
+    setPromptPageOpen(false)
+    setSummaryStopConfirm(false)
+    setSummaryPageOpen((open) => !open)
+  }
+
+  const runGenerateSummary = async (stopRun: boolean) => {
+    setSummaryStopConfirm(false)
+    try {
+      await onGenerateSummary({ stopRun })
+    } catch (caught) {
+      const message = caught instanceof Error ? caught.message : String(caught)
+      if (!stopRun && /(running|active run)/i.test(message)) setSummaryStopConfirm(true)
+    }
+  }
+
+  const requestGenerateSummary = () => {
+    if (summaryBusy || !modelId || promptTabs.length === 0) return
+    if (streaming) {
+      setSummaryStopConfirm(true)
+      return
+    }
+    void runGenerateSummary(false)
   }
 
   const toggleTabMenu = (event: ReactMouseEvent<HTMLButtonElement>, tab: PromptTab) => {
@@ -1202,6 +1501,8 @@ export function ChatView({
   const requestDeletePrompt = (tab: PromptTab, origin: 'chat' | 'prompt-page') => {
     setTabMenu(null)
     setDeleteError(null)
+    setSummaryPageOpen(false)
+    setSummaryStopConfirm(false)
     setDeleteOrigin(origin)
     setDeleteTarget(tab)
   }
