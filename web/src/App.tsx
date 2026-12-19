@@ -797,6 +797,17 @@ export default function App() {
     }
   }
 
+  const deletePrompt = async (messageId: string) => {
+    const chatId = activeChatId
+    if (!chatId) throw new Error('Select a chat first')
+    await api.deletePrompt(chatId, messageId)
+    if (activeChatIdRef.current !== chatId) return
+    setMessages(await api.listMessages(chatId))
+    setChatSummary(null)
+    setSummaryBusy(false)
+    setSummaryError(null)
+  }
+
   const removeSummary = async () => {
     const chatId = activeChatId
     if (!chatId) return
@@ -870,6 +881,7 @@ export default function App() {
         onDismissSummaryError={() => setSummaryError(null)}
         onSend={send}
         onStop={stop}
+        onDeletePrompt={deletePrompt}
         onOpenSidebar={() => setSidebarOpen(true)}
         onEditChat={setEditChatTarget}
         rightSidebarOpen={rightSidebarOpen}

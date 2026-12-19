@@ -163,6 +163,11 @@ export const setChatExtension = (
 ) => req<{ ok: true }>(`/api/chats/${chatId}/extensions`, json('PATCH', body))
 
 export const listMessages = (chatId: string) => req<Message[]>(`/api/chats/${chatId}/messages`)
+export const deletePrompt = (chatId: string, messageId: string) =>
+  req<{ ok: true; deleted: number }>(
+    `/api/chats/${chatId}/messages/${encodeURIComponent(messageId)}`,
+    { method: 'DELETE' }
+  )
 export const getChatSummary = (chatId: string) => req<ChatSummary | null>(`/api/chats/${chatId}/summary`)
 export const saveChatSummary = (chatId: string, summary: string) =>
   req<ChatSummary>(`/api/chats/${chatId}/summary`, json('PUT', { summary }))
