@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -506,6 +507,58 @@ func (s *Server) deleteSummary(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, 200, map[string]bool{"ok": true})
+}
+
+func (s *Server) generateSummary(w http.ResponseWriter, r *http.Request) {
+	chat, err := s.store.GetChat(r.PathValue("id"))
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	project, err := s.store.GetProject(chat.ProjectID)
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	if s.runner.Active(chat.ID) {
+		writeError(w, apperr.Conflict("AI is running on this chat. Stop it before generating a summary."))
+		return
+	}
+	var body map[string]any
+	if err := decodeBodyOptional(r, &body); err != nil {
+		writeJSON(w, 400, map[string]string{"error": "JSON body required"})
+		return
+	}
+	modelID, modelOverride, providerOverride, err := parseRunOverrides(body, strVal(body["modelId"]))
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	if modelID == "" && chat.ModelID != nil {
+		modelID = *chat.ModelID
+	}
+	if modelID == "" {
+		writeError(w, apperr.BadRequest("modelId is required (add a provider and model first)"))
+		return
+	}
+	if modelOverride == nil {
+		if _, err := s.store.GetModel(modelID); err != nil {
+			writeError(w, err)
+			return
+		}
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 120*time.Second)
+	defer cancel()
+	summary, err := s.runner.SummarizeChat(ctx, *chat, *project, modelID, providerOverride, modelOverride)
+	if err != nil {
+		if ctx.Err() != nil {
+			writeJSON(w, 504, map[string]string{"error": "summary generation timed out"})
+			return
+		}
+		writeError(w, err)
+		return
+	}
+	writeJSON(w, 200, summary)
 }
 
 func (s *Server) listQuestions(w http.ResponseWriter, r *http.Request) {

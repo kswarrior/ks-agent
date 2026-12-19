@@ -102,6 +102,7 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET /api/chats/{id}/summary", s.getSummary)
 	s.mux.HandleFunc("PUT /api/chats/{id}/summary", s.putSummary)
 	s.mux.HandleFunc("DELETE /api/chats/{id}/summary", s.deleteSummary)
+	s.mux.HandleFunc("POST /api/chats/{id}/summary/generate", s.generateSummary)
 	s.mux.HandleFunc("GET /api/chats/{id}/events", s.events)
 	s.mux.HandleFunc("GET /api/chats/{id}/run", s.runStatus)
 	s.mux.HandleFunc("POST /api/chats/{id}/stop", s.stopRun)
