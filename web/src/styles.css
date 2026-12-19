@@ -2745,6 +2745,16 @@ code {
   border-color: #d5a8ff;
 }
 
+.agent-mode-btn.parallel.delegate {
+  border-color: rgba(213, 168, 255, 0.55);
+  background: linear-gradient(135deg, rgba(255, 184, 107, 0.12), rgba(213, 168, 255, 0.12));
+}
+
+.agent-mode-btn.parallel.delegate:hover:not(:disabled),
+.agent-mode-btn.parallel.delegate.open {
+  border-color: #d5a8ff;
+}
+
 .agent-mode-btn:disabled {
   opacity: 0.55;
   cursor: not-allowed;
@@ -2776,27 +2786,23 @@ code {
   color: #d5a8ff;
 }
 
+.agent-mode-btn.parallel.delegate .agent-mode-value {
+  color: #e2c4ff;
+}
+
 .agent-mode-caret {
   color: var(--muted);
   font-size: 10px;
 }
 
 .agent-mode-page .agent-mode-options {
-  padding: 0;
-  gap: 12px;
-}
-
-.agent-mode-page .agent-mode-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
   padding: 14px;
+  border: 1px solid var(--line);
   border-radius: 12px;
-}
-
-.agent-mode-page .agent-mode-card-text strong {
-  font-size: 13.5px;
-}
-
-.agent-mode-page .agent-mode-card-text span {
-  font-size: 12px;
+  background: var(--bg-soft);
 }
 
 .agent-mode-page .agent-models-section,
@@ -2851,64 +2857,95 @@ code {
   font-size: 12px;
 }
 
-.agent-mode-options {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 8px;
-  padding: 10px 0;
-}
-
-.agent-mode-card {
+.agent-mode-base-row {
   display: flex;
-  align-items: flex-start;
-  gap: 8px;
-  padding: 9px;
-  border: 1px solid var(--line-strong);
-  border-radius: 9px;
-  background: var(--bg-soft);
-  color: var(--text);
-  text-align: left;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--bg-elev);
 }
 
-.agent-mode-card:hover {
-  border-color: var(--muted);
+.agent-mode-base-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
 }
 
-.agent-mode-card.active {
+.agent-mode-base-meta strong {
+  font-size: 13px;
+}
+
+.agent-mode-base-meta span {
+  color: var(--muted);
+  font-size: 11.5px;
+  line-height: 1.4;
+}
+
+.agent-mode-dropdown {
+  flex: none;
+  width: 220px;
+  max-width: 45%;
+}
+
+.agent-mode-page .agent-mode-dropdown .select-trigger {
+  height: 36px;
+}
+
+.agent-mode-toggles {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.agent-mode-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--bg-elev);
+  cursor: pointer;
+  transition: border-color 160ms ease, background 160ms ease;
+}
+
+.agent-mode-toggle:hover {
+  border-color: var(--line-strong);
+}
+
+.agent-mode-toggle.active {
   border-color: var(--accent);
   background: var(--accent-soft);
 }
 
-.agent-mode-radio {
-  width: 12px;
-  height: 12px;
-  margin-top: 3px;
-  flex: none;
-  border: 1.5px solid var(--line-strong);
-  border-radius: 50%;
+.agent-mode-toggle:has(input:focus-visible) {
+  border-color: var(--accent);
 }
 
-.agent-mode-card.active .agent-mode-radio {
-  border-color: var(--text);
-  box-shadow: inset 0 0 0 3px var(--bg-elev);
-  background: var(--text);
-}
-
-.agent-mode-card-text {
+.agent-mode-toggle-copy {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 3px;
   min-width: 0;
 }
 
-.agent-mode-card-text strong {
-  font-size: 12px;
+.agent-mode-toggle-copy strong {
+  font-size: 12.5px;
 }
 
-.agent-mode-card-text span {
+.agent-mode-toggle-copy span {
   color: var(--muted);
-  font-size: 11px;
+  font-size: 11.5px;
   line-height: 1.35;
+}
+
+.agent-mode-toggle .switch {
+  margin-left: 2px;
 }
 
 .agent-subagents,
@@ -3325,8 +3362,8 @@ code {
 }
 
 @media (max-width: 900px) {
-  .agent-mode-options {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+  .agent-mode-toggles {
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 
@@ -3344,8 +3381,14 @@ code {
     padding: 0 8px;
   }
 
-  .agent-mode-options {
-    grid-template-columns: 1fr;
+  .agent-mode-base-row {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .agent-mode-dropdown {
+    width: 100%;
+    max-width: none;
   }
 
   .agent-mode-page .agent-model-row {
