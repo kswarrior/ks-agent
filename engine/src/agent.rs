@@ -5,9 +5,11 @@ use crate::util;
 use crate::Engine;
 use serde::Deserialize;
 use serde_json::{json, Value};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use tokio::sync::watch;
+
+static SUBAGENT_SEQ: AtomicU64 = AtomicU64::new(1);
 
 const CONTEXT_CHARS_PER_TOKEN: usize = 4;
 const SUMMARY_TRIGGER_RATIO: f64 = 0.8;
@@ -94,6 +96,12 @@ struct RunParams {
     summary: Option<ChatSummary>,
     #[serde(default)]
     mcp_tools: Vec<Value>,
+    #[serde(default)]
+    agent_mode: String,
+    #[serde(default)]
+    test_failure_policy: String,
+    #[serde(default)]
+    preview_mismatch_policy: String,
 }
 
 fn default_max_steps() -> i64 {
@@ -370,7 +378,11 @@ pub async fn run(
         project_id: params.project_id.clone(),
         project_path: params.project_path.clone(),
     };
+    let multi_agent = params.agent_mode.eq_ignore_ascii_case("multi");
     let mut tool_defs = tools::defs();
+    if multi_agent {
+        tool_defs.push(tools::delegate_def());
+    }
     tool_defs.extend(params.mcp_tools.clone());
 
     let mut messages = match prepare_context(
@@ -620,9 +632,16 @@ pub async fn run(
                 );
                 let started = util::now_millis();
                 let args = tools::parse_arguments(&call.function.arguments);
-                let tool_result =
+                let tool_result = if call.function.name == "delegate_task" {
+                    if multi_agent {
+                        run_delegate(&engine, &params, &mut cancel, &args, &call.id).await
+                    } else {
+                        ToolResult::fail("delegate_task is only available in Multi-Agent mode")
+                    }
+                } else {
                     tools::execute(&engine, &tool_ctx, &call.function.name, &args, &mut cancel)
-                        .await;
+                        .await
+                };
                 if aborted(&cancel) {
                     emit_aborted(&engine, &params, &partial, run_started).await?;
                     return Ok(());

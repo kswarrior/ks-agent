@@ -90,6 +90,18 @@ pub fn builtin_names() -> Vec<&'static str> {
     ]
 }
 
+pub fn delegate_def() -> Value {
+    tool(
+        "delegate_task",
+        "Delegate a focused sub-task to a specialist subagent and wait for its result. Roles: explore (read-only codebase reconnaissance), execute (implement changes), test (run relevant tests/builds/lint and handle failures according to the configured policy), preview (start/inspect the live preview and check it matches the requirements), general (flexible worker). Give a self-contained task with relevant paths, context and acceptance criteria.",
+        json!({
+            "role":{"type":"string","enum":["explore","execute","test","preview","general"]},
+            "task":{"type":"string"}
+        }),
+        &["role", "task"],
+    )
+}
+
 pub fn defs() -> Vec<Value> {
     let mut out = Vec::new();
     out.push(json!({"type":"function","function":{
