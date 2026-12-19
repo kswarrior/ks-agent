@@ -1,12 +1,17 @@
 #!/usr/bin/env bash
-# Build (if needed), start KS Agent on $PORT (default 8080), wait for health.
-# Usage: bash retest.sh | bash retest.sh stop | KS_REBUILD=1 bash retest.sh
+# Always build the latest code, then start KS Agent on $PORT (default 8080)
+# from a temp runtime directory under /tmp, with its database also in /tmp.
+# Usage: bash retest.sh | bash retest.sh stop | KS_SKIP_BUILD=1 bash retest.sh
 set -euo pipefail
-cd "$(dirname "$0")"
+
+REPO="$(cd "$(dirname "$0")" && pwd)"
+cd "$REPO"
 
 PORT="${PORT:-8080}"
-PID_FILE="/tmp/ks-agent-${PORT}.pid"
-LOG_FILE="/tmp/ks-agent-${PORT}.log"
+RUN_DIR="${KS_RUN_DIR:-/tmp/ks-agent-${PORT}}"
+PID_FILE="$RUN_DIR/ks-agent.pid"
+LOG_FILE="$RUN_DIR/ks-agent.log"
+DB_PATH="$RUN_DIR/storage/ksagent.db"
 URL="http://127.0.0.1:${PORT}"
 
 stop_agent() {
@@ -22,8 +27,8 @@ stop_agent() {
     fi
     rm -f "$PID_FILE"
   fi
-  if pgrep -f "$PWD/bin/ks-agent" >/dev/null 2>&1; then
-    pkill -f "$PWD/bin/ks-agent" 2>/dev/null || true
+  if pgrep -f "$REPO/bin/ks-agent" >/dev/null 2>&1; then
+    pkill -f "$REPO/bin/ks-agent" 2>/dev/null || true
     [[ $stopped -eq 0 ]] && echo "Stopped KS Agent"
     stopped=1
   fi
@@ -35,14 +40,43 @@ if [[ "${1:-}" == "stop" ]]; then stop_agent; exit 0; fi
 
 stop_agent
 
-if [[ "${KS_REBUILD:-0}" == "1" || ! -x bin/ks-agent || ! -x bin/ks-engine || ! -f dist/index.html ]]; then
+if [[ "${KS_SKIP_BUILD:-0}" != "1" ]]; then
+  echo "Building latest code..."
   bash scripts/build.sh
 fi
 
+# Isolated runtime state under /tmp (database, workspace, config, logs).
+mkdir -p "$RUN_DIR/.ks-agent" "$RUN_DIR/storage" "$RUN_DIR/project"
+
+# Serve the freshly built frontend from the temp runtime root.
+rm -rf "$RUN_DIR/dist"
+ln -sfn "$REPO/dist" "$RUN_DIR/dist"
+
+# Seed temp runtime config/skills from the repo without mutating the repo.
+if [[ ! -d "$RUN_DIR/.ks-agent/skills" && -d "$REPO/.ks-agent/skills" ]]; then
+  cp -R "$REPO/.ks-agent/skills" "$RUN_DIR/.ks-agent/skills"
+fi
+for cfg in mcp.json lsp.json; do
+  if [[ ! -f "$RUN_DIR/.ks-agent/$cfg" && -f "$REPO/.ks-agent/$cfg" ]]; then
+    cp "$REPO/.ks-agent/$cfg" "$RUN_DIR/.ks-agent/$cfg"
+  fi
+done
+
 echo "Starting KS Agent on :$PORT ..."
-PORT="$PORT" KS_ENGINE_BIN="$PWD/bin/ks-engine" nohup bin/ks-agent > "$LOG_FILE" 2>&1 &
-PID=$!
-echo "$PID" > "$PID_FILE"
+echo "Run dir: $RUN_DIR"
+echo "Database: $DB_PATH"
+(
+  cd "$RUN_DIR"
+  PORT="$PORT" \
+  KS_ROOT_DIR="$RUN_DIR" \
+  KS_PROJECTS_DIR="$RUN_DIR/project" \
+  KS_DATA_DIR="$RUN_DIR/storage" \
+  KS_DB_PATH="$DB_PATH" \
+  KS_ENGINE_BIN="$REPO/bin/ks-engine" \
+  nohup "$REPO/bin/ks-agent" > "$LOG_FILE" 2>&1 &
+  echo $! > "$PID_FILE"
+)
+PID="$(cat "$PID_FILE")"
 
 READY=0
 for _ in $(seq 1 100); do
