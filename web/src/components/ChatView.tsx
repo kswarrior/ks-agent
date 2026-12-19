@@ -1309,6 +1309,7 @@ export function ChatView({
   summaryBusy,
   summaryError,
   live,
+  subagentRecords,
   streaming,
   steps,
   questions,
@@ -1344,6 +1345,7 @@ export function ChatView({
   summaryBusy: boolean
   summaryError: string | null
   live: LiveState | null
+  subagentRecords: Record<string, SubagentRecord>
   streaming: boolean
   steps: RunStep[]
   questions: Question[]
