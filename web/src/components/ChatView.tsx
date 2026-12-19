@@ -1711,19 +1711,22 @@ export function ChatView({
           <FilesIcon />
         </button>
         {chat && (
-          <div
-            className={`context-meter ${contextLevel}`}
+          <button
+            type="button"
+            className={`context-meter ${contextLevel}${summaryBusy ? ' summarizing' : ''}${summaryPageOpen ? ' active' : ''}`}
+            onClick={toggleSummaryPage}
             title={`Estimated context usage: ${contextTokens.toLocaleString()} of ${contextWindow.toLocaleString()} tokens (${contextPercent}%)${
               summary ? '. Older messages are represented by the conversation summary.' : ''
-            }`}
-            aria-label={`Context usage ${contextPercent}%`}
+            } Click to view or generate the conversation summary.`}
+            aria-label={`Context usage ${contextPercent}%. Open conversation summary`}
+            aria-expanded={summaryPageOpen}
+            aria-busy={summaryBusy}
           >
-            <span className="context-meter-dot" aria-hidden="true" />
             <span className="context-meter-value">
               {formatTokens(contextTokens)} / {formatTokens(contextWindow)}
             </span>
             <span className="context-meter-percent">{contextPercent}%</span>
-          </div>
+          </button>
         )}
       </header>
 
@@ -1803,6 +1806,8 @@ export function ChatView({
                 setTabMenu(null)
                 setDeleteTarget(null)
                 setDeleteError(null)
+                setSummaryPageOpen(false)
+                setSummaryStopConfirm(false)
                 if (promptPageOpen) {
                   setPromptPageOpen(false)
                 } else {
@@ -2048,6 +2053,31 @@ export function ChatView({
                 </div>
               </div>
             </section>
+          ) : summaryPageOpen ? (
+            <SummarySubpage
+              summary={summary}
+              summaryBusy={summaryBusy}
+              summaryError={summaryError}
+              contextTokens={contextTokens}
+              contextWindow={contextWindow}
+              contextPercent={contextPercent}
+              coveredCount={coveredCount}
+              messageCount={messages.length}
+              modelReady={Boolean(modelId)}
+              stopConfirm={summaryStopConfirm}
+              onBack={() => {
+                setSummaryPageOpen(false)
+                setSummaryStopConfirm(false)
+              }}
+              onRequestGenerate={requestGenerateSummary}
+              onConfirmStopGenerate={() => {
+                void runGenerateSummary(true)
+              }}
+              onCancelStop={() => setSummaryStopConfirm(false)}
+              onDismissError={onDismissSummaryError}
+              onSaveSummary={onSaveSummary}
+              onDeleteSummary={onDeleteSummary}
+            />
           ) : (
             <>
           <div className="messages" ref={messagesRef} onScroll={handleMessagesScroll}>
@@ -2058,7 +2088,7 @@ export function ChatView({
             {summary && (
               <SummaryCard
                 summary={summary}
-                disabled={streaming}
+                disabled={streaming || summaryBusy}
                 onSave={onSaveSummary}
                 onDelete={onDeleteSummary}
               />
@@ -2066,6 +2096,7 @@ export function ChatView({
 
             {summaryBusy && (
               <div className="chat-summary-working" role="status">
+                <span className="chat-summary-badge">Summary</span>
                 <span className="chat-summary-working-dot" aria-hidden="true" />
                 Summarizing older messages into a handoff summary…
               </div>
