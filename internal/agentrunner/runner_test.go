@@ -83,6 +83,7 @@ func TestRunModePromptAndPolicyNormalization(t *testing.T) {
 		"delegate_task",
 		`role "explore"`,
 		`role "execute"`,
+		`role "debug"`,
 		`role "test"`,
 		`role "preview"`,
 		"Test & Fix subagent fixes failures itself",
@@ -108,6 +109,7 @@ func TestRunModePromptAndPolicyNormalization(t *testing.T) {
 		"delegate_task",
 		"ask_question",
 		"forward the user's prompt",
+		"debug for reproducing and fixing bugs",
 		"Test & Fix subagent fixes failures itself",
 		"Preview & Match subagent fixes mismatches itself",
 	} {

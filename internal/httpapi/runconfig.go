@@ -68,7 +68,7 @@ func parseSubagentModels(raw any) (map[string]agentrunner.SubagentModelSelection
 		return nil, apperr.BadRequest("subagentModels must be an object")
 	}
 	out := map[string]agentrunner.SubagentModelSelection{}
-	for _, role := range []string{"explore", "execute", "test", "preview"} {
+	for _, role := range []string{"explore", "execute", "debug", "test", "preview"} {
 		value, exists := entries[role]
 		if !exists || value == nil {
 			continue

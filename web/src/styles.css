@@ -2957,6 +2957,13 @@ code {
   background: rgba(86, 214, 139, 0.08);
 }
 
+.agent-role-tag.debug,
+.subagent-role.debug {
+  color: #ff9e8a;
+  border-color: rgba(255, 158, 138, 0.35);
+  background: rgba(255, 158, 138, 0.08);
+}
+
 .agent-role-tag.test,
 .subagent-role.test {
   color: var(--amber);
@@ -3327,74 +3334,69 @@ code {
   }
 }
 
-.chat-tools-menu {
-  position: relative;
-  flex: none;
-}
-
-.chat-tools-btn {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  height: 34px;
-  padding: 0 10px;
-  border: 1px solid var(--line-strong);
-  border-radius: 9px;
+.agent-extensions-section {
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
   background: var(--bg-soft);
-  color: var(--text);
-  font-size: 12px;
 }
 
-.chat-tools-btn:hover:not(:disabled),
-.chat-tools-btn.open {
-  border-color: var(--accent);
+.agent-extensions-section.is-disabled {
+  opacity: 0.6;
+  pointer-events: none;
 }
 
-.chat-tools-btn:disabled {
-  opacity: 0.55;
-  cursor: not-allowed;
-}
-
-.chat-tools-btn svg {
-  width: 15px;
-  height: 15px;
-}
-
-.chat-tools-count {
-  color: var(--muted);
-  font-size: 11px;
-}
-
-.chat-tools-count.warn {
-  color: var(--red);
-}
-
-.chat-extensions-popup {
-  width: 330px;
-  max-width: calc(100vw - 16px);
-  max-height: min(60vh, 460px);
-  padding: 8px;
-}
-
-.chat-extensions-head {
+.chat-extensions-inline {
   display: flex;
   flex-direction: column;
-  gap: 2px;
-  padding: 4px 5px 8px;
-  border-bottom: 1px solid var(--line);
+  gap: 10px;
 }
 
-.chat-tools-section {
-  padding: 7px 0;
-  border-bottom: 1px solid var(--line);
+.chat-extensions-summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  font-size: 11.5px;
 }
 
-.chat-tools-section:last-child {
-  border-bottom: 0;
+.chat-extensions-empty {
+  padding: 12px;
+  border: 1px dashed var(--line);
+  border-radius: 9px;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.5;
 }
 
-.chat-tools-title {
-  padding: 2px 5px 5px;
+.chat-extensions-error {
+  padding: 7px 9px;
+  border: 1px solid rgba(255, 120, 120, 0.4);
+  border-radius: 8px;
+  background: rgba(255, 120, 120, 0.08);
+  color: var(--red);
+  font-size: 11.5px;
+}
+
+.chat-extensions-groups {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.chat-extensions-group {
+  min-width: 0;
+  padding: 8px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--bg-elev);
+}
+
+.chat-extensions-group-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 2px 4px 7px;
   color: var(--muted);
   font-size: 10px;
   font-weight: 700;
@@ -3402,40 +3404,78 @@ code {
   text-transform: uppercase;
 }
 
-.chat-tools-row {
-  display: flex;
+.chat-extension-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
   align-items: center;
   gap: 8px;
   padding: 6px 5px;
   border-radius: 7px;
-  font-size: 13px;
+  font-size: 12px;
   cursor: pointer;
 }
 
-.chat-tools-row:hover {
+.chat-extension-row:hover {
   background: var(--bg-hover);
 }
 
-.chat-tools-row input {
+.chat-extension-row input {
   accent-color: var(--accent);
 }
 
-.chat-tools-name {
+.chat-extension-main {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
   min-width: 0;
+}
+
+.chat-extension-name {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  font-weight: 550;
 }
 
-.chat-tools-detail {
-  margin-left: auto;
+.chat-extension-detail {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   color: var(--muted);
-  font-size: 10px;
+  font-size: 10.5px;
+}
+
+.chat-extension-detail.warn {
+  color: var(--red);
+}
+
+.chat-extension-scope {
+  padding: 2px 6px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  font-size: 9px;
+  font-weight: 650;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
   white-space: nowrap;
 }
 
-.chat-tools-detail.warn {
-  color: var(--red);
+.chat-extension-scope.common {
+  color: #9cc7ff;
+  border-color: rgba(156, 199, 255, 0.35);
+  background: rgba(156, 199, 255, 0.08);
+}
+
+.chat-extension-scope.project {
+  color: var(--green);
+  border-color: rgba(86, 214, 139, 0.35);
+  background: rgba(86, 214, 139, 0.08);
+}
+
+@media (max-width: 640px) {
+  .chat-extensions-groups {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 .composer-right {

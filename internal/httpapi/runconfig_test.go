@@ -28,6 +28,7 @@ func TestParseSubagentModels(t *testing.T) {
 				"contextWindow": 64000,
 			},
 		},
+		"debug":   map[string]any{"modelId": "model-debug"},
 		"test":    map[string]any{"modelId": ""},
 		"preview": nil,
 		"general": map[string]any{"modelId": "ignored"},
@@ -36,8 +37,11 @@ func TestParseSubagentModels(t *testing.T) {
 	if err != nil {
 		t.Fatalf("parseSubagentModels returned error: %v", err)
 	}
-	if len(parsed) != 2 {
-		t.Fatalf("expected 2 roles, got %d: %#v", len(parsed), parsed)
+	if len(parsed) != 3 {
+		t.Fatalf("expected 3 roles, got %d: %#v", len(parsed), parsed)
+	}
+	if parsed["debug"].ModelID != "model-debug" {
+		t.Fatalf("unexpected debug selection: %#v", parsed["debug"])
 	}
 	explore := parsed["explore"]
 	if explore.ModelID != "model-explore" || explore.ModelOverride != nil || explore.ProviderOverride != nil {
