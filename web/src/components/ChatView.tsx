@@ -1658,6 +1658,8 @@ export function ChatView({
               model={messageModel}
               modelId={messageModelId}
               durationMs={message.durationMs}
+              completionTokens={message.completionTokens}
+              generationMs={message.generationMs}
             />
           )}
         </div>

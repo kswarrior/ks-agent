@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { copyText } from '../clipboard'
-import { formatDuration } from '../format'
+import { formatDuration, formatTokenSpeed } from '../format'
 import type { ModelEntry } from '../types'
 
 function CopyIcon() {
@@ -24,16 +24,25 @@ export function MessageFooter({
   content,
   model,
   modelId,
-  durationMs
+  durationMs,
+  completionTokens,
+  generationMs
 }: {
   content: string
   model?: ModelEntry
   modelId?: string | null
   durationMs?: number | null
+  completionTokens?: number | null
+  generationMs?: number | null
 }) {
   const [copied, setCopied] = useState(false)
   const timer = useRef<number | null>(null)
   const duration = typeof durationMs === 'number' ? formatDuration(durationMs) : ''
+  const speed = formatTokenSpeed(completionTokens, generationMs)
+  const speedTitle =
+    speed && completionTokens && generationMs
+      ? `${completionTokens.toLocaleString()} tokens in ${formatDuration(generationMs)}`
+      : undefined
   const modelName = model?.name || modelId || ''
   const providerName = model?.providerName ?? ''
 
@@ -74,6 +83,11 @@ export function MessageFooter({
           </span>
         )}
         {duration && <span className="msg-footer-time">{duration}</span>}
+        {speed && (
+          <span className="msg-footer-speed" title={speedTitle}>
+            {speed}
+          </span>
+        )}
       </div>
     </div>
   )

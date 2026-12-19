@@ -738,6 +738,8 @@ export default function App() {
       toolCallId: null,
       modelId: null,
       durationMs: null,
+      completionTokens: null,
+      generationMs: null,
       createdAt: Date.now()
     }
     setMessages((current) => [...current, optimistic])

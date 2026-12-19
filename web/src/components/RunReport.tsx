@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import type { Message, RunStep, ToolCall } from '../types'
-import { formatDuration } from '../format'
+import { formatDuration, formatTokenSpeed } from '../format'
 import { absolutePath, argsString, parseToolArgs } from '../toolDisplay'
 
 type ChangeAction = 'Created' | 'Edited' | 'Deleted' | 'Moved'
@@ -20,6 +20,8 @@ export interface RunReportData {
   tools: number
   files: number
   durationMs: number
+  completionTokens: number
+  generationMs: number
   changes: RunReportChange[]
   canRecheck: boolean
   canPreview: boolean
@@ -239,6 +241,16 @@ function buildRunReportEntry({
         (message.content.trim().length > 0 || (message.toolCalls?.length ?? 0) > 0)
     ).length
 
+  let completionTokens = 0
+  let generationMs = 0
+  for (const message of runMessages) {
+    if (message.role !== 'assistant') continue
+    if ((message.completionTokens ?? 0) > 0 && (message.generationMs ?? 0) > 0) {
+      completionTokens += message.completionTokens ?? 0
+      generationMs += message.generationMs ?? 0
+    }
+  }
+
   const planTitle = latestPlanTitle(runMessages)
   const doneTask = firstMeaningfulSentence(finalMessage.content)
   const task = planTitle || doneTask || plainText(taskMessage.content)
@@ -270,6 +282,8 @@ function buildRunReportEntry({
       tools: calls.length,
       files: changes.length,
       durationMs,
+      completionTokens,
+      generationMs,
       changes,
       canRecheck:
         kind === 'task' &&
@@ -387,6 +401,11 @@ export function RunReport({
   const visibleChanges = showAllChanges ? report.changes : report.changes.slice(0, 4)
   const showRecheck = report.canRecheck && Boolean(onRecheck)
   const showPreview = report.canPreview && Boolean(onPreview)
+  const speed = formatTokenSpeed(report.completionTokens, report.generationMs)
+  const speedTitle =
+    speed && report.completionTokens > 0 && report.generationMs > 0
+      ? `${report.completionTokens.toLocaleString()} tokens in ${formatDuration(report.generationMs)}`
+      : undefined
 
   useEffect(() => {
     setShowAllChanges(false)
@@ -435,6 +454,11 @@ export function RunReport({
               : report.status === 'complete'
                 ? 'Completed'
                 : 'Stopped'}
+          </span>
+        )}
+        {speed && (
+          <span className="run-report-speed" title={speedTitle}>
+            {speed}
           </span>
         )}
         <span className="run-report-duration">{formatDuration(report.durationMs)}</span>

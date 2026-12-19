@@ -88,6 +88,8 @@ export interface Message {
   toolCallId: string | null
   modelId: string | null
   durationMs: number | null
+  completionTokens: number | null
+  generationMs: number | null
   createdAt: number
 }
 

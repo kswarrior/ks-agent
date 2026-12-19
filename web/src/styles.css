@@ -1878,10 +1878,19 @@ code {
   color: #c7c7d0;
 }
 
-.msg-footer-time {
-  color: var(--muted);
+.msg-footer-time,
+.msg-footer-speed {
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.msg-footer-time {
+  color: var(--muted);
+}
+
+.msg-footer-speed {
+  color: var(--green);
 }
 
 @media (max-width: 640px) {
@@ -6412,11 +6421,20 @@ code {
   color: var(--muted);
 }
 
-.run-report-duration {
-  color: var(--muted);
+.run-report-duration,
+.run-report-speed {
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   font-size: 10.5px;
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.run-report-duration {
+  color: var(--muted);
+}
+
+.run-report-speed {
+  color: var(--green);
 }
 
 .run-report-chevron {
