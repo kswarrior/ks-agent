@@ -334,11 +334,17 @@ func (s *Server) postMessage(w http.ResponseWriter, r *http.Request) {
 		writeError(w, err)
 		return
 	}
+	subagentModels, err := parseSubagentModels(body["subagentModels"])
+	if err != nil {
+		writeError(w, err)
+		return
+	}
 	updated, err := s.runner.Start(agentrunner.StartOptions{
 		Chat: *chat, Project: *project, Content: strVal(body["content"]), ModelID: modelID,
 		ModelOverride: modelOverride, ProviderOverride: providerOverride,
 		AgentMode: strVal(body["mode"]), TestFailurePolicy: strVal(body["testFailurePolicy"]),
 		PreviewMismatchPolicy: strVal(body["previewMismatchPolicy"]),
+		SubagentModels:       subagentModels,
 	})
 	if err != nil {
 		writeError(w, err)

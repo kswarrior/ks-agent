@@ -5,6 +5,7 @@ use crate::util;
 use crate::Engine;
 use serde::Deserialize;
 use serde_json::{json, Value};
+use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use tokio::sync::watch;
@@ -51,7 +52,7 @@ Rules:
 - Do not include code blocks or long logs.
 - Keep the summary concise: aim for 300-800 words."#;
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
 struct ProviderConfig {
     #[serde(default)]
@@ -60,7 +61,7 @@ struct ProviderConfig {
     api_key: String,
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
 struct ModelConfig {
     #[serde(default)]
@@ -69,6 +70,15 @@ struct ModelConfig {
     model_id: String,
     #[serde(default)]
     context_window: i64,
+}
+
+#[derive(Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+struct SubagentModelConfig {
+    #[serde(default)]
+    provider: ProviderConfig,
+    #[serde(default)]
+    model: ModelConfig,
 }
 
 #[derive(Deserialize)]
@@ -102,6 +112,8 @@ struct RunParams {
     test_failure_policy: String,
     #[serde(default)]
     preview_mismatch_policy: String,
+    #[serde(default)]
+    subagent_models: HashMap<String, SubagentModelConfig>,
 }
 
 fn default_max_steps() -> i64 {
@@ -920,6 +932,18 @@ fn role_allows_tool(role: &str, name: &str) -> bool {
     }
 }
 
+fn subagent_model_config<'a>(
+    params: &'a RunParams,
+    role: &str,
+) -> (&'a ProviderConfig, &'a ModelConfig) {
+    if let Some(config) = params.subagent_models.get(role) {
+        if !config.provider.base_url.trim().is_empty() && !config.model.model_id.trim().is_empty() {
+            return (&config.provider, &config.model);
+        }
+    }
+    (&params.provider, &params.model)
+}
+
 fn subagent_tool_allowed(role: &str, params: &RunParams, name: &str) -> bool {
     let report_only = match role {
         "test" => normalized_policy(&params.test_failure_policy) == "report",
@@ -1066,6 +1090,12 @@ async fn run_delegate(
         parent_call_id,
         SUBAGENT_SEQ.fetch_add(1, Ordering::SeqCst)
     );
+    let (provider, model) = subagent_model_config(params, &role);
+    let model_id = if model.id.trim().is_empty() {
+        params.model.id.clone()
+    } else {
+        model.id.clone()
+    };
     let started_at = util::now_millis();
     engine.emit(
         &params.run_id,
@@ -1074,7 +1104,8 @@ async fn run_delegate(
             "id": id,
             "role": role,
             "task": task,
-            "parentCallId": parent_call_id
+            "parentCallId": parent_call_id,
+            "modelId": model_id
         }),
     );
 
@@ -1126,9 +1157,9 @@ async fn run_delegate(
             let content_id = id.clone();
             let content_role = role.clone();
             let streamed = llm::stream_completion(llm::StreamOptions {
-                base_url: &params.provider.base_url,
-                api_key: &params.provider.api_key,
-                model: &params.model.model_id,
+                base_url: &provider.base_url,
+                api_key: &provider.api_key,
+                model: &model.model_id,
                 messages: messages.clone(),
                 tools: if tool_defs.is_empty() {
                     None

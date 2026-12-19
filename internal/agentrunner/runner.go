@@ -267,7 +267,7 @@ func (m *Manager) resolveModelSelection(modelID string, modelOverride *model.Mod
 	return mdl, provider, nil
 }
 
-func buildModelParams(mdl *model.ModelEntry, provider *model.Provider) map[string]any {
+func buildModelParams(mdl *model.ModelEntry) map[string]any {
 	return map[string]any{
 		"id": mdl.ID, "name": mdl.Name, "modelId": mdl.ModelID, "contextWindow": mdl.ContextWindow,
 	}
@@ -313,7 +313,7 @@ func (m *Manager) Start(opts StartOptions) (*model.Chat, error) {
 		}
 		subagentParams[role] = map[string]any{
 			"provider": map[string]any{"baseUrl": subProvider.BaseURL, "apiKey": subProvider.APIKey},
-			"model":    buildModelParams(subModel, subProvider),
+			"model":    buildModelParams(subModel),
 		}
 	}
 	if _, err := m.store.InsertMessage(model.Message{ChatID: chat.ID, Role: "user", Content: opts.Content}); err != nil {
@@ -352,7 +352,7 @@ func (m *Manager) Start(opts StartOptions) (*model.Chat, error) {
 	params := map[string]any{
 		"runId": runID, "chatId": chat.ID, "projectId": opts.Project.ID, "projectPath": opts.Project.Path,
 		"provider": map[string]any{"baseUrl": provider.BaseURL, "apiKey": provider.APIKey},
-		"model":    buildModelParams(mdl, provider),
+		"model":    buildModelParams(mdl),
 		"retry":    retry, "maxSteps": envInt("KS_MAX_STEPS", 30),
 		"maxContextChars":    envInt("KS_MAX_CONTEXT_CHARS", 240000),
 		"maxHistoryMessages": envInt("KS_MAX_HISTORY_MESSAGES", 120),

@@ -3,6 +3,7 @@ package httpapi
 import (
 	"strings"
 
+	"ks-agent/internal/agentrunner"
 	"ks-agent/internal/apperr"
 	"ks-agent/internal/model"
 )
@@ -56,4 +57,38 @@ func parseRunOverrides(body map[string]any, modelID string) (string, *model.Mode
 		modelID = id
 	}
 	return modelID, modelOverride, providerOverride, nil
+}
+
+func parseSubagentModels(raw any) (map[string]agentrunner.SubagentModelSelection, error) {
+	if raw == nil {
+		return nil, nil
+	}
+	entries, ok := raw.(map[string]any)
+	if !ok {
+		return nil, apperr.BadRequest("subagentModels must be an object")
+	}
+	out := map[string]agentrunner.SubagentModelSelection{}
+	for _, role := range []string{"explore", "execute", "test", "preview"} {
+		value, exists := entries[role]
+		if !exists || value == nil {
+			continue
+		}
+		entry, ok := value.(map[string]any)
+		if !ok {
+			return nil, apperr.BadRequest("subagentModels.%s must be an object", role)
+		}
+		parsedID, modelOverride, providerOverride, err := parseRunOverrides(entry, strVal(entry["modelId"]))
+		if err != nil {
+			return nil, err
+		}
+		if strings.TrimSpace(parsedID) == "" {
+			continue
+		}
+		out[role] = agentrunner.SubagentModelSelection{
+			ModelID:          parsedID,
+			ModelOverride:    modelOverride,
+			ProviderOverride: providerOverride,
+		}
+	}
+	return out, nil
 }

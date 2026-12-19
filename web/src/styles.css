@@ -2911,6 +2911,53 @@ code {
   color: var(--muted);
 }
 
+.agent-models-section {
+  padding: 10px 0;
+  border-top: 1px solid var(--line);
+}
+
+.agent-model-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.agent-model-row {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.agent-model-meta {
+  display: flex;
+  align-items: baseline;
+  gap: 7px;
+  min-width: 0;
+}
+
+.agent-model-meta .agent-role-desc {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 10.5px;
+}
+
+.agent-role-tag.main {
+  color: var(--accent);
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.agent-model-row .agent-model-select {
+  width: 100%;
+}
+
+.agent-model-row .agent-model-select .select-trigger {
+  width: 100%;
+  justify-content: space-between;
+  height: 32px;
+}
+
 .agent-policy-toggle {
   display: flex;
   gap: 4px;
@@ -2999,6 +3046,19 @@ code {
   white-space: nowrap;
   color: var(--text);
   font-size: 12px;
+}
+
+.subagent-model {
+  flex: none;
+  max-width: 120px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding: 1px 6px;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  color: var(--muted);
+  font-size: 10px;
 }
 
 .subagent-status {
