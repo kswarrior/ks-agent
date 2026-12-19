@@ -171,6 +171,15 @@ export const deletePrompt = (chatId: string, messageId: string) =>
 export const getChatSummary = (chatId: string) => req<ChatSummary | null>(`/api/chats/${chatId}/summary`)
 export const saveChatSummary = (chatId: string, summary: string) =>
   req<ChatSummary>(`/api/chats/${chatId}/summary`, json('PUT', { summary }))
+export const generateChatSummary = (
+  chatId: string,
+  modelId: string,
+  overrides?: BrowserRunOverrides | null
+) =>
+  req<ChatSummary>(
+    `/api/chats/${chatId}/summary/generate`,
+    json('POST', { ...(modelId ? { modelId } : {}), ...(overrides ?? {}) })
+  )
 export const deleteChatSummary = (chatId: string) =>
   req<{ ok: true }>(`/api/chats/${chatId}/summary`, { method: 'DELETE' })
 export const stopChat = (chatId: string) => req<{ ok: true }>(`/api/chats/${chatId}/stop`, { method: 'POST' })

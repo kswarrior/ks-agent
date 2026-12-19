@@ -83,6 +83,7 @@ export default function App() {
   const [chatExtensions, setChatExtensions] = useState<ChatExtensionsState | null>(null)
   const [chatSummary, setChatSummary] = useState<ChatSummary | null>(null)
   const [summaryBusy, setSummaryBusy] = useState(false)
+  const [summaryRequestBusy, setSummaryRequestBusy] = useState(false)
   const [summaryError, setSummaryError] = useState<string | null>(null)
   const [modelId, setModelId] = useState('')
   const [browserProviderStorage, setBrowserProviderStorage] = useState(providerStore.isBrowserProviderStorage)
@@ -415,6 +416,7 @@ export default function App() {
         setStreaming(false)
         setChatSummary(null)
         setSummaryBusy(false)
+        setSummaryRequestBusy(false)
         setSummaryError(null)
       }
       setError(null)
@@ -584,6 +586,7 @@ export default function App() {
       setRetryStatus(null)
       setChatSummary(null)
       setSummaryBusy(false)
+      setSummaryRequestBusy(false)
       setSummaryError(null)
       return
     }
@@ -797,6 +800,56 @@ export default function App() {
     }
   }
 
+  const generateSummary = async (options?: { stopRun?: boolean }) => {
+    const chatId = activeChatId
+    if (!chatId) {
+      const message = 'Select a chat first'
+      setSummaryError(message)
+      throw new Error(message)
+    }
+    if (!modelId) {
+      const message = 'Select a model before generating a summary'
+      setSummaryError(message)
+      throw new Error(message)
+    }
+    let overrides: api.BrowserRunOverrides | null = null
+    try {
+      overrides = providerStore.browserRunConfig(modelId)
+    } catch (caught) {
+      const message = caught instanceof Error ? caught.message : String(caught)
+      setSummaryError(message)
+      throw new Error(message)
+    }
+    if (activeChatIdRef.current !== chatId) return
+    setSummaryRequestBusy(true)
+    setSummaryError(null)
+    try {
+      if (options?.stopRun) {
+        const status = await api.getChatRun(chatId).catch(() => ({ active: false }))
+        if (status.active) {
+          await api.stopChat(chatId).catch(() => undefined)
+          const deadline = Date.now() + 15000
+          while (Date.now() < deadline) {
+            const run = await api.getChatRun(chatId).catch(() => ({ active: false }))
+            if (!run.active) break
+            await new Promise((resolve) => setTimeout(resolve, 150))
+          }
+        }
+      }
+      const saved = await api.generateChatSummary(chatId, modelId, overrides)
+      if (activeChatIdRef.current === chatId) {
+        setChatSummary(saved)
+        setSummaryError(null)
+      }
+    } catch (caught) {
+      const message = caught instanceof Error ? caught.message : String(caught)
+      if (activeChatIdRef.current === chatId) setSummaryError(message)
+      throw caught instanceof Error ? caught : new Error(message)
+    } finally {
+      if (activeChatIdRef.current === chatId) setSummaryRequestBusy(false)
+    }
+  }
+
   const deletePrompt = async (messageId: string) => {
     const chatId = activeChatId
     if (!chatId) throw new Error('Select a chat first')
@@ -805,6 +858,7 @@ export default function App() {
     setMessages(await api.listMessages(chatId))
     setChatSummary(null)
     setSummaryBusy(false)
+    setSummaryRequestBusy(false)
     setSummaryError(null)
   }
 
@@ -816,6 +870,7 @@ export default function App() {
       if (activeChatIdRef.current === chatId) {
         setChatSummary(null)
         setSummaryBusy(false)
+        setSummaryRequestBusy(false)
         setSummaryError(null)
       }
     } catch (caught) {
@@ -863,7 +918,7 @@ export default function App() {
         modelId={modelId}
         chatExtensions={chatExtensions}
         summary={chatSummary}
-        summaryBusy={summaryBusy}
+        summaryBusy={summaryBusy || summaryRequestBusy}
         summaryError={summaryError}
         live={live}
         streaming={streaming}
@@ -877,6 +932,7 @@ export default function App() {
         onModelChange={setModelId}
         onToggleChatExtension={toggleChatExtension}
         onSaveSummary={saveSummary}
+        onGenerateSummary={generateSummary}
         onDeleteSummary={() => setDeleteSummaryTarget(true)}
         onDismissSummaryError={() => setSummaryError(null)}
         onSend={send}
