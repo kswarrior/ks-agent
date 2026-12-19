@@ -1519,7 +1519,76 @@ export function ChatView({
         )
       ) : (
         <>
-          {promptPageOpen ? (
+          {deleteTarget ? (
+            <section className="prompt-page prompt-delete-page" aria-label="Delete prompt confirmation">
+              <div className="prompt-page-inner">
+                <div className="prompt-page-head">
+                  <button
+                    type="button"
+                    className="prompt-page-back"
+                    onClick={cancelDeletePrompt}
+                    aria-label="Back"
+                    title="Back"
+                    disabled={deletingPrompt}
+                  >
+                    <ArrowLeftIcon />
+                  </button>
+                  <div className="prompt-page-heading">
+                    <h2>Delete prompt?</h2>
+                    <p>
+                      Prompt #{deleteTarget.index} of {promptTabs.length}
+                    </p>
+                  </div>
+                </div>
+                <div className="prompt-delete-card">
+                  <span className="prompt-card-index">#{deleteTarget.index}</span>
+                  <div className="prompt-card-main">
+                    <strong>{deleteTarget.title}</strong>
+                    {deleteTarget.summary && (
+                      <span className="prompt-card-summary">{deleteTarget.summary}</span>
+                    )}
+                  </div>
+                </div>
+                <div className="prompt-delete-warning" role="note">
+                  <WarningIcon />
+                  <div>
+                    <strong>This data will not be sent to the AI as context.</strong>
+                    <p>
+                      Deleting this prompt and its replies removes them from the chat history, so they
+                      will not be included in the AI context window in future runs. This cannot be
+                      undone.
+                    </p>
+                  </div>
+                </div>
+                {deleteError && (
+                  <div className="error-banner">
+                    <span>{deleteError}</span>
+                  </div>
+                )}
+                {deleteBlocked && !deletingPrompt && (
+                  <p className="prompt-delete-hint">Stop the active run before deleting prompts.</p>
+                )}
+                <div className="prompt-delete-actions">
+                  <button
+                    type="button"
+                    className="btn ghost"
+                    onClick={cancelDeletePrompt}
+                    disabled={deletingPrompt}
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    className="btn danger"
+                    onClick={() => void confirmDeletePrompt()}
+                    disabled={deletingPrompt || deleteBlocked}
+                  >
+                    {deletingPrompt ? 'Deleting…' : 'Delete prompt'}
+                  </button>
+                </div>
+              </div>
+            </section>
+          ) : promptPageOpen ? (
             <section className="prompt-page" aria-label="All prompts">
               <div className="prompt-page-inner">
                 <div className="prompt-page-head">
@@ -1564,54 +1633,73 @@ export function ChatView({
                   {filteredPromptTabs.map((tab) => {
                     const isActive = activePrompt?.id === tab.id
                     return (
-                      <button
-                        type="button"
+                      <div
                         key={tab.id}
                         className={`prompt-page-card${isActive ? ' active' : ''}`}
-                        onClick={() => selectPrompt(tab.id)}
                       >
-                        <span className="prompt-card-index">#{tab.index}</span>
-                        <span className="prompt-card-main">
-                          <strong>{tab.title}</strong>
-                          {tab.summary && <span className="prompt-card-summary">{tab.summary}</span>}
-                          <span className="prompt-card-foot">
-                            <span className={`prompt-card-status ${tab.kind === 'chat' ? 'chat' : tab.status}`}>
-                              {promptTabStatusLabel(tab.status, tab.kind)}
-                            </span>
-                            {tab.steps > 0 && (
-                              <span>
-                                {tab.steps} {tab.steps === 1 ? 'step' : 'steps'}
+                        <button
+                          type="button"
+                          className="prompt-page-card-main"
+                          onClick={() => selectPrompt(tab.id)}
+                        >
+                          <span className="prompt-card-index">#{tab.index}</span>
+                          <span className="prompt-card-main">
+                            <strong>{tab.title}</strong>
+                            {tab.summary && <span className="prompt-card-summary">{tab.summary}</span>}
+                            <span className="prompt-card-foot">
+                              <span className={`prompt-card-status ${tab.kind === 'chat' ? 'chat' : tab.status}`}>
+                                {promptTabStatusLabel(tab.status, tab.kind)}
                               </span>
-                            )}
-                            {tab.tools > 0 && (
-                              <span>
-                                {tab.tools} {tab.tools === 1 ? 'tool' : 'tools'}
-                              </span>
-                            )}
-                            {tab.files > 0 && (
-                              <span>
-                                {tab.files} {tab.files === 1 ? 'file' : 'files'}
-                              </span>
-                            )}
-                            {tab.durationMs > 0 && <span>{formatDuration(tab.durationMs)}</span>}
-                          </span>
-                        </span>
-                        {tab.changes.length > 0 && (
-                          <span className="prompt-card-files">
-                            {tab.changes.slice(0, 2).map((change) => (
-                              <span className="prompt-card-file" key={`${change.action}-${change.path}`}>
-                                <span className={`run-change-action ${change.action.toLowerCase()}`}>
-                                  {change.action}
+                              {tab.steps > 0 && (
+                                <span>
+                                  {tab.steps} {tab.steps === 1 ? 'step' : 'steps'}
                                 </span>
-                                <code>{change.path}</code>
-                              </span>
-                            ))}
-                            {tab.changes.length > 2 && (
-                              <span className="prompt-card-more">+{tab.changes.length - 2}</span>
-                            )}
+                              )}
+                              {tab.tools > 0 && (
+                                <span>
+                                  {tab.tools} {tab.tools === 1 ? 'tool' : 'tools'}
+                                </span>
+                              )}
+                              {tab.files > 0 && (
+                                <span>
+                                  {tab.files} {tab.files === 1 ? 'file' : 'files'}
+                                </span>
+                              )}
+                              {tab.durationMs > 0 && <span>{formatDuration(tab.durationMs)}</span>}
+                            </span>
                           </span>
-                        )}
-                      </button>
+                          {tab.changes.length > 0 && (
+                            <span className="prompt-card-files">
+                              {tab.changes.slice(0, 2).map((change) => (
+                                <span className="prompt-card-file" key={`${change.action}-${change.path}`}>
+                                  <span className={`run-change-action ${change.action.toLowerCase()}`}>
+                                    {change.action}
+                                  </span>
+                                  <code>{change.path}</code>
+                                </span>
+                              ))}
+                              {tab.changes.length > 2 && (
+                                <span className="prompt-card-more">+{tab.changes.length - 2}</span>
+                              )}
+                            </span>
+                          )}
+                        </button>
+                        <button
+                          type="button"
+                          className="prompt-page-card-delete"
+                          onClick={() => requestDeletePrompt(tab, 'prompt-page')}
+                          disabled={deleteBlocked}
+                          aria-label={`Delete prompt ${tab.index}`}
+                          title={
+                            deleteBlocked
+                              ? 'Stop the active run before deleting prompts'
+                              : 'Delete this prompt and its replies'
+                          }
+                        >
+                          <TrashIcon />
+                          <span>Delete</span>
+                        </button>
+                      </div>
                     )
                   })}
                   {filteredPromptTabs.length === 0 && (
