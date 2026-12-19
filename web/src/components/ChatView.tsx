@@ -2438,16 +2438,10 @@ export function ChatView({
                   !modelId
                     ? 'Add a provider and model in Settings first'
                     : !streaming && (stopped || error)
-                      ? 'Add instructions to continue from here… (Enter to send)'
-                      : 'Describe a task… (Enter to send, Shift+Enter for newline)'
+                      ? 'Add instructions to continue from here…'
+                      : 'Describe a task… (press Send to submit)'
                 }
                 onChange={(event) => setDraft(event.target.value)}
-                onKeyDown={(event) => {
-                  if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
-                    event.preventDefault()
-                    send()
-                  }
-                }}
                 rows={2}
                 disabled={!modelId}
               />
