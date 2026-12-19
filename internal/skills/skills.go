@@ -117,6 +117,9 @@ func (r *Registry) read(file, fallbackName, source string) *loaded {
 	if len(description) > 500 {
 		description = description[:500]
 	}
+	if projects == nil {
+		projects = []string{}
+	}
 	writable := isInside(r.cfg.SkillsDirs[0], file)
 	return &loaded{
 		SkillInfo: model.SkillInfo{

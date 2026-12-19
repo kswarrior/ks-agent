@@ -33,6 +33,9 @@ export function ChatExtensionsSection({
   const [pending, setPending] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
 
+  const normalizeScope = (projects: string[] | null | undefined): Scope =>
+    projects && projects.length > 0 ? 'project' : 'common'
+
   const sections = useMemo(() => {
     const sortItems = (items: Item[]) =>
       [...items].sort((a, b) => {
@@ -46,7 +49,7 @@ export function ChatExtensionsSection({
       label: skill.name,
       detail: skill.description,
       enabled: skill.enabled,
-      scope: skill.projects.length === 0 ? 'common' : 'project',
+      scope: normalizeScope(skill.projects),
       title: skill.description
     }))
     const knowledge: Item[] = (extensions?.knowledge ?? []).map((entry) => ({
@@ -59,13 +62,14 @@ export function ChatExtensionsSection({
     }))
     const mcp: Item[] = (extensions?.mcpServers ?? []).map((server) => {
       const unavailable = server.status === 'error'
+      const toolCount = server.tools?.length ?? 0
       return {
         kind: 'mcp',
         name: server.name,
         label: server.name,
-        detail: `${server.transport} · ${server.tools.length} tool${server.tools.length === 1 ? '' : 's'}${unavailable ? ' · unavailable' : ''}`,
+        detail: `${server.transport} · ${toolCount} tool${toolCount === 1 ? '' : 's'}${unavailable ? ' · unavailable' : ''}`,
         enabled: server.enabled,
-        scope: server.projects.length === 0 ? 'common' : 'project',
+        scope: normalizeScope(server.projects),
         warning: unavailable,
         title: server.error
       }
@@ -83,9 +87,9 @@ export function ChatExtensionsSection({
         kind: 'lsp',
         name: server.name,
         label: server.name,
-        detail: `${server.extensions.join(', ')}${status}`,
+        detail: `${(server.extensions ?? []).join(', ')}${status}`,
         enabled: server.enabled,
-        scope: server.projects.length === 0 ? 'common' : 'project',
+        scope: normalizeScope(server.projects),
         warning: server.status === 'error',
         title: server.error
       }

@@ -171,6 +171,9 @@ func (s *Server) chatExtensionState(chatID, projectID string) (model.ChatExtensi
 	}
 	state := model.ChatExtensionsState{Skills: []model.ChatSkill{}, Knowledge: []model.ChatKnowledge{}, McpServers: []model.ChatMcpServer{}, LspServers: []model.ChatLspServer{}}
 	for _, item := range s.skills.ListForProject(projectID) {
+		if item.Projects == nil {
+			item.Projects = []string{}
+		}
 		state.Skills = append(state.Skills, model.ChatSkill{SkillInfo: item, Enabled: !disabledSet("skill")[item.Name]})
 	}
 	entries := []model.KnowledgeEntry{}
@@ -195,9 +198,21 @@ func (s *Server) chatExtensionState(chatID, projectID string) (model.ChatExtensi
 		})
 	}
 	for _, item := range s.mcp.ListForProject(projectID) {
+		if item.Projects == nil {
+			item.Projects = []string{}
+		}
+		if item.Tools == nil {
+			item.Tools = []model.McpToolInfo{}
+		}
 		state.McpServers = append(state.McpServers, model.ChatMcpServer{McpServerInfo: item, Enabled: !disabledSet("mcp")[item.Name]})
 	}
 	for _, item := range s.lsp.ListForProject(projectID) {
+		if item.Projects == nil {
+			item.Projects = []string{}
+		}
+		if item.Extensions == nil {
+			item.Extensions = []string{}
+		}
 		state.LspServers = append(state.LspServers, model.ChatLspServer{LspServerInfo: item, Enabled: !disabledSet("lsp")[item.Name]})
 	}
 	return state, nil
