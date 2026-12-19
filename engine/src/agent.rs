@@ -898,6 +898,30 @@ fn role_allows_tool(role: &str, name: &str) -> bool {
                     | "websearch"
             ) || name.starts_with("mcp_")
         }
+        "debug" => {
+            matches!(
+                name,
+                "write_file"
+                    | "edit_file"
+                    | "apply_patch"
+                    | "append_file"
+                    | "delete_file"
+                    | "move_file"
+                    | "create_dir"
+                    | "copy_file"
+                    | "run_shell"
+                    | "update_plan"
+                    | "set_task_report"
+                    | "git_status"
+                    | "git_diff"
+                    | "git_log"
+                    | "git_branch"
+                    | "preview_app"
+                    | "open_preview"
+                    | "webfetch"
+                    | "websearch"
+            ) || name.starts_with("mcp_")
+        }
         "test" => {
             matches!(
                 name,
@@ -993,6 +1017,7 @@ fn subagent_prompt(role: &str, params: &RunParams) -> String {
     let label = match role {
         "explore" => "EXPLORE",
         "execute" => "EXECUTE",
+        "debug" => "DEBUG & FIX",
         "test" => "TEST & FIX",
         "preview" => "PREVIEW & MATCH",
         _ => "GENERAL",
@@ -1015,6 +1040,10 @@ fn subagent_prompt(role: &str, params: &RunParams) -> String {
         "execute" => "ROLE: EXECUTE (implementation).\n\
             Implement the requested change in the project. Read files before editing, preserve existing style and keep changes scoped. Prefer apply_patch for multi-hunk edits. Run relevant builds/checks when practical.\n\
             Finish with the files changed, approach taken, and verification you ran."
+            .to_string(),
+        "debug" => "ROLE: DEBUG & FIX (bug reproduction and repair).\n\
+            Reproduce the reported bug first with the most direct test, command or scenario and capture the exact failure. Trace the root cause through logs, errors and the relevant code instead of guessing. Apply the smallest safe fix, preserve existing behavior outside the bug, and rerun the reproduction plus relevant tests, builds or checks to prove the fix. If the bug cannot be reproduced or fixed safely, report the exact evidence and blocker.\n\
+            Finish with: root cause, files changed, verification commands and results, and any remaining risk."
             .to_string(),
         "test" => {
             let policy = normalized_policy(&params.test_failure_policy);
@@ -1088,11 +1117,11 @@ async fn run_delegate(
         .trim()
         .to_ascii_lowercase();
     let role = match raw_role.as_str() {
-        "explore" | "execute" | "test" | "preview" | "general" => raw_role,
+        "explore" | "execute" | "debug" | "test" | "preview" | "general" => raw_role,
         "" => "general".to_string(),
         other => {
             return ToolResult::fail(format!(
-                "Unknown subagent role {other:?}. Use one of: explore, execute, test, preview, general."
+                "Unknown subagent role {other:?}. Use one of: explore, execute, debug, test, preview, general."
             ))
         }
     };
