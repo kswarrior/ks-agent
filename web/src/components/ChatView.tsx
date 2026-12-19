@@ -1061,13 +1061,42 @@ export function ChatView({
   }, [activePromptId, promptTabs.length])
 
   useEffect(() => {
-    if (!promptPageOpen) return
+    if (tabMenu) {
+      const closeMenu = (event: PointerEvent) => {
+        const target = event.target as Element | null
+        if (!target?.closest('[data-prompt-tab-menu-root]')) setTabMenu(null)
+      }
+      const closeOnScroll = () => setTabMenu(null)
+      window.addEventListener('pointerdown', closeMenu)
+      window.addEventListener('resize', closeOnScroll)
+      window.addEventListener('scroll', closeOnScroll, true)
+      return () => {
+        window.removeEventListener('pointerdown', closeMenu)
+        window.removeEventListener('resize', closeOnScroll)
+        window.removeEventListener('scroll', closeOnScroll, true)
+      }
+    }
+  }, [tabMenu])
+
+  useEffect(() => {
+    if (!promptPageOpen && !deleteTarget && !tabMenu) return
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setPromptPageOpen(false)
+      if (event.key !== 'Escape') return
+      if (tabMenu) {
+        setTabMenu(null)
+        return
+      }
+      if (deleteTarget) {
+        setDeleteTarget(null)
+        setDeleteError(null)
+        setPromptPageOpen(deleteOrigin === 'prompt-page')
+        return
+      }
+      setPromptPageOpen(false)
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [promptPageOpen])
+  }, [promptPageOpen, deleteTarget, deleteOrigin, tabMenu])
 
   const persistedToolCallIds = useMemo(() => {
     const ids = new Set<string>()
@@ -1110,6 +1139,9 @@ export function ChatView({
     if (!query) return promptTabs
     return promptTabs.filter((tab) => tab.searchText.includes(query))
   }, [promptTabs, promptQuery])
+  const tabMenuItem = tabMenu ? promptTabs.find((tab) => tab.id === tabMenu.id) ?? null : null
+
+  const deleteBlocked = streaming || loading
 
   const selectPrompt = (id: string) => {
     const targetIndex = promptTabs.findIndex((tab) => tab.id === id)
@@ -1117,10 +1149,62 @@ export function ChatView({
       setPageDirection(targetIndex < activePromptIndex ? 'prev' : 'next')
     }
     stickToBottomRef.current = id === latestPromptId
+    setTabMenu(null)
+    setDeleteTarget(null)
+    setDeleteError(null)
     setPromptPageOpen(false)
     setActivePromptId(id)
     pendingPromptScrollRef.current = id
     setPromptScrollTick((tick) => tick + 1)
+  }
+
+  const toggleTabMenu = (event: ReactMouseEvent<HTMLButtonElement>, tab: PromptTab) => {
+    event.stopPropagation()
+    if (tabMenu?.id === tab.id) {
+      setTabMenu(null)
+      return
+    }
+    const rect = event.currentTarget.getBoundingClientRect()
+    const width = 176
+    const left = Math.max(8, Math.min(rect.right - width, window.innerWidth - width - 8))
+    setTabMenu({ id: tab.id, left, top: rect.bottom + 6 })
+  }
+
+  const requestDeletePrompt = (tab: PromptTab, origin: 'chat' | 'prompt-page') => {
+    setTabMenu(null)
+    setDeleteError(null)
+    setDeleteOrigin(origin)
+    setDeleteTarget(tab)
+  }
+
+  const cancelDeletePrompt = () => {
+    setDeleteTarget(null)
+    setDeleteError(null)
+    setPromptPageOpen(deleteOrigin === 'prompt-page')
+  }
+
+  const confirmDeletePrompt = async () => {
+    if (!deleteTarget || deletingPrompt) return
+    const target = deleteTarget
+    const origin = deleteOrigin
+    setDeletingPrompt(true)
+    setDeleteError(null)
+    try {
+      await onDeletePrompt(target.id)
+      if (activePromptId === target.id) {
+        const deletedIndex = promptTabs.findIndex((tab) => tab.id === target.id)
+        const remaining = promptTabs.filter((tab) => tab.id !== target.id)
+        const next = remaining[Math.min(deletedIndex, remaining.length - 1)] ?? null
+        setActivePromptId(next?.id ?? null)
+        if (deletedIndex > 0) setPageDirection('prev')
+      }
+      setDeleteTarget(null)
+      setPromptPageOpen(origin === 'prompt-page')
+    } catch (caught) {
+      setDeleteError(caught instanceof Error ? caught.message : String(caught))
+    } finally {
+      setDeletingPrompt(false)
+    }
   }
 
   const send = (override?: string) => {
@@ -1319,22 +1403,35 @@ export function ChatView({
             {promptTabs.map((tab) => {
               const isActive = activePrompt?.id === tab.id
               return (
-                <button
-                  key={tab.id}
-                  ref={(node) => {
-                    promptTabRefs.current[tab.id] = node
-                  }}
-                  type="button"
-                  role="tab"
-                  aria-selected={isActive}
-                  className={`prompt-tab${isActive ? ' active' : ''}`}
-                  onClick={() => selectPrompt(tab.id)}
-                  title={tab.title}
-                >
-                  <span className="prompt-tab-index">#{tab.index}</span>
-                  <span className="prompt-tab-title">{tab.title}</span>
-                  <span className={`prompt-tab-dot ${tab.status}`} aria-hidden="true" />
-                </button>
+                <div key={tab.id} className={`prompt-tab-item${isActive ? ' active' : ''}`}>
+                  <button
+                    ref={(node) => {
+                      promptTabRefs.current[tab.id] = node
+                    }}
+                    type="button"
+                    role="tab"
+                    aria-selected={isActive}
+                    className="prompt-tab"
+                    onClick={() => selectPrompt(tab.id)}
+                    title={tab.title}
+                  >
+                    <span className="prompt-tab-index">#{tab.index}</span>
+                    <span className="prompt-tab-title">{tab.title}</span>
+                    <span className={`prompt-tab-dot ${tab.status}`} aria-hidden="true" />
+                  </button>
+                  <button
+                    type="button"
+                    className={`prompt-tab-more${tabMenu?.id === tab.id ? ' open' : ''}`}
+                    data-prompt-tab-menu-root
+                    aria-label={`Options for prompt ${tab.index}`}
+                    aria-haspopup="menu"
+                    aria-expanded={tabMenu?.id === tab.id}
+                    title="Prompt options"
+                    onClick={(event) => toggleTabMenu(event, tab)}
+                  >
+                    <MoreDotsIcon />
+                  </button>
+                </div>
               )
             })}
           </div>
@@ -1365,8 +1462,11 @@ export function ChatView({
             </button>
             <button
               type="button"
-              className={`prompt-all-btn${promptPageOpen ? ' active' : ''}`}
+              className={`prompt-all-btn${promptPageOpen && !deleteTarget ? ' active' : ''}`}
               onClick={() => {
+                setTabMenu(null)
+                setDeleteTarget(null)
+                setDeleteError(null)
                 if (promptPageOpen) {
                   setPromptPageOpen(false)
                 } else {
@@ -1382,6 +1482,27 @@ export function ChatView({
               <span>All prompts</span>
             </button>
           </div>
+        </div>
+      )}
+
+      {tabMenu && tabMenuItem && (
+        <div
+          className="prompt-tab-menu"
+          role="menu"
+          data-prompt-tab-menu-root
+          style={{ left: tabMenu.left, top: tabMenu.top }}
+        >
+          <button
+            type="button"
+            role="menuitem"
+            className="prompt-tab-menu-item danger"
+            onClick={() => requestDeletePrompt(tabMenuItem, 'chat')}
+            disabled={deleteBlocked}
+            title={deleteBlocked ? 'Stop the active run before deleting prompts' : 'Delete this prompt and its replies'}
+          >
+            <TrashIcon />
+            <span>Delete prompt</span>
+          </button>
         </div>
       )}
 
