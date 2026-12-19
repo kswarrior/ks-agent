@@ -2540,77 +2540,39 @@ export function ChatView({
                           />
                         ) : null}
                         {live?.content ? <Markdown text={live.content} /> : null}
-                        {visibleTools(live?.tools ?? []).map((tool) => (
-                          <ToolCard
-                            key={tool.id}
-                            name={tool.name}
-                            args={tool.arguments}
-                            output={tool.output}
-                            thought={live?.reasoning.trim() ? live.reasoning : undefined}
-                            ok={tool.status === 'running' ? undefined : tool.status === 'ok'}
-                            durationMs={tool.durationMs}
-                            running={tool.status === 'running'}
-                            rootPath={project.path}
-                          />
-                        ))}
-                        {(live?.subagents?.length ?? 0) > 0 && (
-                          <div className="subagent-list">
-                            {live?.subagents?.map((subagent) => {
-                              const body =
-                                subagent.status === 'running' ? subagent.content : subagent.summary
-                              const modelLabel = subagent.modelId
-                                ? models.find((model) => model.id === subagent.modelId)?.name
-                                : undefined
-                              return (
-                                <div
-                                  className={`subagent-card ${subagent.status}`}
-                                  key={subagent.id}
-                                >
-                                  <div className="subagent-head">
-                                    <span className={`subagent-role ${subagent.role}`}>
-                                      {subagentRoleLabel(subagent.role)}
-                                    </span>
-                                    <span className="subagent-task" title={subagent.task}>
-                                      {subagent.task}
-                                    </span>
-                                    {modelLabel && (
-                                      <span className="subagent-model" title={modelLabel}>
-                                        {modelLabel}
-                                      </span>
-                                    )}
-                                    <span className="subagent-status">
-                                      {subagent.status === 'running'
-                                        ? subagent.maxSteps > 0
-                                          ? `step ${subagent.step}/${subagent.maxSteps}`
-                                          : 'working'
-                                        : subagent.status === 'done'
-                                          ? 'done'
-                                          : 'failed'}
-                                    </span>
-                                  </div>
-                                  {subagent.tools.length > 0 && (
-                                    <div className="subagent-tools">
-                                      {subagent.tools.map((tool) => (
-                                        <span
-                                          className={`subagent-tool ${tool.status}`}
-                                          key={tool.id}
-                                          title={tool.output}
-                                        >
-                                          {toolLabel(tool.name, tool.status === 'running')}
-                                        </span>
-                                      ))}
-                                    </div>
-                                  )}
-                                  {body.trim() && (
-                                    <div className="subagent-body">
-                                      <Markdown text={body} />
-                                    </div>
-                                  )}
-                                </div>
-                              )
-                            })}
-                          </div>
-                        )}
+                        {visibleTools(live?.tools ?? []).map((tool) => {
+                          if (tool.name !== 'delegate_task') {
+                            return (
+                              <ToolCard
+                                key={tool.id}
+                                name={tool.name}
+                                args={tool.arguments}
+                                output={tool.output}
+                                thought={live?.reasoning.trim() ? live.reasoning : undefined}
+                                ok={tool.status === 'running' ? undefined : tool.status === 'ok'}
+                                durationMs={tool.durationMs}
+                                running={tool.status === 'running'}
+                                rootPath={project.path}
+                              />
+                            )
+                          }
+                          const record = recordsByParentCallId.get(tool.id)
+                          return (
+                            <DelegateCard
+                              key={tool.id}
+                              args={tool.arguments}
+                              output={tool.output}
+                              running={tool.status === 'running'}
+                              record={record}
+                              modelLabel={
+                                record?.modelId
+                                  ? models.find((model) => model.id === record.modelId)?.name
+                                  : undefined
+                              }
+                              onOpen={() => setSubagentPageCallId(tool.id)}
+                            />
+                          )
+                        })}
                         {streaming && failure && <FailureCard failure={failure} />}
                         {streaming && !failure && retryStatus && (
                           <RetryCard retry={retryStatus} now={now} />
