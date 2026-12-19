@@ -63,7 +63,7 @@ function loadRunModeOptions(): RunModeOptions {
       subagentModels[role] = window.localStorage.getItem(`ks.subagentModel.${role}`) ?? ''
     }
     return {
-      mode: mode === 'multi' ? 'multi' : 'single',
+      mode: mode === 'multi' || mode === 'delegate' ? mode : 'single',
       testFailurePolicy: testPolicy === 'report' ? 'report' : 'autofix',
       previewMismatchPolicy: previewPolicy === 'report' ? 'report' : 'autofix',
       singleAgentModelId: window.localStorage.getItem('ks.singleAgentModel') ?? '',

@@ -52,15 +52,22 @@ function ArrowLeftIcon() {
   )
 }
 
-function ModeIcon({ multi }: { multi: boolean }) {
+function ModeIcon({ mode }: { mode: AgentMode }) {
   return (
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
-      {multi ? (
+      {mode === 'multi' ? (
         <>
           <circle cx="12" cy="5" r="2.2" />
           <circle cx="5" cy="18" r="2.2" />
           <circle cx="19" cy="18" r="2.2" />
           <path d="M12 7.2v4.3M10.2 13.4 6.6 16.2M13.8 13.4l3.6 2.8" />
+        </>
+      ) : mode === 'delegate' ? (
+        <>
+          <circle cx="5.5" cy="12" r="2.2" />
+          <circle cx="18.5" cy="7" r="2.2" />
+          <circle cx="18.5" cy="17" r="2.2" />
+          <path d="M7.7 11.1 16.3 7.8M7.7 12.9l8.6 3.3" />
         </>
       ) : (
         <>
@@ -83,19 +90,20 @@ export function AgentModeMenu({
   open?: boolean
   onOpen: () => void
 }) {
-  const modeLabel = value.mode === 'multi' ? 'Multi' : 'Single'
+  const modeLabel =
+    value.mode === 'multi' ? 'Multi' : value.mode === 'delegate' ? 'Delegate' : 'Single'
   return (
     <div className="agent-mode-menu">
       <button
         type="button"
-        className={`agent-mode-btn ${open ? 'open' : ''} ${value.mode === 'multi' ? 'multi' : ''}`}
+        className={`agent-mode-btn ${open ? 'open' : ''} ${value.mode}`}
         onClick={onOpen}
         disabled={disabled}
         aria-expanded={open}
         aria-label="Agent mode settings"
-        title="Open agent mode settings: Single Agent or Multi-Agent with Explore, Execute, Test & Fix and Preview & Match subagents"
+        title="Open agent mode settings: Single Agent, Multi-Agent, or Delegator (main agent only chats and delegates work to subagents)"
       >
-        <ModeIcon multi={value.mode === 'multi'} />
+        <ModeIcon mode={value.mode} />
         <span className="agent-mode-prefix">Mode: </span>
         <span className="agent-mode-value">{modeLabel}</span>
         <span className="agent-mode-caret" aria-hidden="true">
@@ -134,6 +142,8 @@ export function AgentModeSubpage({
     })
   const singleMode = value.mode === 'single'
   const multiMode = value.mode === 'multi'
+  const delegateMode = value.mode === 'delegate'
+  const teamMode = multiMode || delegateMode
 
   return (
     <section className="prompt-page agent-mode-page" aria-label="Agent mode">
@@ -180,6 +190,18 @@ export function AgentModeSubpage({
             <span className="agent-mode-card-text">
               <strong>Multi-Agent</strong>
               <span>Main agent orchestrates specialist subagents.</span>
+            </span>
+          </button>
+          <button
+            type="button"
+            className={`agent-mode-card ${delegateMode ? 'active' : ''}`}
+            aria-pressed={delegateMode}
+            onClick={() => setMode('delegate')}
+          >
+            <span className="agent-mode-radio" aria-hidden="true" />
+            <span className="agent-mode-card-text">
+              <strong>Delegator</strong>
+              <span>Main agent only chats and forwards work to subagents.</span>
             </span>
           </button>
         </div>
