@@ -3256,13 +3256,6 @@ code {
   color: var(--red);
 }
 
-.composer-model {
-  flex: 0 1 240px;
-  width: 240px;
-  min-width: 0;
-  max-width: 260px;
-}
-
 .composer-right {
   display: flex;
   align-items: center;
@@ -6655,12 +6648,6 @@ code {
 
   .context-meter-percent {
     display: none;
-  }
-
-  .composer-model {
-    flex-basis: 140px;
-    width: 140px;
-    max-width: 150px;
   }
 
   .chat-actions {
