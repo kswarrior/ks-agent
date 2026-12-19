@@ -612,6 +612,7 @@ export default function App() {
       subscriptionRef.current = subscription
       if (!preserveLive) {
         setLive(null)
+        setSubagentRecords({})
         setSteps([])
         setStreaming(false)
         setChatSummary(null)
@@ -1157,6 +1158,7 @@ export default function App() {
         summaryBusy={summaryBusy || summaryRequestBusy}
         summaryError={summaryError}
         live={live}
+        subagentRecords={subagentRecords}
         streaming={streaming}
         steps={steps}
         questions={questions}
