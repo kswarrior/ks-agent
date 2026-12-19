@@ -9,6 +9,7 @@ import type {
 } from '../types'
 import { ChatExtensionsSection } from './ChatExtensionsSection'
 import { ModelSelect } from './ModelSelect'
+import { SelectMenu } from './SelectMenu'
 
 const SUBAGENT_ROLES: Array<{
   role: SubagentRole
@@ -60,17 +61,13 @@ function ArrowLeftIcon() {
   )
 }
 
-function ModeIcon({ mode }: { mode: AgentMode }) {
+function ModeIcon({ value }: { value: RunModeOptions }) {
+  const parallel = value.parallelSubagents
+  const delegator = value.delegator
+  const multi = value.mode === 'multi'
   return (
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
-      {mode === 'multi' ? (
-        <>
-          <circle cx="12" cy="5" r="2.2" />
-          <circle cx="5" cy="18" r="2.2" />
-          <circle cx="19" cy="18" r="2.2" />
-          <path d="M12 7.2v4.3M10.2 13.4 6.6 16.2M13.8 13.4l3.6 2.8" />
-        </>
-      ) : mode === 'parallel' ? (
+      {parallel ? (
         <>
           <circle cx="7" cy="6" r="2" />
           <circle cx="17" cy="6" r="2" />
@@ -78,12 +75,19 @@ function ModeIcon({ mode }: { mode: AgentMode }) {
           <circle cx="17" cy="18" r="2" />
           <path d="M12 9v6M9 6h6M9 18h6M9 8l6 8M15 8l-6 8" />
         </>
-      ) : mode === 'delegate' ? (
+      ) : delegator ? (
         <>
           <circle cx="5.5" cy="12" r="2.2" />
           <circle cx="18.5" cy="7" r="2.2" />
           <circle cx="18.5" cy="17" r="2.2" />
           <path d="M7.7 11.1 16.3 7.8M7.7 12.9l8.6 3.3" />
+        </>
+      ) : multi ? (
+        <>
+          <circle cx="12" cy="5" r="2.2" />
+          <circle cx="5" cy="18" r="2.2" />
+          <circle cx="19" cy="18" r="2.2" />
+          <path d="M12 7.2v4.3M10.2 13.4 6.6 16.2M13.8 13.4l3.6 2.8" />
         </>
       ) : (
         <>
@@ -93,6 +97,13 @@ function ModeIcon({ mode }: { mode: AgentMode }) {
       )}
     </svg>
   )
+}
+
+function runModeLabel(value: RunModeOptions): string {
+  if (value.parallelSubagents && value.delegator) return 'Delegator + Parallel'
+  if (value.delegator) return 'Delegator'
+  if (value.parallelSubagents) return value.mode === 'multi' ? 'Multi + Parallel' : 'Parallel'
+  return value.mode === 'multi' ? 'Multi' : 'Single'
 }
 
 export function AgentModeMenu({
@@ -106,28 +117,27 @@ export function AgentModeMenu({
   open?: boolean
   onOpen: () => void
 }) {
-  const modeLabel =
-    value.mode === 'multi'
-      ? 'Multi'
-      : value.mode === 'delegate'
-        ? 'Delegate'
-        : value.mode === 'parallel'
-          ? 'Parallel'
-          : 'Single'
+  const visualClasses = [
+    value.mode,
+    value.parallelSubagents ? 'parallel' : '',
+    value.delegator ? 'delegate' : ''
+  ]
+    .filter(Boolean)
+    .join(' ')
   return (
     <div className="agent-mode-menu">
       <button
         type="button"
-        className={`agent-mode-btn ${open ? 'open' : ''} ${value.mode}`}
+        className={`agent-mode-btn ${open ? 'open' : ''} ${visualClasses}`}
         onClick={onOpen}
         disabled={disabled}
         aria-expanded={open}
         aria-label="Agent mode settings"
-        title="Open agent mode settings: Single Agent, Multi-Agent, Parallel Subagents, or Delegator (main agent only chats and delegates work to subagents)"
+        title="Open agent mode settings: Single or Multi-Agent with optional Parallel Subagents and Delegator toggles"
       >
-        <ModeIcon mode={value.mode} />
+        <ModeIcon value={value} />
         <span className="agent-mode-prefix">Mode: </span>
-        <span className="agent-mode-value">{modeLabel}</span>
+        <span className="agent-mode-value">{runModeLabel(value)}</span>
         <span className="agent-mode-caret" aria-hidden="true">
           ▾
         </span>
@@ -158,6 +168,9 @@ export function AgentModeSubpage({
   onBack: () => void
 }) {
   const setMode = (mode: AgentMode) => onChange({ ...value, mode })
+  const setParallelSubagents = (parallelSubagents: boolean) =>
+    onChange({ ...value, parallelSubagents })
+  const setDelegator = (delegator: boolean) => onChange({ ...value, delegator })
   const setTestPolicy = (testFailurePolicy: FailurePolicy) =>
     onChange({ ...value, testFailurePolicy })
   const setPreviewPolicy = (previewMismatchPolicy: FailurePolicy) =>
@@ -168,11 +181,12 @@ export function AgentModeSubpage({
       ...value,
       subagentModels: { ...value.subagentModels, [role]: id }
     })
-  const singleMode = value.mode === 'single'
-  const multiMode = value.mode === 'multi'
-  const delegateMode = value.mode === 'delegate'
-  const parallelMode = value.mode === 'parallel'
-  const teamMode = multiMode || delegateMode || parallelMode
+  const baseSingle = value.mode === 'single'
+  const baseMulti = value.mode === 'multi'
+  const parallel = value.parallelSubagents
+  const delegator = value.delegator
+  const singleMode = baseSingle && !parallel && !delegator
+  const teamMode = baseMulti || parallel || delegator
 
   return (
     <section className="prompt-page agent-mode-page" aria-label="Agent mode">
@@ -197,54 +211,65 @@ export function AgentModeSubpage({
         </div>
 
         <div className="agent-mode-options">
-          <button
-            type="button"
-            className={`agent-mode-card ${singleMode ? 'active' : ''}`}
-            aria-pressed={singleMode}
-            onClick={() => setMode('single')}
-          >
-            <span className="agent-mode-radio" aria-hidden="true" />
-            <span className="agent-mode-card-text">
-              <strong>Single Agent</strong>
-              <span>One agent plans, edits, tests and verifies the task.</span>
-            </span>
-          </button>
-          <button
-            type="button"
-            className={`agent-mode-card ${multiMode ? 'active' : ''}`}
-            aria-pressed={multiMode}
-            onClick={() => setMode('multi')}
-          >
-            <span className="agent-mode-radio" aria-hidden="true" />
-            <span className="agent-mode-card-text">
-              <strong>Multi-Agent</strong>
-              <span>Main agent orchestrates specialist subagents.</span>
-            </span>
-          </button>
-          <button
-            type="button"
-            className={`agent-mode-card ${parallelMode ? 'active' : ''}`}
-            aria-pressed={parallelMode}
-            onClick={() => setMode('parallel')}
-          >
-            <span className="agent-mode-radio" aria-hidden="true" />
-            <span className="agent-mode-card-text">
-              <strong>Parallel Subagents</strong>
-              <span>Main agent runs many specialist subagents at the same time.</span>
-            </span>
-          </button>
-          <button
-            type="button"
-            className={`agent-mode-card ${delegateMode ? 'active' : ''}`}
-            aria-pressed={delegateMode}
-            onClick={() => setMode('delegate')}
-          >
-            <span className="agent-mode-radio" aria-hidden="true" />
-            <span className="agent-mode-card-text">
-              <strong>Delegator</strong>
-              <span>Main agent only chats and forwards work to subagents.</span>
-            </span>
-          </button>
+          <div className="agent-mode-section-title">Base agent mode</div>
+          <div className="agent-mode-base-row">
+            <div className="agent-mode-base-meta">
+              <strong>{baseMulti ? 'Multi-Agent' : 'Single Agent'}</strong>
+              <span>
+                {baseMulti
+                  ? 'Main agent orchestrates specialist subagents.'
+                  : 'One agent plans, edits, tests and verifies the task.'}
+              </span>
+            </div>
+            <SelectMenu
+              className="agent-mode-dropdown"
+              value={value.mode}
+              options={[
+                { value: 'single', label: 'Single Agent' },
+                { value: 'multi', label: 'Multi-Agent' }
+              ]}
+              onChange={(next) => setMode(next === 'multi' ? 'multi' : 'single')}
+              ariaLabel="Base agent mode"
+            />
+          </div>
+
+          <div className="agent-mode-toggles">
+            <label className={`agent-mode-toggle ${parallel ? 'active' : ''}`}>
+              <span className="agent-mode-toggle-copy">
+                <strong>Parallel Subagents</strong>
+                <span>Main agent runs many specialist subagents at the same time.</span>
+              </span>
+              <span className="switch">
+                <input
+                  type="checkbox"
+                  checked={parallel}
+                  onChange={(event) => setParallelSubagents(event.target.checked)}
+                  aria-label="Parallel Subagents"
+                />
+                <span className="switch-track" aria-hidden="true" />
+              </span>
+            </label>
+            <label className={`agent-mode-toggle ${delegator ? 'active' : ''}`}>
+              <span className="agent-mode-toggle-copy">
+                <strong>Delegator</strong>
+                <span>Main agent only chats and forwards work to subagents.</span>
+              </span>
+              <span className="switch">
+                <input
+                  type="checkbox"
+                  checked={delegator}
+                  onChange={(event) => setDelegator(event.target.checked)}
+                  aria-label="Delegator"
+                />
+                <span className="switch-track" aria-hidden="true" />
+              </span>
+            </label>
+          </div>
+          <p className="agent-policy-note">
+            {parallel && delegator
+              ? 'Both toggles are on: the main agent only chats and delegates, and can run many subagents together.'
+              : 'Parallel Subagents and Delegator are independent toggles and can be enabled together.'}
+          </p>
         </div>
 
         <div className="agent-models-section">
@@ -273,11 +298,13 @@ export function AgentModeSubpage({
               <div className="agent-model-meta">
                 <span className="agent-role-tag main">Main Agent</span>
                 <span className="agent-role-desc">
-                  {delegateMode
-                    ? 'Chats with you and forwards work to subagents; never edits or runs tools itself.'
-                    : parallelMode
-                      ? 'Orchestrates many subagents running in parallel and combines their reports.'
-                      : 'Orchestrates the run and reviews subagent reports.'}
+                  {delegator && parallel
+                    ? 'Chats with you and forwards work to subagents; launches independent subagents together; never edits or runs tools itself.'
+                    : delegator
+                      ? 'Chats with you and forwards work to subagents; never edits or runs tools itself.'
+                      : parallel
+                        ? 'Orchestrates many subagents running in parallel and combines their reports.'
+                        : 'Orchestrates the run and reviews subagent reports.'}
                 </span>
               </div>
               <ModelSelect
@@ -321,11 +348,13 @@ export function AgentModeSubpage({
           <p className="agent-policy-note">
             {singleMode
               ? 'The Single Agent model applies when Single Agent mode is selected.'
-              : delegateMode
-                ? 'In Delegator mode the main agent only talks and delegates; subagents do all project work.'
-                : parallelMode
-                  ? 'In Parallel Subagents mode the main agent launches independent delegate_task calls together and reviews every report.'
-                  : 'Subagent models and failure policies apply in Multi-Agent mode.'}
+              : delegator && parallel
+                ? 'In Delegator + Parallel Subagents mode, the main agent only talks and launches multiple subagents concurrently.'
+                : delegator
+                  ? 'In Delegator mode the main agent only talks and delegates; subagents do all project work.'
+                  : parallel
+                    ? 'In Parallel Subagents mode the main agent launches independent delegate_task calls together and reviews every report.'
+                    : 'Subagent models and failure policies apply in Multi-Agent mode.'}
           </p>
         </div>
 
