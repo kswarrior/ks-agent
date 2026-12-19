@@ -1032,6 +1032,168 @@ code {
   }
 }
 
+/* -------------------------------------------------------------- book pages */
+.book-sheet {
+  position: relative;
+  isolation: isolate;
+  max-width: 920px;
+  margin: 0 auto;
+}
+
+.book-sheet::before,
+.book-sheet::after {
+  content: '';
+  position: absolute;
+  z-index: 0;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--bg-soft);
+  pointer-events: none;
+}
+
+.book-sheet::before {
+  inset: 5px 9px -5px;
+  opacity: 0.62;
+}
+
+.book-sheet::after {
+  inset: 10px 18px -10px;
+  opacity: 0.32;
+}
+
+.book-page {
+  position: relative;
+  z-index: 1;
+  padding: 20px clamp(15px, 3vw, 26px) 16px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background:
+    linear-gradient(90deg, rgba(255, 255, 255, 0.045), transparent 26px),
+    linear-gradient(180deg, rgba(255, 255, 255, 0.032), transparent 150px),
+    var(--bg-elev);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.32);
+  animation: book-page-next 260ms ease both;
+}
+
+.book-page.turn-prev {
+  animation-name: book-page-prev;
+}
+
+@keyframes book-page-next {
+  from {
+    opacity: 0;
+    transform: translateX(22px) scale(0.995);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0) scale(1);
+  }
+}
+
+@keyframes book-page-prev {
+  from {
+    opacity: 0;
+    transform: translateX(-22px) scale(0.995);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0) scale(1);
+  }
+}
+
+.book-page-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding-bottom: 12px;
+  margin-bottom: 14px;
+  border-bottom: 1px solid var(--line);
+}
+
+.book-page-chapter {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.book-page-number {
+  color: var(--muted);
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+
+.book-page-topic {
+  overflow: hidden;
+  max-width: 100%;
+  color: #cfcfd6;
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.book-page-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px 10px;
+  flex: none;
+  color: var(--muted);
+  font-size: 10.5px;
+}
+
+.book-page-body .msg {
+  max-width: 100%;
+  margin-bottom: 12px;
+}
+
+.book-page-body .msg:last-child {
+  margin-bottom: 0;
+}
+
+.book-page-body .msg.user {
+  max-width: min(760px, 92%);
+}
+
+.book-page-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin-top: 16px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+
+.book-page-files {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  flex: 1;
+  min-width: 0;
+}
+
+.book-page-more {
+  align-self: center;
+  color: var(--muted);
+  font-size: 10.5px;
+}
+
+.book-page-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+  margin-left: auto;
+}
+
+.book-page-actions:empty {
+  display: none;
+}
+
 @media (max-width: 640px) {
   .prompt-tab {
     max-width: 200px;
@@ -1058,6 +1220,41 @@ code {
     flex-basis: 100%;
     align-items: flex-start;
     padding-left: 42px;
+  }
+
+  .book-sheet::before {
+    inset: 4px 5px -4px;
+  }
+
+  .book-sheet::after {
+    inset: 8px 10px -8px;
+  }
+
+  .book-page {
+    padding: 15px 12px 13px;
+    border-radius: 14px;
+  }
+
+  .book-page-head {
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .book-page-meta {
+    justify-content: flex-start;
+  }
+
+  .book-page-body .msg.user {
+    max-width: 96%;
+  }
+
+  .book-page-foot {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .book-page-actions {
+    margin-left: 0;
   }
 }
 
@@ -3594,7 +3791,8 @@ code {
   .step-item-state.running,
   .step-tool-dot,
   .prompt-tab-dot.running,
-  .prompt-page {
+  .prompt-page,
+  .book-page {
     animation: none;
   }
 }
@@ -5721,19 +5919,6 @@ code {
 }
 
 /* ------------------------------------------------------------- run report */
-.prompt-turn {
-  scroll-margin-top: 16px;
-}
-
-.prompt-turn.active .run-report {
-  border-color: rgba(255, 255, 255, 0.24);
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.28);
-}
-
-.prompt-turn.active > .msg.user {
-  border-color: #3d3d47;
-}
-
 .run-report {
   max-width: 920px;
   margin: 8px auto 18px;
