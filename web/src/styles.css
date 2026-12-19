@@ -313,7 +313,9 @@ code {
   flex: 1;
   min-width: 0;
   height: 100%;
-  background: var(--bg);
+  background:
+    radial-gradient(900px 420px at 50% -140px, rgba(255, 255, 255, 0.055), transparent 68%),
+    var(--bg);
 }
 
 .main-head {
@@ -708,8 +710,9 @@ code {
 .msg.user {
   margin-left: auto;
   max-width: min(760px, 88%);
-  background: #111113;
-  border-color: #2a2a2e;
+  background: linear-gradient(180deg, #18181c, #111114);
+  border-color: #303038;
+  border-radius: 14px 14px 5px 14px;
 }
 
 .msg.assistant {
