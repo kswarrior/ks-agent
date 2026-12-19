@@ -39,6 +39,7 @@ func TestProjectChatMessageFlow(t *testing.T) {
 		t.Fatalf("insert user: %v", err)
 	}
 	assistant, err := st.InsertMessage(model.Message{ChatID: chat.ID, Role: "assistant",
+		Reasoning: "checking the readme",
 		ToolCalls: []model.ToolCall{{ID: "call_1", Type: "function", Function: model.ToolCallFunction{Name: "read_file", Arguments: `{"path":"README.md"}`}}}})
 	if err != nil {
 		t.Fatalf("insert assistant: %v", err)
@@ -52,6 +53,9 @@ func TestProjectChatMessageFlow(t *testing.T) {
 	}
 	if len(messages[1].ToolCalls) != 1 || messages[1].ToolCalls[0].Function.Name != "read_file" {
 		t.Fatalf("tool calls not persisted: %#v", messages[1].ToolCalls)
+	}
+	if messages[1].Reasoning != "checking the readme" {
+		t.Fatalf("reasoning not persisted: %#v", messages[1])
 	}
 	if messages[0].CreatedAt > messages[1].CreatedAt {
 		t.Fatal("messages are not ordered oldest first")

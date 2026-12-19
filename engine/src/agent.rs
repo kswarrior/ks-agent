@@ -559,6 +559,7 @@ pub async fn run(
                     "chatId": params.chat_id,
                     "role": "assistant",
                     "content": result.content,
+                    "reasoning": result.reasoning,
                     "toolCalls": calls,
                     "modelId": params.model.id,
                     "durationMs": util::now_millis() - step_started
@@ -677,6 +678,7 @@ pub async fn run(
                 "chatId": params.chat_id,
                 "role": "assistant",
                 "content": result.content,
+                "reasoning": result.reasoning,
                 "modelId": params.model.id,
                 "durationMs": util::now_millis() - run_started
             }),

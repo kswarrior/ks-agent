@@ -32,6 +32,8 @@ pub struct Message {
     pub role: String,
     #[serde(default)]
     pub content: String,
+    #[serde(default)]
+    pub reasoning: String,
     #[serde(rename = "toolCalls", default)]
     pub tool_calls: Option<Vec<ToolCall>>,
     #[serde(rename = "toolCallId", default)]
@@ -51,6 +53,7 @@ impl Message {
             chat_id: String::new(),
             role: role.to_string(),
             content: content.into(),
+            reasoning: String::new(),
             tool_calls: None,
             tool_call_id: None,
             model_id: None,

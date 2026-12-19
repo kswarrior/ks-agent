@@ -59,6 +59,7 @@ type Message struct {
 	ChatID     string     `json:"chatId"`
 	Role       string     `json:"role"`
 	Content    string     `json:"content"`
+	Reasoning  string     `json:"reasoning"`
 	ToolCalls  []ToolCall `json:"toolCalls"`
 	ToolCallID *string    `json:"toolCallId"`
 	ModelID    *string    `json:"modelId"`

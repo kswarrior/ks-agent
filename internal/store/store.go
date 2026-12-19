@@ -104,6 +104,7 @@ func (s *Store) initSchema() error {
 			chat_id TEXT NOT NULL,
 			role TEXT NOT NULL,
 			content TEXT NOT NULL,
+			reasoning TEXT NOT NULL DEFAULT '',
 			tool_calls TEXT,
 			tool_call_id TEXT,
 			model_id TEXT,
@@ -185,6 +186,7 @@ func (s *Store) initSchema() error {
 		{"project_id", `ALTER TABLE knowledge ADD COLUMN project_id TEXT`},
 		{"enabled", `ALTER TABLE knowledge ADD COLUMN enabled INTEGER NOT NULL DEFAULT 1`},
 		{"source", `ALTER TABLE knowledge ADD COLUMN source TEXT NOT NULL DEFAULT 'manual'`},
+		{"reasoning", `ALTER TABLE messages ADD COLUMN reasoning TEXT NOT NULL DEFAULT ''`},
 	} {
 		if err := s.ensureColumn(col); err != nil {
 			return err
@@ -453,7 +455,7 @@ func (s *Store) ListMessages(chatID string) ([]model.Message, error) {
 func (s *Store) ListMessagesAfter(chatID string, after int64) ([]model.Message, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	rows, err := s.db.Query(`SELECT id, chat_id, role, content, tool_calls, tool_call_id, model_id, duration_ms, created_at
+	rows, err := s.db.Query(`SELECT id, chat_id, role, content, reasoning, tool_calls, tool_call_id, model_id, duration_ms, created_at
 		FROM messages WHERE chat_id = ? AND created_at > ? ORDER BY created_at ASC, rowid ASC`, chatID, after)
 	if err != nil {
 		return nil, err
@@ -483,8 +485,8 @@ func (s *Store) InsertMessage(m model.Message) (*model.Message, error) {
 		m.ToolCalls = []model.ToolCall{}
 	}
 	calls, _ := json.Marshal(m.ToolCalls)
-	_, err := s.db.Exec(`INSERT INTO messages (id, chat_id, role, content, tool_calls, tool_call_id, model_id, duration_ms, created_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`, m.ID, m.ChatID, m.Role, m.Content, string(calls), m.ToolCallID, m.ModelID, m.DurationMS, m.CreatedAt)
+	_, err := s.db.Exec(`INSERT INTO messages (id, chat_id, role, content, reasoning, tool_calls, tool_call_id, model_id, duration_ms, created_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, m.ID, m.ChatID, m.Role, m.Content, m.Reasoning, string(calls), m.ToolCallID, m.ModelID, m.DurationMS, m.CreatedAt)
 	if err != nil {
 		return nil, err
 	}
@@ -550,7 +552,7 @@ func scanMessage(rows interface{ Scan(...any) error }) (model.Message, error) {
 	var m model.Message
 	var calls, toolCallID, modelID sql.NullString
 	var duration sql.NullInt64
-	if err := rows.Scan(&m.ID, &m.ChatID, &m.Role, &m.Content, &calls, &toolCallID, &modelID, &duration, &m.CreatedAt); err != nil {
+	if err := rows.Scan(&m.ID, &m.ChatID, &m.Role, &m.Content, &m.Reasoning, &calls, &toolCallID, &modelID, &duration, &m.CreatedAt); err != nil {
 		return m, err
 	}
 	m.ToolCalls = []model.ToolCall{}
@@ -1197,8 +1199,8 @@ func (s *Store) ImportChats(projectID string, chats []model.Chat, messages []mod
 			callsJSON = string(data)
 		}
 		newID := NewID()
-		if _, err := tx.Exec(`INSERT INTO messages (id, chat_id, role, content, tool_calls, tool_call_id, model_id, duration_ms, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-			newID, newChat, role, m.Content, callsJSON, m.ToolCallID, m.ModelID, m.DurationMS, createdAt); err != nil {
+		if _, err := tx.Exec(`INSERT INTO messages (id, chat_id, role, content, reasoning, tool_calls, tool_call_id, model_id, duration_ms, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			newID, newChat, role, m.Content, m.Reasoning, callsJSON, m.ToolCallID, m.ModelID, m.DurationMS, createdAt); err != nil {
 			return 0, 0, err
 		}
 		if m.ID != "" {

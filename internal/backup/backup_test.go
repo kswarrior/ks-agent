@@ -48,7 +48,7 @@ func TestCreateRestoreAndUpload(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	assistant, err := st.InsertMessage(model.Message{ChatID: chat.ID, Role: "assistant", Content: "world"})
+	assistant, err := st.InsertMessage(model.Message{ChatID: chat.ID, Role: "assistant", Content: "world", Reasoning: "considering the reply"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -107,6 +107,9 @@ func TestCreateRestoreAndUpload(t *testing.T) {
 	messages, _ := st.ListMessages(imported.ID)
 	if len(messages) != 2 {
 		t.Fatalf("imported messages = %#v", messages)
+	}
+	if messages[1].Reasoning != "considering the reply" {
+		t.Fatalf("reasoning not restored: %#v", messages[1])
 	}
 	summary, err := st.GetChatSummary(imported.ID)
 	if err != nil || summary == nil {

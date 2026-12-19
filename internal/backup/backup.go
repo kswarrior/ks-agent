@@ -48,6 +48,7 @@ type manifestMessage struct {
 	ID         string           `json:"id"`
 	Role       string           `json:"role"`
 	Content    string           `json:"content"`
+	Reasoning  string           `json:"reasoning,omitempty"`
 	ToolCalls  []model.ToolCall `json:"toolCalls"`
 	ToolCallID *string          `json:"toolCallId"`
 	ModelID    *string          `json:"modelId"`
@@ -101,7 +102,7 @@ func (s *Service) Create(project model.Project, body map[string]any) (*model.Bac
 			mc := manifestChat{ID: chat.ID, Title: chat.Title, ModelID: chat.ModelID, CreatedAt: chat.CreatedAt, UpdatedAt: chat.UpdatedAt, Messages: []manifestMessage{}}
 			msgs, _ := s.Store.ListMessages(chat.ID)
 			for _, msg := range msgs {
-				mc.Messages = append(mc.Messages, manifestMessage{ID: msg.ID, Role: msg.Role, Content: msg.Content, ToolCalls: msg.ToolCalls, ToolCallID: msg.ToolCallID, ModelID: msg.ModelID, DurationMS: msg.DurationMS, CreatedAt: msg.CreatedAt})
+				mc.Messages = append(mc.Messages, manifestMessage{ID: msg.ID, Role: msg.Role, Content: msg.Content, Reasoning: msg.Reasoning, ToolCalls: msg.ToolCalls, ToolCallID: msg.ToolCallID, ModelID: msg.ModelID, DurationMS: msg.DurationMS, CreatedAt: msg.CreatedAt})
 			}
 			if summary, _ := s.Store.GetChatSummary(chat.ID); summary != nil {
 				mc.Summary = &manifestSummary{Summary: summary.Summary, CoveredMessageID: summary.CoveredMessageID, UpdatedAt: summary.UpdatedAt}
@@ -239,7 +240,7 @@ func (s *Service) Restore(project model.Project, id string) (*model.BackupRestor
 		for _, mc := range m.Chats {
 			chatList = append(chatList, model.Chat{ID: mc.ID, ProjectID: project.ID, Title: mc.Title, ModelID: mc.ModelID, CreatedAt: mc.CreatedAt, UpdatedAt: mc.UpdatedAt})
 			for _, msg := range mc.Messages {
-				msgList = append(msgList, model.Message{ID: msg.ID, ChatID: mc.ID, Role: msg.Role, Content: msg.Content, ToolCalls: msg.ToolCalls, ToolCallID: msg.ToolCallID, ModelID: msg.ModelID, DurationMS: msg.DurationMS, CreatedAt: msg.CreatedAt})
+				msgList = append(msgList, model.Message{ID: msg.ID, ChatID: mc.ID, Role: msg.Role, Content: msg.Content, Reasoning: msg.Reasoning, ToolCalls: msg.ToolCalls, ToolCallID: msg.ToolCallID, ModelID: msg.ModelID, DurationMS: msg.DurationMS, CreatedAt: msg.CreatedAt})
 			}
 			if mc.Summary != nil && strings.TrimSpace(mc.Summary.Summary) != "" {
 				summaries[mc.ID] = model.ChatSummary{ChatID: mc.ID, Summary: mc.Summary.Summary, CoveredMessageID: mc.Summary.CoveredMessageID, UpdatedAt: mc.Summary.UpdatedAt}
