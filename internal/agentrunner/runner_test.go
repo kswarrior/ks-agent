@@ -59,6 +59,12 @@ func TestRunModePromptAndPolicyNormalization(t *testing.T) {
 	if got := normalizeAgentMode("relay"); got != "delegate" {
 		t.Fatalf("normalizeAgentMode(relay) = %q", got)
 	}
+	if got := normalizeAgentMode(" Parallel Subagents "); got != "parallel" {
+		t.Fatalf("normalizeAgentMode(Parallel Subagents) = %q", got)
+	}
+	if got := normalizeAgentMode("parallel-subagent"); got != "parallel" {
+		t.Fatalf("normalizeAgentMode(parallel-subagent) = %q", got)
+	}
 	if got := normalizeAgentMode("anything"); got != "single" {
 		t.Fatalf("normalizeAgentMode fallback = %q", got)
 	}
@@ -119,6 +125,35 @@ func TestRunModePromptAndPolicyNormalization(t *testing.T) {
 	}
 	if strings.Contains(delegate, "You are the only agent") {
 		t.Fatalf("delegate prompt should not tell the main agent to do the work:\n%s", delegate)
+	}
+
+	parallel := runModePrompt("parallel", "report", "autofix")
+	for _, want := range []string{
+		"Parallel Subagents",
+		"delegate_task",
+		"SAME assistant response",
+		"concurrently",
+		"many subagents together",
+		"never ask two subagents to edit the same file",
+		"Test & Fix subagent does not modify code",
+		"Preview & Match subagent fixes mismatches itself",
+	} {
+		if !strings.Contains(parallel, want) {
+			t.Fatalf("parallel prompt missing %q:\n%s", want, parallel)
+		}
+	}
+	if strings.Contains(parallel, "must NOT inspect files") {
+		t.Fatalf("parallel prompt should allow the main agent to integrate work:\n%s", parallel)
+	}
+
+	parallelAuto := runModePrompt("parallel", "autofix", "report")
+	for _, want := range []string{
+		"Test & Fix subagent fixes failures itself",
+		"Preview & Match subagent does not modify code",
+	} {
+		if !strings.Contains(parallelAuto, want) {
+			t.Fatalf("parallel autofix prompt missing %q:\n%s", want, parallelAuto)
+		}
 	}
 }
 

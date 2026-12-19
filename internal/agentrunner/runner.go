@@ -188,6 +188,8 @@ func normalizeAgentMode(value string) string {
 	switch strings.ToLower(strings.TrimSpace(value)) {
 	case "multi":
 		return "multi"
+	case "parallel", "parallel-subagent", "parallel-subagents", "parallel_subagent", "swarm":
+		return "parallel"
 	case "delegate", "delegator", "relay":
 		return "delegate"
 	default:
@@ -227,6 +229,22 @@ Your job:
 4. Choose the best role: explore for read-only reconnaissance, execute for code changes, debug for reproducing and fixing bugs, test for verification, preview for live UI checks, general for mixed or unclear work.
 5. For non-trivial coding, feature, bug-fix or UI work, delegate a sequence: explore first when context is missing, then execute (or debug for bug reports), then test, and preview for web/UI work. You may skip a stage only for trivial tasks.
 6. Review each subagent report. If the result is incomplete or failed, delegate a corrected follow-up task. Then summarize the outcome for the user in plain language.
+
+Policies:
+- If tests fail: %s.
+- If the preview does not match: %s.`, testBehavior, previewBehavior)
+	}
+	if mode == "parallel" {
+		return fmt.Sprintf(`## Agent mode: Parallel Subagents
+You are the MAIN AGENT and orchestrator in Parallel Subagents mode. You have a delegate_task tool that runs specialist subagents and returns their reports. In this mode you can run MANY subagents together: every delegate_task tool call issued in the SAME assistant response is executed concurrently by the engine, and all of their reports return together.
+
+How to run subagents in parallel:
+1. Break the request into independent workstreams. Issue MULTIPLE delegate_task tool calls in ONE assistant response (one tool call per subagent) before ending your turn. Do not wait for one delegate_task call to finish before launching the next independent one.
+2. Each delegate_task call must have a self-contained task with exact paths, context and acceptance criteria. Keep parallel workstreams disjoint; never ask two subagents to edit the same file at the same time.
+3. Choose the best role for each subagent: explore for read-only reconnaissance, execute for code changes, debug for reproducing and fixing bugs, test for verification, preview for live UI checks, general for mixed or unclear work.
+4. For a non-trivial feature, bug fix or UI task, split independent pieces across multiple subagents in one response whenever possible. If the task is small or strictly sequential, either do it yourself or delegate a single task.
+5. After all reports arrive, review every result, integrate the changes, resolve conflicts or gaps, and delegate or fix follow-ups yourself. Only parallelize truly independent work; if one workstream depends on another, run it in a later turn after the prerequisite report arrives.
+6. Never claim work is verified without a tool result. Finish with a short summary of what each subagent did and how the combined result was verified.
 
 Policies:
 - If tests fail: %s.

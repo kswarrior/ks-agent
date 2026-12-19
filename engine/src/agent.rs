@@ -391,11 +391,15 @@ pub async fn run(
         project_path: params.project_path.clone(),
     };
     let multi_agent = params.agent_mode.trim().eq_ignore_ascii_case("multi");
+    let parallel_mode = matches!(
+        params.agent_mode.trim().to_ascii_lowercase().as_str(),
+        "parallel" | "parallel-subagent" | "parallel-subagents" | "parallel_subagent" | "swarm"
+    );
     let delegate_mode = matches!(
         params.agent_mode.trim().to_ascii_lowercase().as_str(),
         "delegate" | "delegator" | "relay"
     );
-    let team_mode = multi_agent || delegate_mode;
+    let team_mode = multi_agent || parallel_mode || delegate_mode;
     let mut tool_defs = if delegate_mode {
         tools::defs()
             .into_iter()
@@ -644,36 +648,89 @@ pub async fn run(
             };
             let _ = assistant;
 
+            let mut parallel_results: HashMap<String, (ToolResult, i64)> = HashMap::new();
+            if parallel_mode {
+                let delegate_calls: Vec<&ToolCall> = calls
+                    .iter()
+                    .filter(|call| call.function.name == "delegate_task")
+                    .collect();
+                if delegate_calls.len() > 1 {
+                    for call in &delegate_calls {
+                        engine.emit(
+                            &params.run_id,
+                            json!({
+                                "type": "tool_start",
+                                "call": {"id": call.id, "name": call.function.name, "arguments": call.function.arguments}
+                            }),
+                        );
+                    }
+                    let jobs = delegate_calls.into_iter().map(|call| {
+                        let args = tools::parse_arguments(&call.function.arguments);
+                        let call_id = call.id.clone();
+                        let engine_ref = &engine;
+                        let params_ref = &params;
+                        let mut child_cancel = cancel.clone();
+                        async move {
+                            let started = util::now_millis();
+                            let result = run_delegate(
+                                engine_ref,
+                                params_ref,
+                                &mut child_cancel,
+                                &args,
+                                &call_id,
+                            )
+                            .await;
+                            (
+                                call_id,
+                                result,
+                                util::now_millis().saturating_sub(started),
+                            )
+                        }
+                    });
+                    for (call_id, result, duration) in futures_util::future::join_all(jobs).await {
+                        parallel_results.insert(call_id, (result, duration));
+                    }
+                }
+            }
+
             for call in &calls {
                 if aborted(&cancel) {
                     emit_aborted(&engine, &params, &partial, run_started).await?;
                     return Ok(());
                 }
-                engine.emit(
-                    &params.run_id,
-                    json!({
-                        "type": "tool_start",
-                        "call": {"id": call.id, "name": call.function.name, "arguments": call.function.arguments}
-                    }),
-                );
+                let precomputed = parallel_results.remove(&call.id);
+                if precomputed.is_none() {
+                    engine.emit(
+                        &params.run_id,
+                        json!({
+                            "type": "tool_start",
+                            "call": {"id": call.id, "name": call.function.name, "arguments": call.function.arguments}
+                        }),
+                    );
+                }
                 let started = util::now_millis();
                 let args = tools::parse_arguments(&call.function.arguments);
-                let tool_result = if call.function.name == "delegate_task" {
-                    if team_mode {
-                        run_delegate(&engine, &params, &mut cancel, &args, &call.id).await
-                    } else {
-                        ToolResult::fail(
-                            "delegate_task is only available in Multi-Agent or Delegator mode",
-                        )
-                    }
-                } else if delegate_mode && call.function.name != "ask_question" {
-                    ToolResult::fail(format!(
-                        "Delegator mode: the main agent cannot use {} itself. Hand the work to a subagent with delegate_task instead.",
-                        call.function.name
-                    ))
+                let (tool_result, duration_ms) = if let Some((result, duration)) = precomputed {
+                    (result, duration)
                 } else {
-                    tools::execute(&engine, &tool_ctx, &call.function.name, &args, &mut cancel)
-                        .await
+                    let tool_result = if call.function.name == "delegate_task" {
+                        if team_mode {
+                            run_delegate(&engine, &params, &mut cancel, &args, &call.id).await
+                        } else {
+                            ToolResult::fail(
+                                "delegate_task is only available in Multi-Agent, Parallel, or Delegator mode",
+                            )
+                        }
+                    } else if delegate_mode && call.function.name != "ask_question" {
+                        ToolResult::fail(format!(
+                            "Delegator mode: the main agent cannot use {} itself. Hand the work to a subagent with delegate_task instead.",
+                            call.function.name
+                        ))
+                    } else {
+                        tools::execute(&engine, &tool_ctx, &call.function.name, &args, &mut cancel)
+                            .await
+                    };
+                    (tool_result, util::now_millis().saturating_sub(started))
                 };
                 if aborted(&cancel) {
                     emit_aborted(&engine, &params, &partial, run_started).await?;
@@ -699,7 +756,7 @@ pub async fn run(
                         "type": "tool_end",
                         "call": {"id": call.id, "name": call.function.name, "arguments": call.function.arguments},
                         "result": {"ok": tool_result.ok, "output": tool_result.output},
-                        "durationMs": util::now_millis() - started
+                        "durationMs": duration_ms
                     }),
                 );
             }
