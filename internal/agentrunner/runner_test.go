@@ -49,6 +49,53 @@ func TestBuildSummaryTranscriptIncludesToolCallsAndPrefersRecentMessages(t *test
 	}
 }
 
+func TestRunModePromptAndPolicyNormalization(t *testing.T) {
+	if got := normalizeAgentMode(" MULTI "); got != "multi" {
+		t.Fatalf("normalizeAgentMode(MULTI) = %q", got)
+	}
+	if got := normalizeAgentMode("anything"); got != "single" {
+		t.Fatalf("normalizeAgentMode fallback = %q", got)
+	}
+	if got := normalizeFailurePolicy("auto-fix"); got != "autofix" {
+		t.Fatalf("normalizeFailurePolicy(auto-fix) = %q", got)
+	}
+	if got := normalizeFailurePolicy(""); got != "report" {
+		t.Fatalf("normalizeFailurePolicy empty = %q", got)
+	}
+
+	single := runModePrompt("single", "autofix", "autofix")
+	if !strings.Contains(single, "Single Agent") {
+		t.Fatalf("single prompt missing mode: %s", single)
+	}
+	if strings.Contains(single, "delegate_task") {
+		t.Fatalf("single prompt should not mention delegate_task: %s", single)
+	}
+
+	multiAuto := runModePrompt("multi", "autofix", "autofix")
+	for _, want := range []string{
+		"Multi-Agent",
+		"delegate_task",
+		`role "explore"`,
+		`role "execute"`,
+		`role "test"`,
+		`role "preview"`,
+		"Test & Fix subagent fixes failures itself",
+		"Preview & Match subagent fixes mismatches itself",
+	} {
+		if !strings.Contains(multiAuto, want) {
+			t.Fatalf("multi autofix prompt missing %q:\n%s", want, multiAuto)
+		}
+	}
+
+	multiReport := runModePrompt("multi", "report", "fix")
+	if !strings.Contains(multiReport, "Test & Fix subagent does not modify code") {
+		t.Fatalf("multi report prompt missing test report policy:\n%s", multiReport)
+	}
+	if !strings.Contains(multiReport, "Preview & Match subagent fixes mismatches itself") {
+		t.Fatalf("multi report prompt missing preview autofix policy:\n%s", multiReport)
+	}
+}
+
 func TestTitleFromPromptMatchesNode(t *testing.T) {
 	cases := map[string]string{
 		"Please fix the login bug.":                                                                             "Fix the login bug",

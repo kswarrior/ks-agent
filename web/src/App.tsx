@@ -222,6 +222,7 @@ export default function App() {
       setLive((current) =>
         updateSubagent(current, event.id, (subagent) => ({
           ...subagent,
+          content: '',
           step: event.step,
           maxSteps: event.maxSteps
         }))

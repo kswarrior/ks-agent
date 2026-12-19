@@ -920,14 +920,18 @@ fn role_allows_tool(role: &str, name: &str) -> bool {
     }
 }
 
-fn subagent_tool_defs(role: &str, params: &RunParams) -> Vec<Value> {
-    let mut all = tools::defs();
-    all.extend(params.mcp_tools.clone());
+fn subagent_tool_allowed(role: &str, params: &RunParams, name: &str) -> bool {
     let report_only = match role {
         "test" => normalized_policy(&params.test_failure_policy) == "report",
         "preview" => normalized_policy(&params.preview_mismatch_policy) == "report",
         _ => false,
     };
+    role_allows_tool(role, name) && !(report_only && is_write_tool(name))
+}
+
+fn subagent_tool_defs(role: &str, params: &RunParams) -> Vec<Value> {
+    let mut all = tools::defs();
+    all.extend(params.mcp_tools.clone());
     all.into_iter()
         .filter(|def| {
             let name = def
@@ -935,13 +939,7 @@ fn subagent_tool_defs(role: &str, params: &RunParams) -> Vec<Value> {
                 .and_then(|function| function.get("name"))
                 .and_then(Value::as_str)
                 .unwrap_or("");
-            if !role_allows_tool(role, name) {
-                return false;
-            }
-            if report_only && is_write_tool(name) {
-                return false;
-            }
-            true
+            subagent_tool_allowed(role, params, name)
         })
         .collect()
 }
@@ -1285,14 +1283,22 @@ async fn run_delegate(
                 );
                 let tool_started = util::now_millis();
                 let call_args = tools::parse_arguments(&call.function.arguments);
-                let tool_result = tools::execute(
-                    engine,
-                    &tool_ctx,
-                    &call.function.name,
-                    &call_args,
-                    cancel,
-                )
-                .await;
+                let tool_result =
+                    if subagent_tool_allowed(&role, params, &call.function.name) {
+                        tools::execute(
+                            engine,
+                            &tool_ctx,
+                            &call.function.name,
+                            &call_args,
+                            cancel,
+                        )
+                        .await
+                    } else {
+                        ToolResult::fail(format!(
+                            "Tool {} is not available to the {} subagent under the current policy",
+                            call.function.name, role
+                        ))
+                    };
                 engine.emit(
                     &params.run_id,
                     json!({
