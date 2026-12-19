@@ -170,6 +170,8 @@ type StartOptions struct {
 	ModelOverride         *model.ModelEntry
 	ProviderOverride      *model.Provider
 	AgentMode             string
+	ParallelSubagents     bool
+	Delegator             bool
 	TestFailurePolicy     string
 	PreviewMismatchPolicy string
 	SubagentModels        map[string]SubagentModelSelection
@@ -185,7 +187,7 @@ func isSubagentRole(role string) bool {
 }
 
 func normalizeAgentMode(value string) string {
-	value = strings.NewReplacer("_", "-", " ", "-").Replace(strings.ToLower(strings.TrimSpace(value)))
+	value = strings.NewReplacer("_", "-", " ", "-", "+", "-").Replace(strings.ToLower(strings.TrimSpace(value)))
 	switch value {
 	case "multi":
 		return "multi"
@@ -193,6 +195,35 @@ func normalizeAgentMode(value string) string {
 		return "parallel"
 	case "delegate", "delegator", "relay":
 		return "delegate"
+	case "delegate-parallel", "parallel-delegate", "delegator-parallel", "parallel-delegator",
+		"delegate-parallel-subagents", "parallel-subagents-delegate",
+		"delegator-parallel-subagents", "parallel-subagents-delegator":
+		return "delegate-parallel"
+	default:
+		return "single"
+	}
+}
+
+func resolveAgentMode(mode string, parallelSubagents, delegator bool) string {
+	normalized := normalizeAgentMode(mode)
+	switch normalized {
+	case "parallel":
+		parallelSubagents = true
+	case "delegate":
+		delegator = true
+	case "delegate-parallel":
+		parallelSubagents = true
+		delegator = true
+	}
+	switch {
+	case delegator && parallelSubagents:
+		return "delegate-parallel"
+	case delegator:
+		return "delegate"
+	case parallelSubagents:
+		return "parallel"
+	case normalized == "multi":
+		return "multi"
 	default:
 		return "single"
 	}
@@ -218,6 +249,23 @@ func runModePrompt(mode, testPolicy, previewPolicy string) string {
 	}
 	if previewPolicy == "report" {
 		previewBehavior = "the Preview & Match subagent does not modify code; it reports exact mismatches with evidence to you and you decide what to do"
+	}
+	if mode == "delegate-parallel" {
+		return fmt.Sprintf(`## Agent mode: Delegator + Parallel Subagents
+You are the MAIN AGENT in Delegator + Parallel Subagents mode: a conversation partner and pure delegator that can run MANY specialist subagents at the same time. You must NOT inspect files, edit code, run commands, use the preview, or do any project work yourself. The only tools available to you are delegate_task (to hand work to specialist subagents) and ask_question (to talk with the user). This overrides any general workflow instructions above.
+
+Your job:
+1. Read the user's prompt. If it is small talk or something you can answer from the conversation, answer briefly yourself.
+2. For any task or request that needs project work, immediately launch subagents with delegate_task. Do not just describe a plan and stop; the subagents must receive the actual task.
+3. Break the request into independent workstreams and issue MULTIPLE delegate_task tool calls in ONE assistant response so the engine executes them concurrently. Do not wait for one delegate_task call to finish before launching the next independent one.
+4. Each delegate_task call must have a self-contained task with exact paths, context and acceptance criteria. Keep parallel workstreams disjoint; never ask two subagents to edit the same file at the same time.
+5. Choose the best role for each subagent: explore for read-only reconnaissance, execute for code changes, debug for reproducing and fixing bugs, test for verification, preview for live UI checks, general for mixed or unclear work.
+6. After all reports arrive, review every result. If work is incomplete, failed, or depends on another result, launch corrected follow-up subagent tasks; you cannot fix project work yourself. Summarize the outcome for the user in plain language.
+7. Never claim work is verified without a tool result. Finish with a short summary of what each subagent did and how the combined result was verified.
+
+Policies:
+- If tests fail: %s.
+- If the preview does not match: %s.`, testBehavior, previewBehavior)
 	}
 	if mode == "delegate" {
 		return fmt.Sprintf(`## Agent mode: Delegator
@@ -377,7 +425,7 @@ func (m *Manager) Start(opts StartOptions) (*model.Chat, error) {
 	summary, _ := m.store.GetChatSummary(chat.ID)
 	mcpTools := m.mcp.ToolDefs(opts.Project.ID, setOf(disabled["mcp"]))
 	retry := m.retrySettings()
-	mode := normalizeAgentMode(opts.AgentMode)
+	mode := resolveAgentMode(opts.AgentMode, opts.ParallelSubagents, opts.Delegator)
 	testPolicy := normalizeFailurePolicy(opts.TestFailurePolicy)
 	previewPolicy := normalizeFailurePolicy(opts.PreviewMismatchPolicy)
 	system := m.systemPrompt(opts.Project, disabled) + "\n\n" + runModePrompt(mode, testPolicy, previewPolicy)

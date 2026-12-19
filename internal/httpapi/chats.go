@@ -358,7 +358,10 @@ func (s *Server) postMessage(w http.ResponseWriter, r *http.Request) {
 	updated, err := s.runner.Start(agentrunner.StartOptions{
 		Chat: *chat, Project: *project, Content: strVal(body["content"]), ModelID: modelID,
 		ModelOverride: modelOverride, ProviderOverride: providerOverride,
-		AgentMode: strVal(body["mode"]), TestFailurePolicy: strVal(body["testFailurePolicy"]),
+		AgentMode:             strVal(body["mode"]),
+		ParallelSubagents:     boolVal(body["parallelSubagents"]),
+		Delegator:             boolVal(body["delegator"]),
+		TestFailurePolicy:     strVal(body["testFailurePolicy"]),
 		PreviewMismatchPolicy: strVal(body["previewMismatchPolicy"]),
 		SubagentModels:        subagentModels,
 	})

@@ -498,6 +498,11 @@ func strVal(v any) string {
 	return ""
 }
 
+func boolVal(v any) bool {
+	b, _ := v.(bool)
+	return b
+}
+
 func safeName(v any) string {
 	text := strings.TrimSpace(strVal(v))
 	if text == "" || len(text) > 100 || strings.ContainsRune(text, 0) {

@@ -390,15 +390,34 @@ pub async fn run(
         project_id: params.project_id.clone(),
         project_path: params.project_path.clone(),
     };
-    let multi_agent = params.agent_mode.trim().eq_ignore_ascii_case("multi");
-    let parallel_mode = matches!(
-        params.agent_mode.trim().to_ascii_lowercase().as_str(),
-        "parallel" | "parallel-subagent" | "parallel-subagents" | "parallel_subagent" | "swarm"
+    let mode = params
+        .agent_mode
+        .trim()
+        .to_ascii_lowercase()
+        .replace('_', "-")
+        .replace(' ', "-");
+    let multi_agent = mode == "multi";
+    let combined_mode = matches!(
+        mode.as_str(),
+        "delegate-parallel"
+            | "parallel-delegate"
+            | "delegator-parallel"
+            | "parallel-delegator"
+            | "delegate-parallel-subagents"
+            | "parallel-subagents-delegate"
+            | "delegator-parallel-subagents"
+            | "parallel-subagents-delegator"
     );
-    let delegate_mode = matches!(
-        params.agent_mode.trim().to_ascii_lowercase().as_str(),
-        "delegate" | "delegator" | "relay"
-    );
+    let parallel_mode = combined_mode
+        || matches!(
+            mode.as_str(),
+            "parallel" | "parallel-subagent" | "parallel-subagents" | "swarm"
+        );
+    let delegate_mode = combined_mode
+        || matches!(
+            mode.as_str(),
+            "delegate" | "delegator" | "relay"
+        );
     let team_mode = multi_agent || parallel_mode || delegate_mode;
     let mut tool_defs = if delegate_mode {
         tools::defs()
