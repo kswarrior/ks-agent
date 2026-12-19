@@ -83,6 +83,7 @@ export interface Message {
   chatId: string
   role: 'system' | 'user' | 'assistant' | 'tool'
   content: string
+  reasoning: string
   toolCalls: ToolCall[] | null
   toolCallId: string | null
   modelId: string | null
@@ -357,6 +358,7 @@ export interface LiveTool {
 export interface LiveState {
   content: string
   reasoning: string
+  thinking: boolean
   tools: LiveTool[]
   step: number
 }

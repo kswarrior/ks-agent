@@ -184,13 +184,15 @@ export default function App() {
     if (event.type === 'assistant_start') {
       setLive((current) =>
         current
-          ? { ...current, content: '', reasoning: '', tools: [], step: event.step }
-          : { content: '', reasoning: '', tools: [], step: event.step }
+          ? { ...current, content: '', reasoning: '', thinking: false, tools: [], step: event.step }
+          : { content: '', reasoning: '', thinking: false, tools: [], step: event.step }
       )
       setSteps((current) => beginStep(current, event.step))
     } else if (event.type === 'step') {
       setLive((current) =>
-        current ? { ...current, step: event.step } : { content: '', reasoning: '', tools: [], step: event.step }
+        current
+          ? { ...current, step: event.step }
+          : { content: '', reasoning: '', thinking: false, tools: [], step: event.step }
       )
       setSteps((current) => beginStep(current, event.step))
     } else if (event.type === 'retry') {
@@ -235,8 +237,8 @@ export default function App() {
       setRetryStatus(null)
       setLive((current) =>
         current
-          ? { ...current, content: current.content + event.text }
-          : { content: event.text, reasoning: '', tools: [], step: 0 }
+          ? { ...current, content: current.content + event.text, thinking: false }
+          : { content: event.text, reasoning: '', thinking: false, tools: [], step: 0 }
       )
       setSteps((current) =>
         updateLastStep(current, (step) => ({ ...step, content: step.content + event.text }))
@@ -245,11 +247,12 @@ export default function App() {
       setRetryStatus(null)
       setLive((current) =>
         current
-          ? { ...current, reasoning: current.reasoning + event.text }
-          : { content: '', reasoning: event.text, tools: [], step: 0 }
+          ? { ...current, reasoning: current.reasoning + event.text, thinking: true }
+          : { content: '', reasoning: event.text, thinking: true, tools: [], step: 0 }
       )
     } else if (event.type === 'tool_start') {
       setRetryStatus(null)
+      setLive((current) => (current ? { ...current, thinking: false } : current))
       if (event.call.name === 'open_preview') {
         setPreviewAutoStart(false)
         setPreviewOpen(true)
@@ -279,8 +282,8 @@ export default function App() {
             status: 'running' as const
           }
           return current
-            ? { ...current, tools: [...current.tools, tool] }
-            : { content: '', reasoning: '', tools: [tool], step: 0 }
+            ? { ...current, thinking: false, tools: [...current.tools, tool] }
+            : { content: '', reasoning: '', thinking: false, tools: [tool], step: 0 }
         })
         setSteps((current) =>
           updateLastStep(current, (step) => ({
@@ -360,7 +363,11 @@ export default function App() {
           .then((list) => {
             if (activeChatIdRef.current !== chatId) return
             setMessages(list)
-            setLive((current) => (current ? { ...current, content: '', tools: [] } : current))
+            setLive((current) =>
+              current
+                ? { ...current, content: '', reasoning: '', thinking: false, tools: [] }
+                : current
+            )
           })
           .catch(() => {
             // live tool cards remain visible until the next refresh
@@ -370,6 +377,7 @@ export default function App() {
       setRetryStatus(null)
       setSummaryBusy(false)
       setError(event.error)
+      setLive((current) => (current ? { ...current, thinking: false } : current))
       setFailure({
         message: event.message || event.error,
         status: event.status,
@@ -388,6 +396,7 @@ export default function App() {
       setRetryStatus(null)
       setSummaryBusy(false)
       setFailure(null)
+      setLive((current) => (current ? { ...current, thinking: false } : current))
       setSteps((current) => {
         const now = Date.now()
         return current.map((step) => (step.status === 'running' ? finishStep(step, 'done', now) : step))
@@ -443,8 +452,9 @@ export default function App() {
         if (subscription.cancelled) return
         if (!active && !preserveLive) return
         setStreaming(true)
-        if (!preserveLive) setLive({ content: '', reasoning: '', tools: [], step: 0 })
-        else setLive((current) => current ?? { content: '', reasoning: '', tools: [], step: 0 })
+        if (!preserveLive) setLive({ content: '', reasoning: '', thinking: false, tools: [], step: 0 })
+        else
+          setLive((current) => current ?? { content: '', reasoning: '', thinking: false, tools: [], step: 0 })
         const onEvent = (event: AgentEvent) => {
           if (!subscription.cancelled) handleEvent(event)
         }
@@ -714,7 +724,7 @@ export default function App() {
     setRetryStatus(null)
     setSummaryBusy(false)
     setSummaryError(null)
-    setLive({ content: '', reasoning: '', tools: [], step: 0 })
+    setLive({ content: '', reasoning: '', thinking: false, tools: [], step: 0 })
     setSteps([])
     setStreaming(true)
 
@@ -723,6 +733,7 @@ export default function App() {
       chatId,
       role: 'user',
       content,
+      reasoning: '',
       toolCalls: null,
       toolCallId: null,
       modelId: null,
