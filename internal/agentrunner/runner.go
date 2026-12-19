@@ -187,7 +187,17 @@ func isSubagentRole(role string) bool {
 }
 
 func normalizeAgentMode(value string) string {
-	value = strings.NewReplacer("_", "-", " ", "-", "+", "-").Replace(strings.ToLower(strings.TrimSpace(value)))
+	value = strings.ToLower(strings.TrimSpace(value))
+	value = strings.Map(func(r rune) rune {
+		if (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') {
+			return r
+		}
+		return '-'
+	}, value)
+	for strings.Contains(value, "--") {
+		value = strings.ReplaceAll(value, "--", "-")
+	}
+	value = strings.Trim(value, "-")
 	switch value {
 	case "multi":
 		return "multi"

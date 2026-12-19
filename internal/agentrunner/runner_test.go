@@ -65,8 +65,37 @@ func TestRunModePromptAndPolicyNormalization(t *testing.T) {
 	if got := normalizeAgentMode("parallel-subagent"); got != "parallel" {
 		t.Fatalf("normalizeAgentMode(parallel-subagent) = %q", got)
 	}
+	if got := normalizeAgentMode("Delegator + Parallel"); got != "delegate-parallel" {
+		t.Fatalf("normalizeAgentMode(Delegator + Parallel) = %q", got)
+	}
+	if got := normalizeAgentMode("parallel-delegator"); got != "delegate-parallel" {
+		t.Fatalf("normalizeAgentMode(parallel-delegator) = %q", got)
+	}
 	if got := normalizeAgentMode("anything"); got != "single" {
 		t.Fatalf("normalizeAgentMode fallback = %q", got)
+	}
+	modeCases := []struct {
+		mode     string
+		parallel bool
+		delegate bool
+		want     string
+	}{
+		{"single", false, false, "single"},
+		{"multi", false, false, "multi"},
+		{"single", true, false, "parallel"},
+		{"multi", true, false, "parallel"},
+		{"single", false, true, "delegate"},
+		{"multi", false, true, "delegate"},
+		{"single", true, true, "delegate-parallel"},
+		{"multi", true, true, "delegate-parallel"},
+		{"parallel", false, true, "delegate-parallel"},
+		{"delegate", true, false, "delegate-parallel"},
+		{"bogus", false, false, "single"},
+	}
+	for _, tc := range modeCases {
+		if got := resolveAgentMode(tc.mode, tc.parallel, tc.delegate); got != tc.want {
+			t.Errorf("resolveAgentMode(%q, %v, %v) = %q, want %q", tc.mode, tc.parallel, tc.delegate, got, tc.want)
+		}
 	}
 	if got := normalizeFailurePolicy("auto-fix"); got != "autofix" {
 		t.Fatalf("normalizeFailurePolicy(auto-fix) = %q", got)
@@ -154,6 +183,27 @@ func TestRunModePromptAndPolicyNormalization(t *testing.T) {
 		if !strings.Contains(parallelAuto, want) {
 			t.Fatalf("parallel autofix prompt missing %q:\n%s", want, parallelAuto)
 		}
+	}
+
+	combined := runModePrompt("delegate-parallel", "autofix", "autofix")
+	for _, want := range []string{
+		"Delegator + Parallel Subagents",
+		"must NOT inspect files",
+		"delegate_task",
+		"ask_question",
+		"SAME assistant response",
+		"concurrently",
+		"never ask two subagents to edit the same file",
+		"cannot fix project work yourself",
+		"Test & Fix subagent fixes failures itself",
+		"Preview & Match subagent fixes mismatches itself",
+	} {
+		if !strings.Contains(combined, want) {
+			t.Fatalf("combined prompt missing %q:\n%s", want, combined)
+		}
+	}
+	if strings.Contains(combined, "You are the only agent") {
+		t.Fatalf("combined prompt should not tell the main agent to do the work:\n%s", combined)
 	}
 }
 
