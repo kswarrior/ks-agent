@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent } from 'react'
 import * as api from '../api'
 import type {
   Chat,
@@ -498,6 +498,38 @@ function AllPromptsIcon() {
   )
 }
 
+function MoreDotsIcon() {
+  return (
+    <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+      <circle cx="5" cy="12" r="1.8" />
+      <circle cx="12" cy="12" r="1.8" />
+      <circle cx="19" cy="12" r="1.8" />
+    </svg>
+  )
+}
+
+function TrashIcon() {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M3 6h18" />
+      <path d="M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2" />
+      <path d="M19 6l-1 14a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1L5 6" />
+      <path d="M10 11v5" />
+      <path d="M14 11v5" />
+    </svg>
+  )
+}
+
+function WarningIcon() {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M10.3 3.6 1.9 18a2 2 0 0 0 1.7 3h16.8a2 2 0 0 0 1.7-3L13.7 3.6a2 2 0 0 0-3.4 0Z" />
+      <path d="M12 9v4" />
+      <path d="M12 17h.01" />
+    </svg>
+  )
+}
+
 function ThinkingBlock({ reasoning, streaming }: { reasoning: string; streaming: boolean }) {
   return (
     <details className="thinking-block">
@@ -754,6 +786,7 @@ export function ChatView({
   onDismissSummaryError,
   onSend,
   onStop,
+  onDeletePrompt,
   onOpenSidebar,
   onEditChat,
   rightSidebarOpen,
@@ -787,6 +820,7 @@ export function ChatView({
   onDismissSummaryError: () => void
   onSend: (content: string) => void
   onStop: () => void
+  onDeletePrompt: (messageId: string) => Promise<void>
   onOpenSidebar: () => void
   onEditChat: (chat: Chat) => void
   rightSidebarOpen: boolean
@@ -803,6 +837,15 @@ export function ChatView({
   const [promptQuery, setPromptQuery] = useState('')
   const [promptScrollTick, setPromptScrollTick] = useState(0)
   const [pageDirection, setPageDirection] = useState<'next' | 'prev'>('next')
+  const [tabMenu, setTabMenu] = useState<{
+    id: string
+    left: number
+    top: number
+  } | null>(null)
+  const [deleteTarget, setDeleteTarget] = useState<PromptTab | null>(null)
+  const [deleteOrigin, setDeleteOrigin] = useState<'chat' | 'prompt-page'>('chat')
+  const [deletingPrompt, setDeletingPrompt] = useState(false)
+  const [deleteError, setDeleteError] = useState<string | null>(null)
   const bottomRef = useRef<HTMLDivElement | null>(null)
   const messagesRef = useRef<HTMLDivElement | null>(null)
   const stickToBottomRef = useRef(true)
@@ -825,6 +868,10 @@ export function ChatView({
     setActivePromptId(null)
     setPromptPageOpen(false)
     setPromptQuery('')
+    setTabMenu(null)
+    setDeleteTarget(null)
+    setDeleteError(null)
+    setDeletingPrompt(false)
     pendingPromptScrollRef.current = null
     lastLatestPromptRef.current = null
   }, [chat?.id])
