@@ -1487,85 +1487,148 @@ export function ChatView({
               </div>
             )}
 
-            {messageGroups.leading.map((message) => renderMessage(message, true))}
+            {messageGroups.leading.map((message) => renderMessage(message))}
 
-            {messageGroups.groups.map((group, index) => {
-              const isLatest = index === messageGroups.groups.length - 1
-              const isActive = activePrompt?.id === group.user.id
-              const turnId = `prompt-turn-${group.user.id}`
-              if (!isLatest && group.report) {
-                return (
-                  <section
-                    className={`prompt-turn${isActive ? ' active' : ''}`}
-                    id={turnId}
-                    key={group.user.id}
-                  >
-                    <RunReport
-                      report={group.report.report}
-                      compact
-                      active={isActive}
-                      defaultOpen={isActive}
-                      onOpenChange={(open) => {
-                        if (open && !isActive) setActivePromptId(group.user.id)
-                      }}
-                      onRecheck={recheckRun}
-                      onPreview={previewRun}
-                      busy={streaming || loading || !modelId}
-                    >
-                      {renderMessage(group.user, false)}
-                      {group.messages.map((message) => renderMessage(message, false))}
-                    </RunReport>
-                  </section>
-                )
-              }
-              return (
-                <section
-                  className={`prompt-turn${isActive ? ' active' : ''}`}
-                  id={turnId}
-                  key={group.user.id}
+            {activeGroup && activePrompt && (
+              <div className="book-sheet">
+                <article
+                  className={`book-page turn-${pageDirection}`}
+                  key={activePrompt.id}
+                  aria-label={`Prompt ${activePrompt.index} of ${promptTabs.length}`}
                 >
-                  {renderMessage(group.user, true)}
-                  {group.messages.map((message) => renderMessage(message, true))}
-                </section>
-              )
-            })}
-
-            {(streaming || live) && (
-              <div className="msg assistant live">
-                {live?.reasoning.trim() ? (
-                  <ThinkingBlock reasoning={live.reasoning} streaming={streaming} />
-                ) : null}
-                {live?.content ? <Markdown text={live.content} /> : null}
-                {visibleTools(live?.tools ?? []).map((tool) => (
-                  <ToolCard
-                    key={tool.id}
-                    name={tool.name}
-                    args={tool.arguments}
-                    output={tool.output}
-                    ok={tool.status === 'running' ? undefined : tool.status === 'ok'}
-                    durationMs={tool.durationMs}
-                    running={tool.status === 'running'}
-                    rootPath={project.path}
-                  />
-                ))}
-                {streaming && failure && <FailureCard failure={failure} />}
-                {streaming && !failure && retryStatus && <RetryCard retry={retryStatus} now={now} />}
-                {streaming && !failure && !retryStatus && !live?.reasoning.trim() && (
-                  <div className="thinking" role="status" aria-label="Thinking" aria-live="polite">
-                    <span>Thinking</span>
-                    <span className="thinking-dots" aria-hidden="true">
-                      <span>.</span>
-                      <span>.</span>
-                      <span>.</span>
-                    </span>
+                  <div className="book-page-head">
+                    <div className="book-page-chapter">
+                      <span className="book-page-number">
+                        Page {activePrompt.index} of {promptTabs.length}
+                      </span>
+                      <span className="book-page-topic" title={activePrompt.title}>
+                        {activePrompt.title}
+                      </span>
+                    </div>
+                    <div className="book-page-meta">
+                      <span
+                        className={`prompt-card-status ${activePrompt.kind === 'chat' ? 'chat' : activePrompt.status}`}
+                      >
+                        {promptTabStatusLabel(activePrompt.status, activePrompt.kind)}
+                      </span>
+                      {activePrompt.durationMs > 0 && <span>{formatDuration(activePrompt.durationMs)}</span>}
+                      {activePrompt.steps > 0 && (
+                        <span>
+                          {activePrompt.steps} {activePrompt.steps === 1 ? 'step' : 'steps'}
+                        </span>
+                      )}
+                      {activePrompt.tools > 0 && (
+                        <span>
+                          {activePrompt.tools} {activePrompt.tools === 1 ? 'tool' : 'tools'}
+                        </span>
+                      )}
+                    </div>
                   </div>
-                )}
-              </div>
-            )}
 
-            {failure && !streaming && (
-              <div className="msg assistant">
-                <FailureCard failure={failure} onContinue={continueRun} />
+                  <div className="book-page-body">
+                    {renderMessage(activeGroup.user)}
+                    {activeGroup.messages.map((message) => renderMessage(message))}
+
+                    {isLatestActive && (streaming || live) && (
+                      <div className="msg assistant live">
+                        {live?.reasoning.trim() ? (
+                          <ThinkingBlock reasoning={live.reasoning} streaming={streaming} />
+                        ) : null}
+                        {live?.content ? <Markdown text={live.content} /> : null}
+                        {visibleTools(live?.tools ?? []).map((tool) => (
+                          <ToolCard
+                            key={tool.id}
+                            name={tool.name}
+                            args={tool.arguments}
+                            output={tool.output}
+                            ok={tool.status === 'running' ? undefined : tool.status === 'ok'}
+                            durationMs={tool.durationMs}
+                            running={tool.status === 'running'}
+                            rootPath={project.path}
+                          />
+                        ))}
+                        {streaming && failure && <FailureCard failure={failure} />}
+                        {streaming && !failure && retryStatus && (
+                          <RetryCard retry={retryStatus} now={now} />
+                        )}
+                        {streaming && !failure && !retryStatus && !live?.reasoning.trim() && (
+                          <div className="thinking" role="status" aria-label="Thinking" aria-live="polite">
+                            <span>Thinking</span>
+                            <span className="thinking-dots" aria-hidden="true">
+                              <span>.</span>
+                              <span>.</span>
+                              <span>.</span>
+                            </span>
+                          </div>
+                        )}
+                      </div>
+                    )}
+
+                    {isLatestActive && failure && !streaming && (
+                      <div className="msg assistant">
+                        <FailureCard failure={failure} onContinue={continueRun} />
+                      </div>
+                    )}
+                  </div>
+
+                  {activeReport?.kind === 'task' &&
+                    (activeReport.changes.length > 0 ||
+                      activeReport.canRecheck ||
+                      activeReport.canPreview ||
+                      (activeReport.status === 'stopped' && activeReportEntry?.isLatest)) && (
+                      <div className="book-page-foot">
+                        {activeReport.changes.length > 0 && (
+                          <div className="book-page-files">
+                            {activeReport.changes.slice(0, 6).map((change) => (
+                              <span className="run-change" key={`${change.action}-${change.path}`}>
+                                <span className={`run-change-action ${change.action.toLowerCase()}`}>
+                                  {change.action}
+                                </span>
+                                <code>{change.path}</code>
+                              </span>
+                            ))}
+                            {activeReport.changes.length > 6 && (
+                              <span className="book-page-more">+{activeReport.changes.length - 6} more</span>
+                            )}
+                          </div>
+                        )}
+                        <div className="book-page-actions">
+                          {activeReport.canRecheck && (
+                            <button
+                              type="button"
+                              className="btn small"
+                              onClick={() => recheckRun(activeReport.task)}
+                              disabled={streaming || loading || !modelId}
+                              title="Ask the agent to verify this task again"
+                            >
+                              Recheck
+                            </button>
+                          )}
+                          {activeReport.canPreview && (
+                            <button
+                              type="button"
+                              className="btn small"
+                              onClick={() => previewRun(activeReport.task)}
+                              disabled={streaming || loading || !modelId}
+                              title="Ask the agent to open the web app preview on its port"
+                            >
+                              Open preview
+                            </button>
+                          )}
+                          {activeReport.status === 'stopped' && activeReportEntry?.isLatest && (
+                            <button
+                              type="button"
+                              className="btn small"
+                              onClick={continueRun}
+                              disabled={streaming || loading || !modelId}
+                            >
+                              Continue
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    )}
+                </article>
               </div>
             )}
 
