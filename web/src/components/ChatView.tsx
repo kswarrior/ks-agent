@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import * as api from '../api'
 import type {
   Chat,
@@ -30,7 +30,7 @@ import { ModelSelect } from './ModelSelect'
 import { QuestionList } from './QuestionCard'
 import { StepMenu } from './StepMenu'
 import { TerminalOutput } from './TerminalOutput'
-import { buildRunReports, RunReport, type RunReportEntry } from './RunReport'
+import { buildRunReports, type RunReportEntry } from './RunReport'
 
 const DEFAULT_CONTEXT_WINDOW = 128_000
 const CONTEXT_WARNING_RATIO = 0.6
@@ -802,6 +802,7 @@ export function ChatView({
   const [promptPageOpen, setPromptPageOpen] = useState(false)
   const [promptQuery, setPromptQuery] = useState('')
   const [promptScrollTick, setPromptScrollTick] = useState(0)
+  const [pageDirection, setPageDirection] = useState<'next' | 'prev'>('next')
   const bottomRef = useRef<HTMLDivElement | null>(null)
   const messagesRef = useRef<HTMLDivElement | null>(null)
   const stickToBottomRef = useRef(true)
