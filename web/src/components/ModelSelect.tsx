@@ -10,7 +10,9 @@ export function ModelSelect({
   placeholder = 'Select…',
   disabled = false,
   ariaLabel,
-  className = ''
+  className = '',
+  allowEmpty = false,
+  emptyLabel = 'Same as main agent'
 }: {
   value: string
   models: ModelEntry[]
@@ -19,6 +21,8 @@ export function ModelSelect({
   disabled?: boolean
   ariaLabel?: string
   className?: string
+  allowEmpty?: boolean
+  emptyLabel?: string
 }) {
   const [open, setOpen] = useState(false)
   const [rect, setRect] = useState<DOMRect | null>(null)
@@ -28,6 +32,10 @@ export function ModelSelect({
   const triggerRef = useRef<HTMLButtonElement | null>(null)
   const popupRef = useRef<HTMLDivElement | null>(null)
   const selected = models.find((model) => model.id === value)
+  const query = search.trim().toLowerCase()
+  const showEmptyOption =
+    allowEmpty && !providerId && (!query || emptyLabel.toLowerCase().includes(query))
+  const triggerLabel = selected?.name ?? (allowEmpty && !value ? emptyLabel : placeholder)
 
   const providers = useMemo(() => {
     const map = new Map<string, string>()
@@ -38,7 +46,6 @@ export function ModelSelect({
   }, [models])
 
   const groups = useMemo(() => {
-    const query = search.trim().toLowerCase()
     const filtered = models.filter((model) => {
       if (providerId && model.providerId !== providerId) return false
       if (!query) return true
@@ -126,7 +133,7 @@ export function ModelSelect({
         aria-expanded={open}
         aria-label={ariaLabel}
       >
-        <span className={`select-value ${selected ? '' : 'placeholder'}`}>{selected?.name ?? placeholder}</span>
+        <span className={`select-value ${selected ? '' : 'placeholder'}`}>{triggerLabel}</span>
         <span className="select-caret" aria-hidden="true">
           ▾
         </span>
@@ -171,6 +178,16 @@ export function ModelSelect({
             </div>
 
             <div className="model-list">
+              {showEmptyOption && (
+                <button
+                  type="button"
+                  className={`select-option model-empty-option ${value === '' ? 'active' : ''}`}
+                  onClick={() => select('')}
+                >
+                  <span>{emptyLabel}</span>
+                  {value === '' && <span className="select-check">✓</span>}
+                </button>
+              )}
               {groups.map((group) => (
                 <div className="model-group" key={group.id}>
                   <div className="model-group-title">{group.name}</div>
@@ -187,7 +204,9 @@ export function ModelSelect({
                   ))}
                 </div>
               ))}
-              {groups.length === 0 && <div className="select-empty">No models found.</div>}
+              {groups.length === 0 && !showEmptyOption && (
+                <div className="select-empty">No models found.</div>
+              )}
             </div>
           </div>,
           document.body

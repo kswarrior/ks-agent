@@ -225,17 +225,32 @@ export interface BrowserRunOverrides {
   model: { id: string; name: string; modelId: string; contextWindow: number }
 }
 
+export interface SubagentModelPayload extends Partial<BrowserRunOverrides> {
+  modelId: string
+}
+
 export const startChatRun = (
   chatId: string,
   content: string,
   modelId: string,
   overrides?: BrowserRunOverrides | null,
-  runMode?: RunModeOptions | null
-) =>
-  req<{ ok: true; chatId: string; title?: string }>(
+  runMode?: RunModeOptions | null,
+  subagentModels?: Record<string, SubagentModelPayload> | null
+) => {
+  const modeFields = runMode
+    ? {
+        mode: runMode.mode,
+        testFailurePolicy: runMode.testFailurePolicy,
+        previewMismatchPolicy: runMode.previewMismatchPolicy
+      }
+    : {}
+  const subagentFields =
+    subagentModels && Object.keys(subagentModels).length > 0 ? { subagentModels } : {}
+  return req<{ ok: true; chatId: string; title?: string }>(
     `/api/chats/${chatId}/messages`,
-    json('POST', { content, modelId, ...(overrides ?? {}), ...(runMode ?? {}) })
+    json('POST', { content, modelId, ...(overrides ?? {}), ...modeFields, ...subagentFields })
   )
+}
 
 export const getChatRun = (chatId: string) =>
   req<{ active: boolean }>(`/api/chats/${chatId}/run`)

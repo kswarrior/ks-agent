@@ -282,11 +282,14 @@ export interface RetryStatus extends FailureInfo {
 
 export type AgentMode = 'single' | 'multi'
 export type FailurePolicy = 'autofix' | 'report'
+export type SubagentRole = 'explore' | 'execute' | 'test' | 'preview'
+export type SubagentModelAssignments = Record<SubagentRole, string>
 
 export interface RunModeOptions {
   mode: AgentMode
   testFailurePolicy: FailurePolicy
   previewMismatchPolicy: FailurePolicy
+  subagentModels: SubagentModelAssignments
 }
 
 export type PreviewState = 'stopped' | 'starting' | 'running' | 'error'
@@ -336,7 +339,14 @@ export type AgentEvent =
   | { type: 'summary'; summary: ChatSummary }
   | { type: 'summary_error'; message: string }
   | { type: 'question'; question: Question }
-  | { type: 'subagent_start'; id: string; role: string; task: string; parentCallId?: string }
+  | {
+      type: 'subagent_start'
+      id: string
+      role: string
+      task: string
+      parentCallId?: string
+      modelId?: string
+    }
   | { type: 'subagent_step'; id: string; role: string; step: number; maxSteps: number }
   | { type: 'subagent_token'; id: string; role: string; text: string }
   | {
@@ -396,6 +406,7 @@ export interface LiveSubagent {
   id: string
   role: string
   task: string
+  modelId?: string
   status: 'running' | 'done' | 'error'
   content: string
   summary: string
