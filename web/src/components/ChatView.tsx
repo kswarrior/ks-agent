@@ -1991,6 +1991,24 @@ export function ChatView({
           {message.content && <Markdown text={message.content} />}
           {calls.map((call) => {
             const result = toolResults.get(call.id)
+            if (call.function.name === 'delegate_task') {
+              const record = recordsByParentCallId.get(call.id)
+              return (
+                <DelegateCard
+                  key={call.id}
+                  args={call.function.arguments}
+                  output={result?.content}
+                  running={streaming && !result}
+                  record={record}
+                  modelLabel={
+                    record?.modelId
+                      ? models.find((model) => model.id === record.modelId)?.name
+                      : undefined
+                  }
+                  onOpen={() => setSubagentPageCallId(call.id)}
+                />
+              )
+            }
             return (
               <ToolCard
                 key={call.id}
