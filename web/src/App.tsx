@@ -221,6 +221,22 @@ export default function App() {
           subagents: [...(base.subagents ?? []).filter((subagent) => subagent.id !== event.id), next]
         }
       })
+      setSubagentRecords((current) => ({
+        ...current,
+        [event.id]: {
+          id: event.id,
+          parentCallId: event.parentCallId ?? '',
+          role: event.role,
+          task: event.task,
+          modelId: event.modelId,
+          status: 'running',
+          content: '',
+          summary: '',
+          steps: 0,
+          maxSteps: 0,
+          tools: []
+        }
+      }))
     } else if (event.type === 'subagent_step') {
       setLive((current) =>
         updateSubagent(current, event.id, (subagent) => ({
@@ -230,6 +246,14 @@ export default function App() {
           maxSteps: event.maxSteps
         }))
       )
+      setSubagentRecords((current) => {
+        const record = current[event.id]
+        if (!record) return current
+        return {
+          ...current,
+          [event.id]: { ...record, steps: event.step, maxSteps: event.maxSteps, content: '' }
+        }
+      })
     } else if (event.type === 'subagent_token') {
       setLive((current) =>
         updateSubagent(current, event.id, (subagent) => ({
@@ -237,6 +261,11 @@ export default function App() {
           content: subagent.content + event.text
         }))
       )
+      setSubagentRecords((current) => {
+        const record = current[event.id]
+        if (!record) return current
+        return { ...current, [event.id]: { ...record, content: record.content + event.text } }
+      })
     } else if (event.type === 'subagent_tool_start') {
       setLive((current) =>
         updateSubagent(current, event.id, (subagent) => {
@@ -255,6 +284,25 @@ export default function App() {
           }
         })
       )
+      setSubagentRecords((current) => {
+        const record = current[event.id]
+        if (!record || record.tools.some((tool) => tool.id === event.call.id)) return current
+        return {
+          ...current,
+          [event.id]: {
+            ...record,
+            tools: [
+              ...record.tools,
+              {
+                id: event.call.id,
+                name: event.call.name,
+                arguments: event.call.arguments,
+                status: 'running' as const
+              }
+            ]
+          }
+        }
+      })
     } else if (event.type === 'subagent_tool_end') {
       setLive((current) =>
         updateSubagent(current, event.id, (subagent) => ({
@@ -271,6 +319,26 @@ export default function App() {
           )
         }))
       )
+      setSubagentRecords((current) => {
+        const record = current[event.id]
+        if (!record) return current
+        return {
+          ...current,
+          [event.id]: {
+            ...record,
+            tools: record.tools.map((tool) =>
+              tool.id === event.call.id
+                ? {
+                    ...tool,
+                    status: event.result.ok ? ('ok' as const) : ('error' as const),
+                    output: event.result.output,
+                    durationMs: event.durationMs
+                  }
+                : tool
+            )
+          }
+        }
+      })
     } else if (event.type === 'subagent_done') {
       setLive((current) =>
         updateSubagent(current, event.id, (subagent) => ({
@@ -285,6 +353,25 @@ export default function App() {
           )
         }))
       )
+      setSubagentRecords((current) => {
+        const record = current[event.id]
+        if (!record) return current
+        return {
+          ...current,
+          [event.id]: {
+            ...record,
+            status: event.ok ? 'done' : 'error',
+            summary: event.summary,
+            steps: event.steps,
+            durationMs: event.durationMs,
+            tools: record.tools.map((tool) =>
+              tool.status === 'running'
+                ? { ...tool, status: event.ok ? ('ok' as const) : ('error' as const) }
+                : tool
+            )
+          }
+        }
+      })
     } else if (event.type === 'assistant_start') {
       setLive((current) =>
         current
