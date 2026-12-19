@@ -1392,6 +1392,7 @@ export function ChatView({
   const [summaryPageOpen, setSummaryPageOpen] = useState(false)
   const [summaryStopConfirm, setSummaryStopConfirm] = useState(false)
   const [agentModePageOpen, setAgentModePageOpen] = useState(false)
+  const [subagentPageCallId, setSubagentPageCallId] = useState<string | null>(null)
   const bottomRef = useRef<HTMLDivElement | null>(null)
   const messagesRef = useRef<HTMLDivElement | null>(null)
   const stickToBottomRef = useRef(true)
@@ -1421,6 +1422,7 @@ export function ChatView({
     setSummaryPageOpen(false)
     setSummaryStopConfirm(false)
     setAgentModePageOpen(false)
+    setSubagentPageCallId(null)
     pendingPromptScrollRef.current = null
     lastLatestPromptRef.current = null
   }, [chat?.id])
