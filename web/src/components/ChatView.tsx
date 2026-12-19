@@ -232,6 +232,7 @@ function ToolCard({
   name,
   args,
   output,
+  thought,
   ok,
   durationMs,
   running,
@@ -240,6 +241,7 @@ function ToolCard({
   name: string
   args: string
   output?: string
+  thought?: string
   ok?: boolean
   durationMs?: number
   running?: boolean
@@ -296,6 +298,13 @@ function ToolCard({
         {typeof durationMs === 'number' && <span className="tool-time">{durationMs} ms</span>}
       </summary>
       <div className="tool-body">
+        {thought?.trim() && (
+          <div className="tool-thought">
+            <div className="tool-label">Thought at this step</div>
+            <pre className="thinking-context">{thought.trim()}</pre>
+          </div>
+        )}
+
         {location && (
           <div className="tool-file-path" title={location}>
             {location}
@@ -569,12 +578,14 @@ function SummaryIcon() {
   )
 }
 
-function ThinkingBlock({ reasoning, streaming }: { reasoning: string; streaming: boolean }) {
+function ThoughtBlock({ reasoning, thinking }: { reasoning: string; thinking: boolean }) {
   return (
-    <details className="thinking-block">
-      <summary title="Show or hide reasoning">
-        <span>Thinking</span>
-        {streaming && (
+    <details className={`tool-card thought-card ${thinking ? 'running' : 'done'}`}>
+      <summary title={thinking ? 'AI is thinking' : 'Show AI thought for this step'}>
+        <span className={`tool-status${thinking ? ' is-running' : ''}`}>
+          {thinking ? 'Thinking' : 'Thought'}
+        </span>
+        {thinking && (
           <span className="thinking-dots" aria-hidden="true">
             <span>.</span>
             <span>.</span>
@@ -582,7 +593,7 @@ function ThinkingBlock({ reasoning, streaming }: { reasoning: string; streaming:
           </span>
         )}
         <svg
-          className="thinking-chevron"
+          className="tool-chevron"
           viewBox="0 0 24 24"
           fill="none"
           stroke="currentColor"
@@ -594,7 +605,9 @@ function ThinkingBlock({ reasoning, streaming }: { reasoning: string; streaming:
           <path d="m6 9 6 6 6-6" />
         </svg>
       </summary>
-      <pre className="thinking-context">{reasoning.trim()}</pre>
+      <div className="tool-body thought-body">
+        <pre className="thinking-context">{reasoning.trim()}</pre>
+      </div>
     </details>
   )
 }
@@ -1606,8 +1619,12 @@ export function ChatView({
           call.function.name !== 'set_task_report' &&
           call.function.name !== 'ask_question'
       )
+      const thought = message.reasoning?.trim() ?? ''
       const hiddenOnly =
-        !message.content && calls.length === 0 && (message.toolCalls?.length ?? 0) > 0
+        !message.content &&
+        calls.length === 0 &&
+        (message.toolCalls?.length ?? 0) > 0 &&
+        !thought
       if (hiddenOnly) return null
       const messageModelId = message.modelId ?? chat?.modelId ?? null
       const messageModel = messageModelId
@@ -1615,6 +1632,7 @@ export function ChatView({
         : undefined
       return (
         <div className="msg assistant" key={message.id}>
+          {thought && <ThoughtBlock reasoning={thought} thinking={false} />}
           {message.content && <Markdown text={message.content} />}
           {calls.map((call) => {
             const result = toolResults.get(call.id)
@@ -1624,13 +1642,16 @@ export function ChatView({
                 name={call.function.name}
                 args={call.function.arguments}
                 output={result?.content}
+                thought={thought || undefined}
                 ok={result ? true : undefined}
                 running={streaming && !result}
                 rootPath={project.path}
               />
             )
           })}
-          {!message.content && calls.length === 0 && <p className="muted">(empty response)</p>}
+          {!message.content && calls.length === 0 && !thought && (
+            <p className="muted">(empty response)</p>
+          )}
           {message.content && (
             <MessageFooter
               content={message.content}
@@ -2128,7 +2149,10 @@ export function ChatView({
                     {isLatestActive && (streaming || live) && (
                       <div className="msg assistant live">
                         {live?.reasoning.trim() ? (
-                          <ThinkingBlock reasoning={live.reasoning} streaming={streaming} />
+                          <ThoughtBlock
+                            reasoning={live.reasoning}
+                            thinking={Boolean(streaming && live.thinking)}
+                          />
                         ) : null}
                         {live?.content ? <Markdown text={live.content} /> : null}
                         {visibleTools(live?.tools ?? []).map((tool) => (
@@ -2137,6 +2161,7 @@ export function ChatView({
                             name={tool.name}
                             args={tool.arguments}
                             output={tool.output}
+                            thought={live?.reasoning.trim() ? live.reasoning : undefined}
                             ok={tool.status === 'running' ? undefined : tool.status === 'ok'}
                             durationMs={tool.durationMs}
                             running={tool.status === 'running'}
@@ -2147,16 +2172,21 @@ export function ChatView({
                         {streaming && !failure && retryStatus && (
                           <RetryCard retry={retryStatus} now={now} />
                         )}
-                        {streaming && !failure && !retryStatus && !live?.reasoning.trim() && (
-                          <div className="thinking" role="status" aria-label="Thinking" aria-live="polite">
-                            <span>Thinking</span>
-                            <span className="thinking-dots" aria-hidden="true">
-                              <span>.</span>
-                              <span>.</span>
-                              <span>.</span>
-                            </span>
-                          </div>
-                        )}
+                        {streaming &&
+                          !failure &&
+                          !retryStatus &&
+                          !live?.reasoning.trim() &&
+                          !live?.content &&
+                          visibleTools(live?.tools ?? []).length === 0 && (
+                            <div className="thinking" role="status" aria-label="Thinking" aria-live="polite">
+                              <span>Thinking</span>
+                              <span className="thinking-dots" aria-hidden="true">
+                                <span>.</span>
+                                <span>.</span>
+                                <span>.</span>
+                              </span>
+                            </div>
+                          )}
                       </div>
                     )}
 
