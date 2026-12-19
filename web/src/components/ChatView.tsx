@@ -2222,6 +2222,15 @@ export function ChatView({
               onSaveSummary={onSaveSummary}
               onDeleteSummary={onDeleteSummary}
             />
+          ) : agentModePageOpen ? (
+            <AgentModeSubpage
+              value={effectiveRunMode}
+              models={models}
+              modelId={modelId}
+              onChange={changeRunMode}
+              onModelChange={onModelChange}
+              onBack={() => setAgentModePageOpen(false)}
+            />
           ) : (
             <>
           <div className="messages" ref={messagesRef} onScroll={handleMessagesScroll}>
@@ -2484,11 +2493,9 @@ export function ChatView({
               <div className="composer-actions">
                 <AgentModeMenu
                   value={effectiveRunMode}
-                  models={models}
-                  modelId={modelId}
                   disabled={streaming}
-                  onChange={changeRunMode}
-                  onModelChange={onModelChange}
+                  open={agentModePageOpen}
+                  onOpen={toggleAgentModePage}
                 />
                 <ChatExtensionsMenu
                   extensions={chatExtensions}
