@@ -55,13 +55,13 @@ type ToolCall struct {
 }
 
 type Message struct {
-	ID         string     `json:"id"`
-	ChatID     string     `json:"chatId"`
-	Role       string     `json:"role"`
-	Content    string     `json:"content"`
-	Reasoning  string     `json:"reasoning"`
-	ToolCalls  []ToolCall `json:"toolCalls"`
-	ToolCallID *string    `json:"toolCallId"`
+	ID               string     `json:"id"`
+	ChatID           string     `json:"chatId"`
+	Role             string     `json:"role"`
+	Content          string     `json:"content"`
+	Reasoning        string     `json:"reasoning"`
+	ToolCalls        []ToolCall `json:"toolCalls"`
+	ToolCallID       *string    `json:"toolCallId"`
 	ModelID          *string    `json:"modelId"`
 	DurationMS       *int64     `json:"durationMs"`
 	CompletionTokens *int64     `json:"completionTokens"`

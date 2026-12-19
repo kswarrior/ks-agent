@@ -423,7 +423,7 @@ pub async fn run(
         let mut attempt = 0i64;
         #[allow(unused_assignments)]
         let mut provider_attempts = 0i64;
-        let mut generation_ms = 0i64;
+        let mut generation_ms: Option<i64> = None;
 
         loop {
             provider_attempts = attempt + 1;
@@ -468,7 +468,7 @@ pub async fn run(
 
             match result {
                 Ok(result) => {
-                    generation_ms = (util::now_millis() - attempt_started).max(1);
+                    generation_ms = Some((util::now_millis() - attempt_started).max(1));
                     arrived = Some(result);
                     break;
                 }
@@ -547,7 +547,7 @@ pub async fn run(
         };
         let _ = provider_attempts;
         let completion_tokens = generation_tokens(&result);
-        let generation_ms = generation_ms.max(1);
+        let generation_ms = generation_ms.unwrap_or(1).max(1);
 
         if !result.tool_calls.is_empty() {
             let calls: Vec<ToolCall> = result

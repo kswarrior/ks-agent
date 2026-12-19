@@ -45,12 +45,12 @@ type manifestChat struct {
 }
 
 type manifestMessage struct {
-	ID         string           `json:"id"`
-	Role       string           `json:"role"`
-	Content    string           `json:"content"`
-	Reasoning  string           `json:"reasoning,omitempty"`
-	ToolCalls  []model.ToolCall `json:"toolCalls"`
-	ToolCallID *string          `json:"toolCallId"`
+	ID               string           `json:"id"`
+	Role             string           `json:"role"`
+	Content          string           `json:"content"`
+	Reasoning        string           `json:"reasoning,omitempty"`
+	ToolCalls        []model.ToolCall `json:"toolCalls"`
+	ToolCallID       *string          `json:"toolCallId"`
 	ModelID          *string          `json:"modelId"`
 	DurationMS       *int64           `json:"durationMs"`
 	CompletionTokens *int64           `json:"completionTokens,omitempty"`
