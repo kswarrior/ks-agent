@@ -416,6 +416,30 @@ export interface LiveSubagent {
   maxSteps: number
 }
 
+export interface SubagentRecordTool {
+  id: string
+  name: string
+  arguments: string
+  status: 'running' | 'ok' | 'error'
+  output?: string
+  durationMs?: number
+}
+
+export interface SubagentRecord {
+  id: string
+  parentCallId: string
+  role: string
+  task: string
+  modelId?: string
+  status: 'running' | 'done' | 'error'
+  content: string
+  summary: string
+  steps: number
+  maxSteps: number
+  durationMs?: number
+  tools: SubagentRecordTool[]
+}
+
 export interface LiveState {
   content: string
   reasoning: string
