@@ -32,6 +32,7 @@ const TOOL_META: Record<string, ToolMeta> = {
   git_push: { action: 'Git push', running: 'Pushing' },
   git_pull: { action: 'Git pull', running: 'Pulling' },
   webfetch: { action: 'Fetch', running: 'Fetching' },
+  delegate_task: { action: 'Delegate', running: 'Delegating' },
   'tool result': { action: 'Result', running: 'Working' }
 }
 
@@ -154,6 +155,11 @@ export function describeTool(
       return {
         primary: [argsString(args, 'remote'), argsString(args, 'branch')].filter(Boolean).join(' ') || 'origin',
         detail: ''
+      }
+    case 'delegate_task':
+      return {
+        primary: `${argsString(args, 'role') || 'general'} subagent`,
+        detail: argsString(args, 'task')
       }
     case 'list_dir':
       return {

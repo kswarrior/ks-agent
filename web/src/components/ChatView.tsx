@@ -12,6 +12,7 @@ import type {
   Project,
   Question,
   RetryStatus,
+  RunModeOptions,
   RunStep
 } from '../types'
 import {
@@ -23,6 +24,7 @@ import {
   toolLabel
 } from '../toolDisplay'
 import { formatDuration } from '../format'
+import { AgentModeMenu } from './AgentModeMenu'
 import { ChatExtensionsMenu } from './ChatExtensionsMenu'
 import { Markdown } from './Markdown'
 import { MessageFooter } from './MessageFooter'
@@ -38,6 +40,42 @@ const CONTEXT_DANGER_RATIO = 0.85
 const MESSAGE_OVERHEAD_CHARS = 16
 const CONTINUE_PROMPT =
   'Continue the previous task from where you left off. Do not repeat work that is already complete; finish the remaining steps and verify the result.'
+
+const DEFAULT_RUN_MODE: RunModeOptions = {
+  mode: 'single',
+  testFailurePolicy: 'autofix',
+  previewMismatchPolicy: 'autofix'
+}
+
+function loadRunModeOptions(): RunModeOptions {
+  try {
+    const mode = window.localStorage.getItem('ks.agentMode')
+    const testPolicy = window.localStorage.getItem('ks.testFailurePolicy')
+    const previewPolicy = window.localStorage.getItem('ks.previewMismatchPolicy')
+    return {
+      mode: mode === 'multi' ? 'multi' : 'single',
+      testFailurePolicy: testPolicy === 'report' ? 'report' : 'autofix',
+      previewMismatchPolicy: previewPolicy === 'report' ? 'report' : 'autofix'
+    }
+  } catch {
+    return DEFAULT_RUN_MODE
+  }
+}
+
+function subagentRoleLabel(role: string): string {
+  switch (role) {
+    case 'explore':
+      return 'Explore'
+    case 'execute':
+      return 'Execute'
+    case 'test':
+      return 'Test & Fix'
+    case 'preview':
+      return 'Preview & Match'
+    default:
+      return role || 'worker'
+  }
+}
 
 function recheckPrompt(task: string): string {
   return `Recheck this completed task: ${task}\n\nInspect the current project, run the relevant typecheck/build/tests, and verify the feature or app still works. Fix any issues you find, then report what you checked and the result. Do not redo work that is already complete.`
@@ -1113,7 +1151,7 @@ export function ChatView({
   onGenerateSummary: (options?: { stopRun?: boolean }) => Promise<void>
   onDeleteSummary: () => void
   onDismissSummaryError: () => void
-  onSend: (content: string) => void
+  onSend: (content: string, options?: RunModeOptions) => void
   onStop: () => void
   onDeletePrompt: (messageId: string) => Promise<void>
   onOpenSidebar: () => void
@@ -1125,6 +1163,7 @@ export function ChatView({
   onOpenPreview: () => void
 }) {
   const [draft, setDraft] = useState('')
+  const [runMode, setRunMode] = useState<RunModeOptions>(loadRunModeOptions)
   const [planText, setPlanText] = useState('')
   const [now, setNow] = useState(Date.now())
   const [activePromptId, setActivePromptId] = useState<string | null>(null)
@@ -1550,13 +1589,24 @@ export function ChatView({
     }
   }
 
+  const changeRunMode = (next: RunModeOptions) => {
+    setRunMode(next)
+    try {
+      window.localStorage.setItem('ks.agentMode', next.mode)
+      window.localStorage.setItem('ks.testFailurePolicy', next.testFailurePolicy)
+      window.localStorage.setItem('ks.previewMismatchPolicy', next.previewMismatchPolicy)
+    } catch {
+      // preferences still apply for this session
+    }
+  }
+
   const send = (override?: string) => {
     const content = (override ?? draft).trim()
     if (!content || streaming || !modelId) return
     stickToBottomRef.current = true
     setPageDirection('next')
     setDraft('')
-    onSend(content)
+    onSend(content, runMode)
   }
 
   const continueRun = () => {
@@ -2170,6 +2220,56 @@ export function ChatView({
                             rootPath={project.path}
                           />
                         ))}
+                        {(live?.subagents?.length ?? 0) > 0 && (
+                          <div className="subagent-list">
+                            {live?.subagents?.map((subagent) => {
+                              const body =
+                                subagent.status === 'running' ? subagent.content : subagent.summary
+                              return (
+                                <div
+                                  className={`subagent-card ${subagent.status}`}
+                                  key={subagent.id}
+                                >
+                                  <div className="subagent-head">
+                                    <span className={`subagent-role ${subagent.role}`}>
+                                      {subagentRoleLabel(subagent.role)}
+                                    </span>
+                                    <span className="subagent-task" title={subagent.task}>
+                                      {subagent.task}
+                                    </span>
+                                    <span className="subagent-status">
+                                      {subagent.status === 'running'
+                                        ? subagent.maxSteps > 0
+                                          ? `step ${subagent.step}/${subagent.maxSteps}`
+                                          : 'working'
+                                        : subagent.status === 'done'
+                                          ? 'done'
+                                          : 'failed'}
+                                    </span>
+                                  </div>
+                                  {subagent.tools.length > 0 && (
+                                    <div className="subagent-tools">
+                                      {subagent.tools.map((tool) => (
+                                        <span
+                                          className={`subagent-tool ${tool.status}`}
+                                          key={tool.id}
+                                          title={tool.output}
+                                        >
+                                          {toolLabel(tool.name, tool.status === 'running')}
+                                        </span>
+                                      ))}
+                                    </div>
+                                  )}
+                                  {body.trim() && (
+                                    <div className="subagent-body">
+                                      <Markdown text={body} />
+                                    </div>
+                                  )}
+                                </div>
+                              )
+                            })}
+                          </div>
+                        )}
                         {streaming && failure && <FailureCard failure={failure} />}
                         {streaming && !failure && retryStatus && (
                           <RetryCard retry={retryStatus} now={now} />
@@ -2309,6 +2409,7 @@ export function ChatView({
                 disabled={!modelId}
               />
               <div className="composer-actions">
+                <AgentModeMenu value={runMode} disabled={streaming} onChange={changeRunMode} />
                 <ChatExtensionsMenu
                   extensions={chatExtensions}
                   disabled={streaming}
