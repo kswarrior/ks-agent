@@ -1079,6 +1079,7 @@ export function ChatView({
     const content = (override ?? draft).trim()
     if (!content || streaming || !modelId) return
     stickToBottomRef.current = true
+    setPageDirection('next')
     setDraft('')
     onSend(content)
   }
@@ -1493,7 +1494,7 @@ export function ChatView({
               <div className="book-sheet">
                 <article
                   className={`book-page turn-${pageDirection}`}
-                  key={activePrompt.id}
+                  key={`${chat?.id ?? 'chat'}-${activePrompt.index}`}
                   aria-label={`Prompt ${activePrompt.index} of ${promptTabs.length}`}
                 >
                   <div className="book-page-head">
