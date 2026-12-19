@@ -3056,6 +3056,29 @@ code {
   font-size: 12px;
 }
 
+@media (max-width: 640px) {
+  .composer-actions {
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  .agent-mode-prefix {
+    display: none;
+  }
+
+  .agent-mode-btn {
+    padding: 0 8px;
+  }
+
+  .agent-mode-popup {
+    padding: 10px;
+  }
+
+  .agent-mode-options {
+    grid-template-columns: 1fr;
+  }
+}
+
 .chat-tools-menu {
   position: relative;
   flex: none;
