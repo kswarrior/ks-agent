@@ -1057,6 +1057,7 @@ export function ChatView({
   const activeReportEntry = activeGroup?.report ?? null
   const activeReport = activeReportEntry?.report ?? null
   const isLatestActive = activePromptIndex >= 0 && activePromptIndex === messageGroups.groups.length - 1
+  const canCompose = promptTabs.length === 0 || isLatestActive
   const filteredPromptTabs = useMemo(() => {
     const query = promptQuery.trim().toLowerCase()
     if (!query) return promptTabs
@@ -1633,13 +1634,13 @@ export function ChatView({
               </div>
             )}
 
-            <QuestionList questions={questions} onAnswer={onAnswerQuestion} />
+            {canCompose && <QuestionList questions={questions} onAnswer={onAnswerQuestion} />}
               </>
             )}
             <div ref={bottomRef} />
           </div>
 
-          {summaryError && (
+          {canCompose && summaryError && (
             <div className="error-banner with-action">
               <span>Context summary failed: {summaryError}. Older messages will be trimmed instead.</span>
               <button type="button" className="btn ghost small" onClick={onDismissSummaryError}>
@@ -1648,7 +1649,7 @@ export function ChatView({
             </div>
           )}
 
-          {error && !failure && (
+          {canCompose && error && !failure && (
             <div className={`error-banner ${!streaming && modelId && !stopped ? 'with-action' : ''}`}>
               <span>{error}</span>
               {!streaming && modelId && !stopped && (
@@ -1659,62 +1660,73 @@ export function ChatView({
             </div>
           )}
 
-          <div className="composer">
-            <textarea
-              ref={composerRef}
-              value={draft}
-              placeholder={
-                !modelId
-                  ? 'Add a provider and model in Settings first'
-                  : !streaming && (stopped || error)
-                    ? 'Add instructions to continue from here… (Enter to send)'
-                    : 'Describe a task… (Enter to send, Shift+Enter for newline)'
-              }
-              onChange={(event) => setDraft(event.target.value)}
-              onKeyDown={(event) => {
-                if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
-                  event.preventDefault()
-                  send()
+          {canCompose ? (
+            <div className="composer">
+              <textarea
+                ref={composerRef}
+                value={draft}
+                placeholder={
+                  !modelId
+                    ? 'Add a provider and model in Settings first'
+                    : !streaming && (stopped || error)
+                      ? 'Add instructions to continue from here… (Enter to send)'
+                      : 'Describe a task… (Enter to send, Shift+Enter for newline)'
                 }
-              }}
-              rows={2}
-              disabled={!modelId}
-            />
-            <div className="composer-actions">
-              <ChatExtensionsMenu
-                extensions={chatExtensions}
-                disabled={streaming}
-                onToggle={onToggleChatExtension}
+                onChange={(event) => setDraft(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
+                    event.preventDefault()
+                    send()
+                  }
+                }}
+                rows={2}
+                disabled={!modelId}
               />
-              <ModelSelect
-                className="composer-model"
-                value={modelId}
-                models={models}
-                onChange={onModelChange}
-                placeholder="No models"
-                disabled={streaming || models.length === 0}
-                ariaLabel="Model"
-              />
-              <div className="composer-right">
-                <StepMenu messages={messages} streaming={streaming} planText={planText} />
-                {streaming ? (
-                  <button className="icon-action" onClick={onStop} aria-label="Stop" title="Stop">
-                    <span aria-hidden="true">◼</span>
-                  </button>
-                ) : (
-                  <button
-                    className="icon-action primary"
-                    onClick={() => send()}
-                    disabled={!draft.trim() || !modelId}
-                    aria-label="Send"
-                    title="Send"
-                  >
-                    <span aria-hidden="true">⌯⌲</span>
-                  </button>
-                )}
+              <div className="composer-actions">
+                <ChatExtensionsMenu
+                  extensions={chatExtensions}
+                  disabled={streaming}
+                  onToggle={onToggleChatExtension}
+                />
+                <ModelSelect
+                  className="composer-model"
+                  value={modelId}
+                  models={models}
+                  onChange={onModelChange}
+                  placeholder="No models"
+                  disabled={streaming || models.length === 0}
+                  ariaLabel="Model"
+                />
+                <div className="composer-right">
+                  <StepMenu messages={messages} streaming={streaming} planText={planText} />
+                  {streaming ? (
+                    <button className="icon-action" onClick={onStop} aria-label="Stop" title="Stop">
+                      <span aria-hidden="true">◼</span>
+                    </button>
+                  ) : (
+                    <button
+                      className="icon-action primary"
+                      onClick={() => send()}
+                      disabled={!draft.trim() || !modelId}
+                      aria-label="Send"
+                      title="Send"
+                    >
+                      <span aria-hidden="true">⌯⌲</span>
+                    </button>
+                  )}
+                </div>
               </div>
             </div>
-          </div>
+          ) : (
+            <div className="book-reading-note">
+              <span>Reading an earlier prompt. Go to the latest to continue chatting.</span>
+              {latestPromptId && (
+                <button type="button" className="btn small" onClick={() => selectPrompt(latestPromptId)}>
+                  Go to latest
+                </button>
+              )}
+            </div>
+          )}
             </>
           )}
         </>
