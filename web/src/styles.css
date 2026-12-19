@@ -575,8 +575,9 @@ code {
   display: inline-flex;
   align-items: center;
   flex: 0 0 auto;
-  max-width: 250px;
+  max-width: 240px;
   height: 34px;
+  overflow: hidden;
   border: 1px solid var(--line);
   border-radius: 10px;
   background: var(--bg-soft);
@@ -647,7 +648,6 @@ code {
   flex: none;
   width: 26px;
   height: 26px;
-  margin-right: 3px;
   padding: 0;
   border: 0;
   border-radius: 8px;
@@ -667,6 +667,24 @@ code {
 .prompt-tab-more.open {
   background: var(--accent-soft);
   color: var(--text);
+}
+
+.prompt-tab-context {
+  flex: none;
+  margin: 0 7px 0 4px;
+  padding: 2px 5px;
+  border-radius: 6px;
+  background: var(--bg-elev);
+  color: var(--muted);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 9.5px;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.4;
+}
+
+.prompt-tab-item.active .prompt-tab-context {
+  background: rgba(255, 255, 255, 0.07);
+  color: #d2d2da;
 }
 
 .prompt-tab-menu {
@@ -722,9 +740,11 @@ code {
 }
 
 .prompt-tab-title {
+  flex: 1 1 auto;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .prompt-tab-dot {

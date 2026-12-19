@@ -61,6 +61,7 @@ interface PromptTab {
   tools: number
   files: number
   durationMs: number
+  contextTokens: number
   changes: Array<{ action: string; path: string }>
   searchText: string
 }
@@ -92,6 +93,33 @@ function formatTokens(value: number): string {
   if (value >= 1_000_000) return `${(value / 1_000_000).toFixed(value % 1_000_000 === 0 ? 0 : 1)}M`
   if (value >= 1_000) return `${(value / 1_000).toFixed(value >= 100_000 ? 0 : 1)}k`
   return String(value)
+}
+
+function formatTabContextTokens(value: number): string {
+  if (value <= 0) return '0k'
+  if (value >= 1_000_000) return `${(value / 1_000_000).toFixed(1).replace(/\.0$/, '')}M`
+  const k = value / 1000
+  if (k >= 100) return `${Math.round(k)}k`
+  return `${k.toFixed(1).replace(/\.0$/, '')}k`
+}
+
+function estimatePromptTurnTokens(
+  user: Message,
+  groupMessages: Message[],
+  live: LiveState | null
+): number {
+  let chars = user.content.length + MESSAGE_OVERHEAD_CHARS
+  for (const message of groupMessages) {
+    chars += message.content.length + MESSAGE_OVERHEAD_CHARS
+    if (message.toolCalls) chars += JSON.stringify(message.toolCalls).length
+  }
+  if (live) {
+    chars += live.content.length
+    for (const tool of live.tools) {
+      chars += tool.arguments.length + (tool.output?.length ?? 0)
+    }
+  }
+  return Math.ceil(chars / 4)
 }
 
 function estimateContextTokens(
@@ -1015,11 +1043,12 @@ export function ChatView({
         tools: report?.tools ?? 0,
         files: report?.files ?? 0,
         durationMs: report?.durationMs ?? 0,
+        contextTokens: estimatePromptTurnTokens(group.user, group.messages, isLatest ? live : null),
         changes,
         searchText
       }
     })
-  }, [messageGroups, streaming])
+  }, [messageGroups, streaming, live])
 
   const latestPromptId = promptTabs.length > 0 ? promptTabs[promptTabs.length - 1].id : null
 
@@ -1413,7 +1442,7 @@ export function ChatView({
                     aria-selected={isActive}
                     className="prompt-tab"
                     onClick={() => selectPrompt(tab.id)}
-                    title={tab.title}
+                    title={`${tab.title} — ~${formatTabContextTokens(tab.contextTokens)} tokens`}
                   >
                     <span className="prompt-tab-index">#{tab.index}</span>
                     <span className="prompt-tab-title">{tab.title}</span>
@@ -1431,6 +1460,12 @@ export function ChatView({
                   >
                     <MoreDotsIcon />
                   </button>
+                  <span
+                    className="prompt-tab-context"
+                    title={`Estimated context for this prompt: ${tab.contextTokens.toLocaleString()} tokens`}
+                  >
+                    {formatTabContextTokens(tab.contextTokens)}
+                  </span>
                 </div>
               )
             })}
