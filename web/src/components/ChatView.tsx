@@ -1274,6 +1274,78 @@ export function ChatView({
         )}
       </header>
 
+      {chat && promptTabs.length > 0 && (
+        <div className="prompt-tabs" aria-label="Prompt navigation">
+          <div className="prompt-tabs-scroll" ref={promptTabsRef} role="tablist" aria-label="Prompt tabs">
+            {promptTabs.map((tab) => {
+              const isActive = activePrompt?.id === tab.id
+              return (
+                <button
+                  key={tab.id}
+                  ref={(node) => {
+                    promptTabRefs.current[tab.id] = node
+                  }}
+                  type="button"
+                  role="tab"
+                  aria-selected={isActive}
+                  className={`prompt-tab${isActive ? ' active' : ''}`}
+                  onClick={() => selectPrompt(tab.id)}
+                  title={tab.title}
+                >
+                  <span className="prompt-tab-index">#{tab.index}</span>
+                  <span className="prompt-tab-title">{tab.title}</span>
+                  <span className={`prompt-tab-dot ${tab.status}`} aria-hidden="true" />
+                </button>
+              )
+            })}
+          </div>
+          <div className="prompt-tabs-nav">
+            <button
+              type="button"
+              className="prompt-nav-btn"
+              onClick={() => {
+                if (activePromptIndex > 0) selectPrompt(promptTabs[activePromptIndex - 1].id)
+              }}
+              disabled={activePromptIndex <= 0}
+              aria-label="Previous prompt"
+              title="Previous prompt"
+            >
+              <ChevronLeftIcon />
+            </button>
+            <button
+              type="button"
+              className="prompt-nav-btn"
+              onClick={() => {
+                if (activePromptIndex < promptTabs.length - 1) selectPrompt(promptTabs[activePromptIndex + 1].id)
+              }}
+              disabled={activePromptIndex >= promptTabs.length - 1}
+              aria-label="Next prompt"
+              title="Next prompt"
+            >
+              <ChevronRightIcon />
+            </button>
+            <button
+              type="button"
+              className={`prompt-all-btn${promptPageOpen ? ' active' : ''}`}
+              onClick={() => {
+                if (promptPageOpen) {
+                  setPromptPageOpen(false)
+                } else {
+                  setPromptQuery('')
+                  setPromptPageOpen(true)
+                }
+              }}
+              aria-label="All prompts"
+              aria-pressed={promptPageOpen}
+              title="All prompts"
+            >
+              <AllPromptsIcon />
+              <span>All prompts</span>
+            </button>
+          </div>
+        </div>
+      )}
+
       {!chat ? (
         loading ? (
           <div className="messages">
@@ -1287,6 +1359,113 @@ export function ChatView({
         )
       ) : (
         <>
+          {promptPageOpen ? (
+            <section className="prompt-page" aria-label="All prompts">
+              <div className="prompt-page-inner">
+                <div className="prompt-page-head">
+                  <button
+                    type="button"
+                    className="prompt-page-back"
+                    onClick={() => setPromptPageOpen(false)}
+                    aria-label="Back to chat"
+                    title="Back to chat"
+                  >
+                    <ArrowLeftIcon />
+                  </button>
+                  <div className="prompt-page-heading">
+                    <h2>All prompts</h2>
+                    <p>
+                      {promptTabs.length} {promptTabs.length === 1 ? 'prompt' : 'prompts'} in this chat
+                      {promptQuery.trim() ? ` · ${filteredPromptTabs.length} matching` : ''}
+                    </p>
+                  </div>
+                </div>
+                <label className="prompt-search">
+                  <SearchIcon />
+                  <input
+                    value={promptQuery}
+                    onChange={(event) => setPromptQuery(event.target.value)}
+                    placeholder="Search prompts, summaries, files…"
+                    aria-label="Search prompts"
+                    autoFocus
+                  />
+                  {promptQuery && (
+                    <button
+                      type="button"
+                      className="prompt-search-clear"
+                      onClick={() => setPromptQuery('')}
+                      aria-label="Clear search"
+                    >
+                      ×
+                    </button>
+                  )}
+                </label>
+                <div className="prompt-page-list">
+                  {filteredPromptTabs.map((tab) => {
+                    const isActive = activePrompt?.id === tab.id
+                    return (
+                      <button
+                        type="button"
+                        key={tab.id}
+                        className={`prompt-page-card${isActive ? ' active' : ''}`}
+                        onClick={() => selectPrompt(tab.id)}
+                      >
+                        <span className="prompt-card-index">#{tab.index}</span>
+                        <span className="prompt-card-main">
+                          <strong>{tab.title}</strong>
+                          {tab.summary && <span className="prompt-card-summary">{tab.summary}</span>}
+                          <span className="prompt-card-foot">
+                            <span className={`prompt-card-status ${tab.kind === 'chat' ? 'chat' : tab.status}`}>
+                              {promptTabStatusLabel(tab.status, tab.kind)}
+                            </span>
+                            {tab.steps > 0 && (
+                              <span>
+                                {tab.steps} {tab.steps === 1 ? 'step' : 'steps'}
+                              </span>
+                            )}
+                            {tab.tools > 0 && (
+                              <span>
+                                {tab.tools} {tab.tools === 1 ? 'tool' : 'tools'}
+                              </span>
+                            )}
+                            {tab.files > 0 && (
+                              <span>
+                                {tab.files} {tab.files === 1 ? 'file' : 'files'}
+                              </span>
+                            )}
+                            {tab.durationMs > 0 && <span>{formatDuration(tab.durationMs)}</span>}
+                          </span>
+                        </span>
+                        {tab.changes.length > 0 && (
+                          <span className="prompt-card-files">
+                            {tab.changes.slice(0, 2).map((change) => (
+                              <span className="prompt-card-file" key={`${change.action}-${change.path}`}>
+                                <span className={`run-change-action ${change.action.toLowerCase()}`}>
+                                  {change.action}
+                                </span>
+                                <code>{change.path}</code>
+                              </span>
+                            ))}
+                            {tab.changes.length > 2 && (
+                              <span className="prompt-card-more">+{tab.changes.length - 2}</span>
+                            )}
+                          </span>
+                        )}
+                      </button>
+                    )
+                  })}
+                  {filteredPromptTabs.length === 0 && (
+                    <div className="prompt-page-empty">
+                      <SearchIcon />
+                      <strong>No prompts found</strong>
+                      <span>Try a different search term or clear the search.</span>
+                    </div>
+                  )}
+                </div>
+              </div>
+            </section>
+          ) : (
+            <>
           <div className="messages" ref={messagesRef} onScroll={handleMessagesScroll}>
             {loading ? (
               <MessageSkeleton />
@@ -1467,6 +1646,8 @@ export function ChatView({
               </div>
             </div>
           </div>
+            </>
+          )}
         </>
       )}
     </main>
