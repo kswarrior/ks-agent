@@ -32,7 +32,8 @@ import type {
   RetryStatus,
   RunModeOptions,
   RunStep,
-  SkillInfo
+  SkillInfo,
+  SubagentRecord
 } from './types'
 
 function finishStep(step: RunStep, status: 'done' | 'error', now: number): RunStep {
@@ -90,6 +91,7 @@ export default function App() {
   const [modelId, setModelId] = useState('')
   const [browserProviderStorage, setBrowserProviderStorage] = useState(providerStore.isBrowserProviderStorage)
   const [live, setLive] = useState<LiveState | null>(null)
+  const [subagentRecords, setSubagentRecords] = useState<Record<string, SubagentRecord>>({})
   const [steps, setSteps] = useState<RunStep[]>([])
   const [questions, setQuestions] = useState<Question[]>([])
   const [streaming, setStreaming] = useState(false)
