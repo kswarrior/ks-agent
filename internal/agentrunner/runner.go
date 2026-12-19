@@ -156,6 +156,12 @@ func (m *Manager) Cancel(chatID string) bool {
 	return true
 }
 
+type SubagentModelSelection struct {
+	ModelID          string
+	ModelOverride    *model.ModelEntry
+	ProviderOverride *model.Provider
+}
+
 type StartOptions struct {
 	Chat                  model.Chat
 	Project               model.Project
@@ -166,6 +172,16 @@ type StartOptions struct {
 	AgentMode             string
 	TestFailurePolicy     string
 	PreviewMismatchPolicy string
+	SubagentModels        map[string]SubagentModelSelection
+}
+
+func isSubagentRole(role string) bool {
+	switch role {
+	case "explore", "execute", "test", "preview":
+		return true
+	default:
+		return false
+	}
 }
 
 func normalizeAgentMode(value string) string {
@@ -218,6 +234,45 @@ Policies:
 - If the preview does not match: %s.`, testBehavior, previewBehavior)
 }
 
+func (m *Manager) resolveModelSelection(modelID string, modelOverride *model.ModelEntry, providerOverride *model.Provider) (*model.ModelEntry, *model.Provider, error) {
+	modelID = strings.TrimSpace(modelID)
+	if modelOverride != nil || providerOverride != nil {
+		if modelOverride == nil || providerOverride == nil {
+			return nil, nil, apperr.BadRequest("both a model and a provider override are required")
+		}
+		mdl := *modelOverride
+		provider := *providerOverride
+		if mdl.ID == "" {
+			mdl.ID = modelID
+		}
+		if strings.TrimSpace(mdl.ModelID) == "" {
+			return nil, nil, apperr.BadRequest("model override requires a model id")
+		}
+		if !strings.HasPrefix(strings.ToLower(provider.BaseURL), "http://") && !strings.HasPrefix(strings.ToLower(provider.BaseURL), "https://") {
+			return nil, nil, apperr.BadRequest("provider override requires an http(s) base URL")
+		}
+		return &mdl, &provider, nil
+	}
+	if modelID == "" {
+		return nil, nil, apperr.BadRequest("modelId is required (add a provider and model first)")
+	}
+	mdl, err := m.store.GetModel(modelID)
+	if err != nil {
+		return nil, nil, err
+	}
+	provider, err := m.store.GetProvider(mdl.ProviderID)
+	if err != nil {
+		return nil, nil, err
+	}
+	return mdl, provider, nil
+}
+
+func buildModelParams(mdl *model.ModelEntry, provider *model.Provider) map[string]any {
+	return map[string]any{
+		"id": mdl.ID, "name": mdl.Name, "modelId": mdl.ModelID, "contextWindow": mdl.ContextWindow,
+	}
+}
+
 func (m *Manager) Start(opts StartOptions) (*model.Chat, error) {
 	chat := opts.Chat
 	if m.Active(chat.ID) {
@@ -236,32 +291,29 @@ func (m *Manager) Start(opts StartOptions) (*model.Chat, error) {
 	if modelID == "" {
 		return nil, apperr.BadRequest("modelId is required (add a provider and model first)")
 	}
-	var mdl *model.ModelEntry
-	var provider *model.Provider
-	if opts.ModelOverride != nil || opts.ProviderOverride != nil {
-		if opts.ModelOverride == nil || opts.ProviderOverride == nil {
-			return nil, apperr.BadRequest("both a model and a provider override are required")
+	mdl, provider, err := m.resolveModelSelection(modelID, opts.ModelOverride, opts.ProviderOverride)
+	if err != nil {
+		return nil, err
+	}
+	subagentParams := map[string]any{}
+	for role, selection := range opts.SubagentModels {
+		if !isSubagentRole(role) {
+			return nil, apperr.BadRequest("unknown subagent role %q", role)
 		}
-		mdl = opts.ModelOverride
-		provider = opts.ProviderOverride
-		if mdl.ID == "" {
-			mdl.ID = modelID
+		selectionID := strings.TrimSpace(selection.ModelID)
+		if selectionID == "" && selection.ModelOverride != nil {
+			selectionID = strings.TrimSpace(selection.ModelOverride.ID)
 		}
-		if strings.TrimSpace(mdl.ModelID) == "" {
-			return nil, apperr.BadRequest("model override requires a model id")
+		if selectionID == "" {
+			continue
 		}
-		if !strings.HasPrefix(strings.ToLower(provider.BaseURL), "http://") && !strings.HasPrefix(strings.ToLower(provider.BaseURL), "https://") {
-			return nil, apperr.BadRequest("provider override requires an http(s) base URL")
-		}
-	} else {
-		var err error
-		mdl, err = m.store.GetModel(modelID)
+		subModel, subProvider, err := m.resolveModelSelection(selectionID, selection.ModelOverride, selection.ProviderOverride)
 		if err != nil {
-			return nil, err
+			return nil, apperr.BadRequest("subagent %s: %s", role, err.Error())
 		}
-		provider, err = m.store.GetProvider(mdl.ProviderID)
-		if err != nil {
-			return nil, err
+		subagentParams[role] = map[string]any{
+			"provider": map[string]any{"baseUrl": subProvider.BaseURL, "apiKey": subProvider.APIKey},
+			"model":    buildModelParams(subModel, subProvider),
 		}
 	}
 	if _, err := m.store.InsertMessage(model.Message{ChatID: chat.ID, Role: "user", Content: opts.Content}); err != nil {
@@ -300,13 +352,14 @@ func (m *Manager) Start(opts StartOptions) (*model.Chat, error) {
 	params := map[string]any{
 		"runId": runID, "chatId": chat.ID, "projectId": opts.Project.ID, "projectPath": opts.Project.Path,
 		"provider": map[string]any{"baseUrl": provider.BaseURL, "apiKey": provider.APIKey},
-		"model":    map[string]any{"id": mdl.ID, "name": mdl.Name, "modelId": mdl.ModelID, "contextWindow": mdl.ContextWindow},
+		"model":    buildModelParams(mdl, provider),
 		"retry":    retry, "maxSteps": envInt("KS_MAX_STEPS", 30),
 		"maxContextChars":    envInt("KS_MAX_CONTEXT_CHARS", 240000),
 		"maxHistoryMessages": envInt("KS_MAX_HISTORY_MESSAGES", 120),
 		"system":             system, "messages": messages, "summary": summary,
 		"mcpTools": mcpTools, "disabled": disabledSets,
 		"agentMode": mode, "testFailurePolicy": testPolicy, "previewMismatchPolicy": previewPolicy,
+		"subagentModels": subagentParams,
 	}
 	go func() {
 		callCtx, callCancel := context.WithTimeout(ctx, 24*time.Hour)

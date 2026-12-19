@@ -206,6 +206,7 @@ export default function App() {
           id: event.id,
           role: event.role,
           task: event.task,
+          modelId: event.modelId,
           status: 'running',
           content: '',
           summary: '',
@@ -815,8 +816,23 @@ export default function App() {
   const send = async (content: string, runMode?: RunModeOptions) => {
     if (!activeChat || !modelId || streaming) return
     let overrides: api.BrowserRunOverrides | null = null
+    let subagentModels: Record<string, api.SubagentModelPayload> | null = null
     try {
       overrides = providerStore.browserRunConfig(modelId)
+      if (runMode?.mode === 'multi' && runMode.subagentModels) {
+        const payload: Record<string, api.SubagentModelPayload> = {}
+        const known = new Set(models.map((model) => model.id))
+        for (const role of ['explore', 'execute', 'test', 'preview'] as const) {
+          const assigned = runMode.subagentModels[role]?.trim()
+          if (!assigned || !known.has(assigned)) continue
+          const config =
+            assigned === modelId ? overrides : providerStore.browserRunConfig(assigned)
+          payload[role] = config
+            ? { modelId: assigned, provider: config.provider, model: config.model }
+            : { modelId: assigned }
+        }
+        if (Object.keys(payload).length > 0) subagentModels = payload
+      }
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : String(caught))
       return
@@ -850,7 +866,14 @@ export default function App() {
     setMessages((current) => [...current, optimistic])
 
     try {
-      const started = await api.startChatRun(chatId, content, modelId, overrides, runMode)
+      const started = await api.startChatRun(
+        chatId,
+        content,
+        modelId,
+        overrides,
+        runMode,
+        subagentModels
+      )
       const title = started.title
       if (title) {
         setChats((current) => current.map((entry) => (entry.id === chatId ? { ...entry, title } : entry)))

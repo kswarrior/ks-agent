@@ -1,12 +1,39 @@
 import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import type { AgentMode, FailurePolicy, RunModeOptions } from '../types'
+import type {
+  AgentMode,
+  FailurePolicy,
+  ModelEntry,
+  RunModeOptions,
+  SubagentRole
+} from '../types'
+import { ModelSelect } from './ModelSelect'
 
-const SUBAGENT_ROLES: Array<{ role: string; label: string; description: string }> = [
-  { role: 'explore', label: 'Explore', description: 'Read-only reconnaissance of files, symbols and constraints.' },
-  { role: 'execute', label: 'Execute', description: 'Implement changes and run practical checks.' },
-  { role: 'test', label: 'Test & Fix', description: 'Run tests, build, typecheck or lint and handle failures.' },
-  { role: 'preview', label: 'Preview & Match', description: 'Start or inspect the live preview and verify it matches.' }
+const SUBAGENT_ROLES: Array<{
+  role: SubagentRole
+  label: string
+  description: string
+}> = [
+  {
+    role: 'explore',
+    label: 'Explore',
+    description: 'Read-only reconnaissance of files, symbols and constraints.'
+  },
+  {
+    role: 'execute',
+    label: 'Execute',
+    description: 'Implement changes and run practical checks.'
+  },
+  {
+    role: 'test',
+    label: 'Test & Fix',
+    description: 'Run tests, build, typecheck or lint and handle failures.'
+  },
+  {
+    role: 'preview',
+    label: 'Preview & Match',
+    description: 'Start or inspect the live preview and verify it matches.'
+  }
 ]
 
 const TEST_POLICY_TEXT: Record<FailurePolicy, string> = {
@@ -21,12 +48,18 @@ const PREVIEW_POLICY_TEXT: Record<FailurePolicy, string> = {
 
 export function AgentModeMenu({
   value,
+  models,
+  modelId,
   disabled = false,
-  onChange
+  onChange,
+  onModelChange
 }: {
   value: RunModeOptions
+  models: ModelEntry[]
+  modelId: string
   disabled?: boolean
   onChange: (value: RunModeOptions) => void
+  onModelChange: (id: string) => void
 }) {
   const [open, setOpen] = useState(false)
   const [rect, setRect] = useState<DOMRect | null>(null)
@@ -40,7 +73,7 @@ export function AgentModeMenu({
     if (!next) return
     setRect(next)
     const spaceBelow = window.innerHeight - next.bottom
-    setPlacement(spaceBelow < 520 && next.top > spaceBelow ? 'up' : 'down')
+    setPlacement(spaceBelow < 620 && next.top > spaceBelow ? 'up' : 'down')
   }
 
   useEffect(() => {
@@ -48,6 +81,7 @@ export function AgentModeMenu({
     position()
     const onPointerDown = (event: MouseEvent) => {
       const target = event.target as Node
+      if (target instanceof Element && target.closest('.select-popup')) return
       if (!triggerRef.current?.contains(target) && !popupRef.current?.contains(target)) {
         setOpen(false)
       }
@@ -79,6 +113,11 @@ export function AgentModeMenu({
     onChange({ ...value, testFailurePolicy })
   const setPreviewPolicy = (previewMismatchPolicy: FailurePolicy) =>
     onChange({ ...value, previewMismatchPolicy })
+  const setSubagentModel = (role: SubagentRole, id: string) =>
+    onChange({
+      ...value,
+      subagentModels: { ...value.subagentModels, [role]: id }
+    })
 
   return (
     <div className="agent-mode-menu">
@@ -123,7 +162,7 @@ export function AgentModeMenu({
         createPortal(
           <div
             ref={popupRef}
-            className={`select-popup agent-mode-popup ${placement}`}
+            className={`agent-mode-popup ${placement}`}
             style={{
               left: Math.max(8, Math.min(rect.left, window.innerWidth - 372)),
               ...(placement === 'up'
@@ -165,18 +204,55 @@ export function AgentModeMenu({
               </button>
             </div>
 
-            <div className={`agent-subagents ${value.mode === 'multi' ? '' : 'muted-block'}`}>
-              <div className="agent-mode-section-title">Subagents in Multi-Agent mode</div>
-              <div className="agent-role-list">
-                {SUBAGENT_ROLES.map((item) => (
-                  <div className="agent-role-row" key={item.role}>
-                    <span className={`agent-role-tag ${item.role}`}>{item.label}</span>
-                    <span className="agent-role-desc">{item.description}</span>
+            <div className="agent-models-section">
+              <div className="agent-mode-section-title">Agent models</div>
+              <div className="agent-model-list">
+                <div className="agent-model-row main">
+                  <div className="agent-model-meta">
+                    <span className="agent-role-tag main">Main Agent</span>
+                    <span className="agent-role-desc">
+                      Orchestrates the run and reviews subagent reports.
+                    </span>
                   </div>
-                ))}
+                  <ModelSelect
+                    className="agent-model-select"
+                    value={modelId}
+                    models={models}
+                    onChange={onModelChange}
+                    placeholder="Select model"
+                    disabled={disabled || models.length === 0}
+                    ariaLabel="Main agent model"
+                  />
+                </div>
+                {SUBAGENT_ROLES.map((item) => {
+                  const stored = value.subagentModels?.[item.role] ?? ''
+                  const selected =
+                    stored && models.some((model) => model.id === stored) ? stored : ''
+                  return (
+                    <div className={`agent-model-row ${item.role}`} key={item.role}>
+                      <div className="agent-model-meta">
+                        <span className={`agent-role-tag ${item.role}`}>{item.label}</span>
+                        <span className="agent-role-desc">{item.description}</span>
+                      </div>
+                      <ModelSelect
+                        className="agent-model-select"
+                        value={selected}
+                        models={models}
+                        onChange={(id) => setSubagentModel(item.role, id)}
+                        placeholder="Same as main agent"
+                        allowEmpty
+                        emptyLabel="Same as main agent"
+                        disabled={disabled || models.length === 0}
+                        ariaLabel={`${item.label} model`}
+                      />
+                    </div>
+                  )
+                })}
               </div>
               {value.mode !== 'multi' && (
-                <p className="agent-policy-note">Switch to Multi-Agent to use these subagents.</p>
+                <p className="agent-policy-note">
+                  Subagent models are used in Multi-Agent mode.
+                </p>
               )}
             </div>
 

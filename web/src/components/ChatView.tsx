@@ -13,7 +13,8 @@ import type {
   Question,
   RetryStatus,
   RunModeOptions,
-  RunStep
+  RunStep,
+  SubagentRole
 } from '../types'
 import {
   absolutePath,
@@ -41,10 +42,14 @@ const MESSAGE_OVERHEAD_CHARS = 16
 const CONTINUE_PROMPT =
   'Continue the previous task from where you left off. Do not repeat work that is already complete; finish the remaining steps and verify the result.'
 
+const SUBAGENT_ROLES: SubagentRole[] = ['explore', 'execute', 'test', 'preview']
+const DEFAULT_SUBAGENT_MODELS = { explore: '', execute: '', test: '', preview: '' }
+
 const DEFAULT_RUN_MODE: RunModeOptions = {
   mode: 'single',
   testFailurePolicy: 'autofix',
-  previewMismatchPolicy: 'autofix'
+  previewMismatchPolicy: 'autofix',
+  subagentModels: { ...DEFAULT_SUBAGENT_MODELS }
 }
 
 function loadRunModeOptions(): RunModeOptions {
@@ -52,13 +57,18 @@ function loadRunModeOptions(): RunModeOptions {
     const mode = window.localStorage.getItem('ks.agentMode')
     const testPolicy = window.localStorage.getItem('ks.testFailurePolicy')
     const previewPolicy = window.localStorage.getItem('ks.previewMismatchPolicy')
+    const subagentModels = { ...DEFAULT_SUBAGENT_MODELS }
+    for (const role of SUBAGENT_ROLES) {
+      subagentModels[role] = window.localStorage.getItem(`ks.subagentModel.${role}`) ?? ''
+    }
     return {
       mode: mode === 'multi' ? 'multi' : 'single',
       testFailurePolicy: testPolicy === 'report' ? 'report' : 'autofix',
-      previewMismatchPolicy: previewPolicy === 'report' ? 'report' : 'autofix'
+      previewMismatchPolicy: previewPolicy === 'report' ? 'report' : 'autofix',
+      subagentModels
     }
   } catch {
-    return DEFAULT_RUN_MODE
+    return { ...DEFAULT_RUN_MODE, subagentModels: { ...DEFAULT_SUBAGENT_MODELS } }
   }
 }
 
@@ -1454,6 +1464,19 @@ export function ChatView({
     return ids
   }, [messages])
 
+  const effectiveRunMode = useMemo(() => {
+    const subagentModels = { ...DEFAULT_SUBAGENT_MODELS, ...runMode.subagentModels }
+    if (models.length > 0) {
+      const known = new Set(models.map((model) => model.id))
+      for (const role of SUBAGENT_ROLES) {
+        if (subagentModels[role] && !known.has(subagentModels[role])) {
+          subagentModels[role] = ''
+        }
+      }
+    }
+    return { ...runMode, subagentModels }
+  }, [runMode, models])
+
   const contextWindow = models.find((model) => model.id === modelId)?.contextWindow ?? DEFAULT_CONTEXT_WINDOW
   const contextTokens = useMemo(
     () => estimateContextTokens(messages, live, summary),
@@ -1595,6 +1618,12 @@ export function ChatView({
       window.localStorage.setItem('ks.agentMode', next.mode)
       window.localStorage.setItem('ks.testFailurePolicy', next.testFailurePolicy)
       window.localStorage.setItem('ks.previewMismatchPolicy', next.previewMismatchPolicy)
+      for (const role of SUBAGENT_ROLES) {
+        window.localStorage.setItem(
+          `ks.subagentModel.${role}`,
+          next.subagentModels?.[role] ?? ''
+        )
+      }
     } catch {
       // preferences still apply for this session
     }
@@ -1606,7 +1635,7 @@ export function ChatView({
     stickToBottomRef.current = true
     setPageDirection('next')
     setDraft('')
-    onSend(content, runMode)
+    onSend(content, effectiveRunMode)
   }
 
   const continueRun = () => {
@@ -2225,6 +2254,9 @@ export function ChatView({
                             {live?.subagents?.map((subagent) => {
                               const body =
                                 subagent.status === 'running' ? subagent.content : subagent.summary
+                              const modelLabel = subagent.modelId
+                                ? models.find((model) => model.id === subagent.modelId)?.name
+                                : undefined
                               return (
                                 <div
                                   className={`subagent-card ${subagent.status}`}
@@ -2237,6 +2269,11 @@ export function ChatView({
                                     <span className="subagent-task" title={subagent.task}>
                                       {subagent.task}
                                     </span>
+                                    {modelLabel && (
+                                      <span className="subagent-model" title={modelLabel}>
+                                        {modelLabel}
+                                      </span>
+                                    )}
                                     <span className="subagent-status">
                                       {subagent.status === 'running'
                                         ? subagent.maxSteps > 0
@@ -2409,7 +2446,14 @@ export function ChatView({
                 disabled={!modelId}
               />
               <div className="composer-actions">
-                <AgentModeMenu value={runMode} disabled={streaming} onChange={changeRunMode} />
+                <AgentModeMenu
+                  value={effectiveRunMode}
+                  models={models}
+                  modelId={modelId}
+                  disabled={streaming}
+                  onChange={changeRunMode}
+                  onModelChange={onModelChange}
+                />
                 <ChatExtensionsMenu
                   extensions={chatExtensions}
                   disabled={streaming}
