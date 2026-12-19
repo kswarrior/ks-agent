@@ -14,6 +14,7 @@ import type {
   RetryStatus,
   RunModeOptions,
   RunStep,
+  SubagentRecord,
   SubagentRole
 } from '../types'
 import {
@@ -86,6 +87,29 @@ function subagentRoleLabel(role: string): string {
     default:
       return role || 'worker'
   }
+}
+
+function delegateOutputStatus(output?: string): 'done' | 'error' {
+  if (!output) return 'error'
+  return /^\[[^\]\n]+ subagent result\]/.test(output.trimStart()) ? 'done' : 'error'
+}
+
+function delegateReportText(output?: string): string {
+  if (!output) return ''
+  const trimmed = output.trim()
+  const match = /^\[[^\]\n]+ subagent result\]\n?/.exec(trimmed)
+  return (match ? trimmed.slice(match[0].length) : trimmed).trim()
+}
+
+function delegateStatus(
+  record: SubagentRecord | undefined,
+  output: string | undefined,
+  running: boolean
+): 'running' | 'done' | 'error' {
+  if (record && record.status !== 'running') return record.status
+  if (output !== undefined) return delegateOutputStatus(output)
+  if (running || record?.status === 'running') return 'running'
+  return 'error'
 }
 
 function recheckPrompt(task: string): string {
