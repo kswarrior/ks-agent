@@ -503,6 +503,49 @@ func (s *Store) DeleteMessagesFrom(chatID string, after int64) (int, error) {
 	return int(n), nil
 }
 
+// DeletePromptMessages removes a user prompt and every message that belongs to
+// its turn (assistant replies and tool results) up to the next user prompt.
+// The chat summary is cleared too so deleted content cannot leak back into the
+// model context through a generated handoff summary.
+func (s *Store) DeletePromptMessages(chatID, userMessageID string) (int, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	tx, err := s.db.Begin()
+	if err != nil {
+		return 0, err
+	}
+	defer tx.Rollback()
+	var startRow int64
+	err = tx.QueryRow(`SELECT rowid FROM messages WHERE chat_id = ? AND id = ? AND role = 'user'`, chatID, userMessageID).Scan(&startRow)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, apperr.NotFound("prompt not found")
+	}
+	if err != nil {
+		return 0, err
+	}
+	var endRow sql.NullInt64
+	if err := tx.QueryRow(`SELECT MIN(rowid) FROM messages WHERE chat_id = ? AND role = 'user' AND rowid > ?`, chatID, startRow).Scan(&endRow); err != nil {
+		return 0, err
+	}
+	var res sql.Result
+	if endRow.Valid {
+		res, err = tx.Exec(`DELETE FROM messages WHERE chat_id = ? AND rowid >= ? AND rowid < ?`, chatID, startRow, endRow.Int64)
+	} else {
+		res, err = tx.Exec(`DELETE FROM messages WHERE chat_id = ? AND rowid >= ?`, chatID, startRow)
+	}
+	if err != nil {
+		return 0, err
+	}
+	if _, err := tx.Exec(`DELETE FROM chat_summaries WHERE chat_id = ?`, chatID); err != nil {
+		return 0, err
+	}
+	if err := tx.Commit(); err != nil {
+		return 0, err
+	}
+	n, _ := res.RowsAffected()
+	return int(n), nil
+}
+
 func scanMessage(rows interface{ Scan(...any) error }) (model.Message, error) {
 	var m model.Message
 	var calls, toolCallID, modelID sql.NullString

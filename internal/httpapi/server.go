@@ -98,6 +98,7 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("PATCH /api/chats/{id}/extensions", s.patchChatExtensions)
 	s.mux.HandleFunc("GET /api/chats/{id}/messages", s.listMessages)
 	s.mux.HandleFunc("POST /api/chats/{id}/messages", s.postMessage)
+	s.mux.HandleFunc("DELETE /api/chats/{id}/messages/{messageId}", s.deletePrompt)
 	s.mux.HandleFunc("GET /api/chats/{id}/summary", s.getSummary)
 	s.mux.HandleFunc("PUT /api/chats/{id}/summary", s.putSummary)
 	s.mux.HandleFunc("DELETE /api/chats/{id}/summary", s.deleteSummary)

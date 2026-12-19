@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"ks-agent/internal/agentrunner"
+	"ks-agent/internal/apperr"
 	"ks-agent/internal/model"
 )
 
@@ -341,6 +342,24 @@ func (s *Server) postMessage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, 202, map[string]any{"ok": true, "chatId": chat.ID, "title": updated.Title})
+}
+
+func (s *Server) deletePrompt(w http.ResponseWriter, r *http.Request) {
+	chat, err := s.store.GetChat(r.PathValue("id"))
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	if s.runner.Active(chat.ID) {
+		writeError(w, apperr.Conflict("cannot delete prompts while a run is active"))
+		return
+	}
+	deleted, err := s.store.DeletePromptMessages(chat.ID, r.PathValue("messageId"))
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	writeJSON(w, 200, map[string]any{"ok": true, "deleted": deleted})
 }
 
 func (s *Server) events(w http.ResponseWriter, r *http.Request) {
