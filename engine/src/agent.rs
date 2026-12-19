@@ -419,11 +419,10 @@ pub async fn run(
         }
         let output_started = Arc::new(AtomicBool::new(false));
         #[allow(unused_assignments)]
-        let mut arrived: Option<llm::StreamResult> = None;
+        let mut arrived: Option<(llm::StreamResult, i64)> = None;
         let mut attempt = 0i64;
         #[allow(unused_assignments)]
         let mut provider_attempts = 0i64;
-        let mut generation_ms: Option<i64> = None;
 
         loop {
             provider_attempts = attempt + 1;
@@ -468,8 +467,8 @@ pub async fn run(
 
             match result {
                 Ok(result) => {
-                    generation_ms = Some((util::now_millis() - attempt_started).max(1));
-                    arrived = Some(result);
+                    let generation_ms = (util::now_millis() - attempt_started).max(1);
+                    arrived = Some((result, generation_ms));
                     break;
                 }
                 Err(error) => {
@@ -541,13 +540,13 @@ pub async fn run(
             }
         }
 
-        let Some(result) = arrived else {
+        let Some((result, generation_ms)) = arrived else {
             emit_rpc_failure(&engine, &params, "Provider returned no result");
             return Ok(());
         };
         let _ = provider_attempts;
         let completion_tokens = generation_tokens(&result);
-        let generation_ms = generation_ms.unwrap_or(1).max(1);
+        let generation_ms = generation_ms.max(1);
 
         if !result.tool_calls.is_empty() {
             let calls: Vec<ToolCall> = result
