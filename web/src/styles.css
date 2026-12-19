@@ -1032,6 +1032,35 @@ code {
   }
 }
 
+@media (max-width: 640px) {
+  .prompt-tab {
+    max-width: 200px;
+  }
+
+  .prompt-all-btn {
+    width: 34px;
+    padding: 0;
+  }
+
+  .prompt-all-btn span {
+    display: none;
+  }
+
+  .prompt-page {
+    padding: 16px 12px 26px;
+  }
+
+  .prompt-page-card {
+    flex-wrap: wrap;
+  }
+
+  .prompt-card-files {
+    flex-basis: 100%;
+    align-items: flex-start;
+    padding-left: 42px;
+  }
+}
+
 .empty-chat {
   max-width: 560px;
   margin: 8vh auto 0;
@@ -5575,6 +5604,11 @@ code {
 
   .messages {
     padding: 16px 12px;
+  }
+
+  .prompt-tabs {
+    padding: 8px 12px;
+    gap: 8px;
   }
 
   .msg {
