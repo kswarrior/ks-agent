@@ -82,10 +82,10 @@ function clipPromptText(value: string, max: number): string {
   return `${cut.slice(0, at > max * 0.6 ? at : max).trimEnd()}…`
 }
 
-function promptTabStatusLabel(tab: PromptTab): string {
-  if (tab.status === 'running') return 'Running'
-  if (tab.status === 'stopped') return 'Stopped'
-  return tab.kind === 'chat' ? 'Chat' : 'Complete'
+function promptTabStatusLabel(status: PromptTabStatus, kind: 'task' | 'chat'): string {
+  if (status === 'running') return 'Running'
+  if (status === 'stopped') return 'Stopped'
+  return kind === 'chat' ? 'Chat' : 'Complete'
 }
 
 function formatTokens(value: number): string {
@@ -946,6 +946,7 @@ export function ChatView({
         }
       }
       if (!summary && status === 'running') summary = 'Working on this prompt…'
+      const kind = report?.kind ?? 'task'
       const changes = (report?.changes ?? []).map((change) => ({
         action: change.action,
         path: change.path
@@ -954,21 +955,7 @@ export function ChatView({
         rawPrompt,
         title,
         summary,
-        promptTabStatusLabel({
-          id: group.user.id,
-          index: index + 1,
-          title,
-          rawPrompt,
-          summary,
-          status,
-          kind: report?.kind ?? 'task',
-          steps: report?.steps ?? 0,
-          tools: report?.tools ?? 0,
-          files: report?.files ?? 0,
-          durationMs: report?.durationMs ?? 0,
-          changes,
-          searchText: ''
-        }),
+        promptTabStatusLabel(status, kind),
         ...changes.map((change) => `${change.action} ${change.path}`)
       ]
         .join(' ')
@@ -980,7 +967,7 @@ export function ChatView({
         rawPrompt: clipPromptText(rawPrompt, 240),
         summary,
         status,
-        kind: report?.kind ?? 'task',
+        kind,
         steps: report?.steps ?? 0,
         tools: report?.tools ?? 0,
         files: report?.files ?? 0,
@@ -1069,6 +1056,22 @@ export function ChatView({
         tool.name !== 'ask_question' &&
         !persistedToolCallIds.has(tool.id)
     )
+
+  const foundActiveIndex = promptTabs.findIndex((tab) => tab.id === activePromptId)
+  const activePromptIndex = foundActiveIndex >= 0 ? foundActiveIndex : promptTabs.length - 1
+  const activePrompt = activePromptIndex >= 0 ? promptTabs[activePromptIndex] : null
+  const filteredPromptTabs = useMemo(() => {
+    const query = promptQuery.trim().toLowerCase()
+    if (!query) return promptTabs
+    return promptTabs.filter((tab) => tab.searchText.includes(query))
+  }, [promptTabs, promptQuery])
+
+  const selectPrompt = (id: string) => {
+    setPromptPageOpen(false)
+    setActivePromptId(id)
+    pendingPromptScrollRef.current = id
+    setPromptScrollTick((tick) => tick + 1)
+  }
 
   const send = (override?: string) => {
     const content = (override ?? draft).trim()
