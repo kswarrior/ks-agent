@@ -289,6 +289,7 @@ export interface RunModeOptions {
   mode: AgentMode
   testFailurePolicy: FailurePolicy
   previewMismatchPolicy: FailurePolicy
+  singleAgentModelId: string
   subagentModels: SubagentModelAssignments
 }
 

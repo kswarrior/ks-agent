@@ -48,6 +48,7 @@ const DEFAULT_RUN_MODE: RunModeOptions = {
   mode: 'single',
   testFailurePolicy: 'autofix',
   previewMismatchPolicy: 'autofix',
+  singleAgentModelId: '',
   subagentModels: { ...DEFAULT_SUBAGENT_MODELS }
 }
 
@@ -64,6 +65,7 @@ function loadRunModeOptions(): RunModeOptions {
       mode: mode === 'multi' ? 'multi' : 'single',
       testFailurePolicy: testPolicy === 'report' ? 'report' : 'autofix',
       previewMismatchPolicy: previewPolicy === 'report' ? 'report' : 'autofix',
+      singleAgentModelId: window.localStorage.getItem('ks.singleAgentModel') ?? '',
       subagentModels
     }
   } catch {
@@ -1465,6 +1467,7 @@ export function ChatView({
 
   const effectiveRunMode = useMemo(() => {
     const subagentModels = { ...DEFAULT_SUBAGENT_MODELS, ...runMode.subagentModels }
+    let singleAgentModelId = runMode.singleAgentModelId ?? ''
     if (models.length > 0) {
       const known = new Set(models.map((model) => model.id))
       for (const role of SUBAGENT_ROLES) {
@@ -1472,8 +1475,11 @@ export function ChatView({
           subagentModels[role] = ''
         }
       }
+      if (singleAgentModelId && !known.has(singleAgentModelId)) {
+        singleAgentModelId = ''
+      }
     }
-    return { ...runMode, subagentModels }
+    return { ...runMode, singleAgentModelId, subagentModels }
   }, [runMode, models])
 
   const contextWindow = models.find((model) => model.id === modelId)?.contextWindow ?? DEFAULT_CONTEXT_WINDOW
@@ -1617,6 +1623,7 @@ export function ChatView({
       window.localStorage.setItem('ks.agentMode', next.mode)
       window.localStorage.setItem('ks.testFailurePolicy', next.testFailurePolicy)
       window.localStorage.setItem('ks.previewMismatchPolicy', next.previewMismatchPolicy)
+      window.localStorage.setItem('ks.singleAgentModel', next.singleAgentModelId ?? '')
       for (const role of SUBAGENT_ROLES) {
         window.localStorage.setItem(
           `ks.subagentModel.${role}`,
