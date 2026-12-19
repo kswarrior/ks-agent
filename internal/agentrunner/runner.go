@@ -185,10 +185,11 @@ func isSubagentRole(role string) bool {
 }
 
 func normalizeAgentMode(value string) string {
-	switch strings.ToLower(strings.TrimSpace(value)) {
+	value = strings.NewReplacer("_", "-", " ", "-").Replace(strings.ToLower(strings.TrimSpace(value)))
+	switch value {
 	case "multi":
 		return "multi"
-	case "parallel", "parallel-subagent", "parallel-subagents", "parallel_subagent", "swarm":
+	case "parallel", "parallel-subagent", "parallel-subagents", "swarm":
 		return "parallel"
 	case "delegate", "delegator", "relay":
 		return "delegate"

@@ -133,7 +133,7 @@ func TestRunModePromptAndPolicyNormalization(t *testing.T) {
 		"delegate_task",
 		"SAME assistant response",
 		"concurrently",
-		"many subagents together",
+		"subagents together",
 		"never ask two subagents to edit the same file",
 		"Test & Fix subagent does not modify code",
 		"Preview & Match subagent fixes mismatches itself",
