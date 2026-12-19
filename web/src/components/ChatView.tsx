@@ -1631,7 +1631,7 @@ export function ChatView({
             </div>
           )}
 
-          {canCompose ? (
+          {canCompose && (
             <div className="composer">
               <textarea
                 ref={composerRef}
@@ -1687,15 +1687,6 @@ export function ChatView({
                   )}
                 </div>
               </div>
-            </div>
-          ) : (
-            <div className="book-reading-note">
-              <span>Reading an earlier prompt. Go to the latest to continue chatting.</span>
-              {latestPromptId && (
-                <button type="button" className="btn small" onClick={() => selectPrompt(latestPromptId)}>
-                  Go to latest
-                </button>
-              )}
             </div>
           )}
             </>

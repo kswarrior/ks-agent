@@ -2199,28 +2199,6 @@ code {
 }
 
 /* -------------------------------------------------------------- composer */
-.book-reading-note {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  width: min(960px, calc(100% - 28px));
-  margin: 0 auto 16px;
-  padding: 10px 14px;
-  border: 1px solid var(--line);
-  border-radius: 14px;
-  background: var(--bg-elev);
-  color: var(--muted);
-  font-size: 12px;
-}
-
-@media (max-width: 640px) {
-  .book-reading-note {
-    align-items: flex-start;
-    flex-direction: column;
-  }
-}
-
 .composer {
   width: min(960px, calc(100% - 28px));
   margin: 0 auto 16px;
