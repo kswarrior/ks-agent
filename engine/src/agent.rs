@@ -1314,22 +1314,14 @@ async fn run_delegate(
                 );
                 let tool_started = util::now_millis();
                 let call_args = tools::parse_arguments(&call.function.arguments);
-                let tool_result =
-                    if subagent_tool_allowed(&role, params, &call.function.name) {
-                        tools::execute(
-                            engine,
-                            &tool_ctx,
-                            &call.function.name,
-                            &call_args,
-                            cancel,
-                        )
-                        .await
-                    } else {
-                        ToolResult::fail(format!(
-                            "Tool {} is not available to the {} subagent under the current policy",
-                            call.function.name, role
-                        ))
-                    };
+                let tool_result = if subagent_tool_allowed(&role, params, &call.function.name) {
+                    tools::execute(engine, &tool_ctx, &call.function.name, &call_args, cancel).await
+                } else {
+                    ToolResult::fail(format!(
+                        "Tool {} is not available to the {} subagent under the current policy",
+                        call.function.name, role
+                    ))
+                };
                 engine.emit(
                     &params.run_id,
                     json!({
@@ -1379,9 +1371,7 @@ async fn run_delegate(
     }
 
     let summary = if last_text.is_empty() {
-        format!(
-            "Subagent {role} stopped after {max_steps} steps without finishing"
-        )
+        format!("Subagent {role} stopped after {max_steps} steps without finishing")
     } else {
         format!(
             "Subagent {role} stopped after {max_steps} steps without finishing. Last output:\n{last_text}"

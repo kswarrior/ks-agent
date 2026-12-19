@@ -344,7 +344,7 @@ func (s *Server) postMessage(w http.ResponseWriter, r *http.Request) {
 		ModelOverride: modelOverride, ProviderOverride: providerOverride,
 		AgentMode: strVal(body["mode"]), TestFailurePolicy: strVal(body["testFailurePolicy"]),
 		PreviewMismatchPolicy: strVal(body["previewMismatchPolicy"]),
-		SubagentModels:       subagentModels,
+		SubagentModels:        subagentModels,
 	})
 	if err != nil {
 		writeError(w, err)
