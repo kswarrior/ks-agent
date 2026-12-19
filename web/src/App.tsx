@@ -564,11 +564,12 @@ export default function App() {
         const onEvent = (event: AgentEvent) => {
           if (!subscription.cancelled) handleEvent(event)
         }
-        let subscribed = false
-        for (let attempt = 0; attempt < 8 && !subscribed; attempt++) {
+        let finished = false
+        for (let attempt = 0; attempt < 8 && !finished; attempt++) {
           if (subscription.cancelled || controller.signal.aborted) return
-          subscribed = await api.streamChatEvents(chatId, onEvent, controller.signal)
-          if (!subscribed) await new Promise((resolve) => setTimeout(resolve, 250))
+          const status = await api.pollChatEvents(chatId, onEvent, controller.signal)
+          if (status === 'active') finished = true
+          else await new Promise((resolve) => setTimeout(resolve, 250))
         }
       } catch (caught) {
         if (!subscription.cancelled && !controller.signal.aborted) {

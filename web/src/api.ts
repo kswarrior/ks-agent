@@ -255,52 +255,48 @@ export const startChatRun = (
 export const getChatRun = (chatId: string) =>
   req<{ active: boolean }>(`/api/chats/${chatId}/run`)
 
-export async function streamChatEvents(
+export type ChatEventsPollStatus = 'active' | 'gone'
+
+/**
+ * Subscribes to live run events via JSON long polling. Each request blocks on
+ * the server until new events arrive (or the run finishes) and then completes
+ * as a short response, so proxies that buffer streaming bodies (e.g. the
+ * Cloudflare quick tunnel this app may be served behind) still deliver events
+ * in real time. Returns 'gone' when no run exists for the chat, 'active' once
+ * the run finished and all events were delivered.
+ */
+export async function pollChatEvents(
   chatId: string,
   onEvent: (event: AgentEvent) => void,
   signal: AbortSignal
-): Promise<boolean> {
-  const res = await fetch(`/api/chats/${chatId}/events`, {
-    signal,
-    cache: 'no-store',
-    headers: { accept: 'text/event-stream' }
-  })
-  if (res.status === 404) return false
-  if (!res.ok) {
-    let message = `Request failed (${res.status})`
-    try {
-      const data = (await res.json()) as { error?: string }
-      if (data.error) message = data.error
-    } catch {
-      // ignore
-    }
-    throw new Error(message)
-  }
-  if (!res.body) throw new Error('Streaming is not supported by this browser')
-
-  const reader = res.body.getReader()
-  const decoder = new TextDecoder()
-  let buffer = ''
+): Promise<ChatEventsPollStatus> {
+  let index = 0
   for (;;) {
-    const chunk = await reader.read()
-    if (chunk.done) break
-    buffer += decoder.decode(chunk.value, { stream: true })
-    let newline = buffer.indexOf('\n')
-    while (newline !== -1) {
-      const line = buffer.slice(0, newline).replace(/\r$/, '')
-      buffer = buffer.slice(newline + 1)
-      newline = buffer.indexOf('\n')
-      if (!line.startsWith('data:')) continue
-      const data = line.slice(5).trim()
-      if (!data) continue
+    const res = await fetch(`/api/chats/${chatId}/events-poll?index=${index}`, {
+      signal,
+      cache: 'no-store',
+      headers: { accept: 'application/json' }
+    })
+    if (res.status === 404) return 'gone'
+    if (!res.ok) {
+      let message = `Request failed (${res.status})`
       try {
-        onEvent(JSON.parse(data) as AgentEvent)
+        const data = (await res.json()) as { error?: string }
+        if (data.error) message = data.error
       } catch {
-        // ignore malformed frame
+        // ignore
       }
+      throw new Error(message)
     }
+    const data = (await res.json()) as {
+      events?: AgentEvent[]
+      index?: number
+      done?: boolean
+    }
+    for (const event of data.events ?? []) onEvent(event)
+    if (typeof data.index === 'number' && data.index >= index) index = data.index
+    if (data.done) return 'active'
   }
-  return true
 }
 
 export const listProviders = () => req<ProviderPublic[]>('/api/providers')
