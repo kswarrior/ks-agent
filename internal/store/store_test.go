@@ -64,6 +64,64 @@ func TestProjectChatMessageFlow(t *testing.T) {
 	}
 }
 
+func TestDeletePromptMessagesRemovesOnlyThatTurnAndSummary(t *testing.T) {
+	st := testStore(t)
+	project, err := st.CreateProject("demo", filepath.Join(st.cfg.Root, "demo"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	chat, err := st.CreateChat(project.ID, "New chat", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	firstUser, err := st.InsertMessage(model.Message{ChatID: chat.ID, Role: "user", Content: "first"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.InsertMessage(model.Message{ChatID: chat.ID, Role: "assistant", Content: "first reply"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.InsertMessage(model.Message{ChatID: chat.ID, Role: "tool", Content: "tool result", ToolCallID: strPtr("call_1")}); err != nil {
+		t.Fatal(err)
+	}
+	secondUser, err := st.InsertMessage(model.Message{ChatID: chat.ID, Role: "user", Content: "second"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.InsertMessage(model.Message{ChatID: chat.ID, Role: "assistant", Content: "second reply"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.SaveChatSummary(model.ChatSummary{ChatID: chat.ID, Summary: "old handoff", CoveredMessageID: secondUser.ID}); err != nil {
+		t.Fatal(err)
+	}
+	deleted, err := st.DeletePromptMessages(chat.ID, firstUser.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if deleted != 3 {
+		t.Fatalf("deleted = %d, want 3", deleted)
+	}
+	messages, err := st.ListMessages(chat.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(messages) != 2 || messages[0].ID != secondUser.ID || messages[1].Content != "second reply" {
+		t.Fatalf("remaining messages = %#v", messages)
+	}
+	summary, err := st.GetChatSummary(chat.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if summary != nil {
+		t.Fatalf("expected summary to be cleared, got %#v", summary)
+	}
+	if _, err := st.DeletePromptMessages(chat.ID, firstUser.ID); err == nil {
+		t.Fatal("expected deleting a missing prompt to fail")
+	}
+}
+
+func strPtr(value string) *string { return &value }
+
 func TestProvidersModelsAndKnowledge(t *testing.T) {
 	st := testStore(t)
 	provider, err := st.CreateProvider("mock", "http://127.0.0.1:1/v1", "secret")
