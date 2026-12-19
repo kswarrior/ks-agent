@@ -25,7 +25,7 @@ import {
   toolLabel
 } from '../toolDisplay'
 import { formatDuration } from '../format'
-import { AgentModeMenu } from './AgentModeMenu'
+import { AgentModeMenu, AgentModeSubpage } from './AgentModeMenu'
 import { ChatExtensionsMenu } from './ChatExtensionsMenu'
 import { Markdown } from './Markdown'
 import { MessageFooter } from './MessageFooter'
@@ -1193,6 +1193,7 @@ export function ChatView({
   const [deleteError, setDeleteError] = useState<string | null>(null)
   const [summaryPageOpen, setSummaryPageOpen] = useState(false)
   const [summaryStopConfirm, setSummaryStopConfirm] = useState(false)
+  const [agentModePageOpen, setAgentModePageOpen] = useState(false)
   const bottomRef = useRef<HTMLDivElement | null>(null)
   const messagesRef = useRef<HTMLDivElement | null>(null)
   const stickToBottomRef = useRef(true)
@@ -1221,6 +1222,7 @@ export function ChatView({
     setDeletingPrompt(false)
     setSummaryPageOpen(false)
     setSummaryStopConfirm(false)
+    setAgentModePageOpen(false)
     pendingPromptScrollRef.current = null
     lastLatestPromptRef.current = null
   }, [chat?.id])
@@ -1429,7 +1431,15 @@ export function ChatView({
   }, [tabMenu])
 
   useEffect(() => {
-    if (!promptPageOpen && !deleteTarget && !tabMenu && !summaryPageOpen && !summaryStopConfirm) return
+    if (
+      !promptPageOpen &&
+      !deleteTarget &&
+      !tabMenu &&
+      !summaryPageOpen &&
+      !summaryStopConfirm &&
+      !agentModePageOpen
+    )
+      return
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key !== 'Escape') return
       if (tabMenu) {
@@ -1450,11 +1460,23 @@ export function ChatView({
         setSummaryPageOpen(false)
         return
       }
+      if (agentModePageOpen) {
+        setAgentModePageOpen(false)
+        return
+      }
       setPromptPageOpen(false)
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [promptPageOpen, deleteTarget, deleteOrigin, tabMenu, summaryPageOpen, summaryStopConfirm])
+  }, [
+    promptPageOpen,
+    deleteTarget,
+    deleteOrigin,
+    tabMenu,
+    summaryPageOpen,
+    summaryStopConfirm,
+    agentModePageOpen
+  ])
 
   const persistedToolCallIds = useMemo(() => {
     const ids = new Set<string>()
@@ -1532,6 +1554,7 @@ export function ChatView({
     setDeleteError(null)
     setSummaryPageOpen(false)
     setSummaryStopConfirm(false)
+    setAgentModePageOpen(false)
     setPromptPageOpen(false)
     setActivePromptId(id)
     pendingPromptScrollRef.current = id
@@ -1544,7 +1567,18 @@ export function ChatView({
     setDeleteError(null)
     setPromptPageOpen(false)
     setSummaryStopConfirm(false)
+    setAgentModePageOpen(false)
     setSummaryPageOpen((open) => !open)
+  }
+
+  const toggleAgentModePage = () => {
+    setTabMenu(null)
+    setDeleteTarget(null)
+    setDeleteError(null)
+    setPromptPageOpen(false)
+    setSummaryPageOpen(false)
+    setSummaryStopConfirm(false)
+    setAgentModePageOpen((open) => !open)
   }
 
   const runGenerateSummary = async (stopRun: boolean) => {
@@ -1583,6 +1617,7 @@ export function ChatView({
     setDeleteError(null)
     setSummaryPageOpen(false)
     setSummaryStopConfirm(false)
+    setAgentModePageOpen(false)
     setDeleteOrigin(origin)
     setDeleteTarget(tab)
   }
@@ -1916,6 +1951,7 @@ export function ChatView({
                 setDeleteError(null)
                 setSummaryPageOpen(false)
                 setSummaryStopConfirm(false)
+                setAgentModePageOpen(false)
                 if (promptPageOpen) {
                   setPromptPageOpen(false)
                 } else {
