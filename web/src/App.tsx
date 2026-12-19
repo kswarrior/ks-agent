@@ -1024,7 +1024,10 @@ export default function App() {
       if (activeChatIdRef.current !== chatId) return
       await refreshChatExtensions(chatId)
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : String(caught))
+      if (activeChatIdRef.current === chatId) {
+        setError(caught instanceof Error ? caught.message : String(caught))
+      }
+      throw caught
     }
   }
 
