@@ -361,6 +361,7 @@ export function PreviewWindow({
     } else {
       setCustomUrl(url.toString())
     }
+    setPickMode(false)
     setIframeKey((key) => key + 1)
   }
 
@@ -622,7 +623,10 @@ export function PreviewWindow({
           </button>
           <button
             className="preview-window-btn"
-            onClick={() => setIframeKey((key) => key + 1)}
+            onClick={() => {
+              setPickMode(false)
+              setIframeKey((key) => key + 1)
+            }}
             disabled={!frameUrl}
             title="Reload preview"
             aria-label="Reload preview"
@@ -631,7 +635,10 @@ export function PreviewWindow({
           </button>
           <button
             className="preview-window-btn"
-            onClick={() => setMinimized(true)}
+            onClick={() => {
+              setPickMode(false)
+              setMinimized(true)
+            }}
             title="Minimize"
             aria-label="Minimize preview"
           >
@@ -694,6 +701,32 @@ export function PreviewWindow({
                 />
               </span>
             )}
+            <button
+              type="button"
+              className={`preview-link-btn preview-pick-btn${pickMode ? ' active' : ''}`}
+              onClick={() => setPickMode((value) => !value)}
+              disabled={pickDisabled && !pickMode}
+              aria-pressed={pickMode}
+              title={
+                pickDisabled && !pickMode
+                  ? pickDisabledReason
+                  : pickMode
+                    ? 'Cancel element selection'
+                    : 'Pick an element in the preview to tell AI what to change'
+              }
+            >
+              <svg className="preview-pick-icon" viewBox="0 0 16 16" width="12" height="12" aria-hidden="true">
+                <circle cx="8" cy="8" r="3.25" fill="none" stroke="currentColor" strokeWidth="1.3" />
+                <path
+                  d="M8 1v2.6M8 12.4V15M1 8h2.6M12.4 8H15"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.3"
+                  strokeLinecap="round"
+                />
+              </svg>
+              {pickMode ? 'Picking…' : 'Pick element'}
+            </button>
             <button className="preview-link-btn" onClick={() => setShowLogs((value) => !value)}>
               {showLogs ? 'Hide logs' : 'Logs'}
             </button>
@@ -712,6 +745,18 @@ export function PreviewWindow({
             )}
           </div>
 
+          {pickMode && (
+            <div className="preview-pick-bar" role="status">
+              <span className="preview-pick-pulse" aria-hidden="true" />
+              <span className="preview-pick-text">
+                Click any element in the preview, then describe what AI should change.
+              </span>
+              <button type="button" className="preview-pick-cancel" onClick={() => setPickMode(false)}>
+                Cancel
+              </button>
+            </div>
+          )}
+
           {visibleError && <div className="preview-error">{visibleError}</div>}
 
           <div className={`preview-view${activeSize ? ' device' : ''}`}>
@@ -720,19 +765,23 @@ export function PreviewWindow({
                 <div className="preview-device" style={{ width: activeSize.width, height: activeSize.height }}>
                   <iframe
                     key={`${frameUrl}:${iframeKey}`}
+                    ref={frameRef}
                     className="preview-frame"
                     src={frameUrl}
                     title={`${project.name} app preview`}
                     allow="clipboard-read; clipboard-write; fullscreen"
+                    onLoad={() => postPickState(pickMode)}
                   />
                 </div>
               ) : (
                 <iframe
                   key={`${frameUrl}:${iframeKey}`}
+                  ref={frameRef}
                   className="preview-frame"
                   src={frameUrl}
                   title={`${project.name} app preview`}
                   allow="clipboard-read; clipboard-write; fullscreen"
+                  onLoad={() => postPickState(pickMode)}
                 />
               )
             ) : (

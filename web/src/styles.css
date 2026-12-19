@@ -5649,6 +5649,80 @@ code {
   color: #ffb3b3;
 }
 
+.preview-pick-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 7px;
+  border: 1px solid transparent;
+  white-space: nowrap;
+}
+
+.preview-pick-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.preview-pick-btn.active {
+  border-color: rgba(76, 154, 255, 0.55);
+  background: rgba(76, 154, 255, 0.18);
+  color: #dbe8ff;
+}
+
+.preview-pick-btn.active:hover:not(:disabled) {
+  background: rgba(76, 154, 255, 0.28);
+  color: #ffffff;
+}
+
+.preview-pick-icon {
+  display: block;
+  flex: 0 0 auto;
+}
+
+.preview-pick-bar {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 30px;
+  padding: 4px 10px;
+  border-bottom: 1px solid rgba(76, 154, 255, 0.28);
+  background: rgba(76, 154, 255, 0.09);
+  color: #b9d4ff;
+  font-size: 11px;
+}
+
+.preview-pick-pulse {
+  flex: 0 0 auto;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #4c9aff;
+  box-shadow: 0 0 0 3px rgba(76, 154, 255, 0.18);
+  animation: preview-pulse 1.1s ease-in-out infinite;
+}
+
+.preview-pick-text {
+  flex: 1;
+  min-width: 0;
+}
+
+.preview-pick-cancel {
+  flex: 0 0 auto;
+  padding: 2px 7px;
+  border: 1px solid rgba(76, 154, 255, 0.35);
+  border-radius: 6px;
+  background: transparent;
+  color: #dbe8ff;
+  font-size: 10.5px;
+  cursor: pointer;
+}
+
+.preview-pick-cancel:hover {
+  background: rgba(76, 154, 255, 0.18);
+  color: #ffffff;
+}
+
 .preview-error {
   flex: 0 0 auto;
   padding: 6px 12px;
