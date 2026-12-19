@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	_ "embed"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -475,10 +476,17 @@ type proxyHandler struct {
 }
 
 var (
-	tagAttrRE = regexp.MustCompile(`(?i)((?:src|href|action|poster)\s*=\s*["'])/([^/])`)
-	cssURLRE  = regexp.MustCompile(`url\((['"]?)/([^/])`)
-	baseTagRE = regexp.MustCompile(`(?i)<base\s[^>]*>`)
+	tagAttrRE  = regexp.MustCompile(`(?i)((?:src|href|action|poster)\s*=\s*["'])/([^/])`)
+	cssURLRE   = regexp.MustCompile(`url\((['"]?)/([^/])`)
+	baseTagRE  = regexp.MustCompile(`(?i)<base\s[^>]*>`)
+	headOpenRE = regexp.MustCompile(`(?is)<head(?:\s[^>]*)?>`)
+	htmlOpenRE = regexp.MustCompile(`(?is)<html(?:\s[^>]*)?>`)
 )
+
+const pickerScriptPath = "/__ks-preview-picker.js"
+
+//go:embed picker.js
+var pickerScript []byte
 
 func (h *proxyHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	path := r.URL.Path
@@ -491,6 +499,12 @@ func (h *proxyHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			projectID, rest = rest, "/"
 		}
 		path = rest
+	}
+	if path == pickerScriptPath {
+		w.Header().Set("Content-Type", "application/javascript; charset=utf-8")
+		w.Header().Set("Cache-Control", "no-store")
+		_, _ = w.Write(pickerScript)
+		return
 	}
 	s, targetPort, ok := h.manager.Session(projectID)
 	if !ok {
@@ -542,8 +556,15 @@ func rewriteHTML(html, prefix string) string {
 	html = baseTagRE.ReplaceAllString(html, "")
 	html = tagAttrRE.ReplaceAllString(html, "${1}"+prefix+"/${2}")
 	html = cssURLRE.ReplaceAllString(html, "url(${1}"+prefix+"/${2}")
-	inject := `<base href="` + prefix + `/"><script>(function(){var p="` + prefix + `";var f=window.fetch;window.fetch=function(u,o){if(typeof u==="string"&&u.charAt(0)==="/"&&u.indexOf(p+"/")!==0)u=p+u;return f.call(this,u,o)};var W=window.WebSocket;window.WebSocket=function(u,o){if(typeof u==="string"&&u.charAt(0)==="/")u=(location.protocol==="https:"?"wss:":"ws:")+"//"+location.host+p+u;return new W(u,o)};window.WebSocket.prototype=W.prototype})()</script>`
-	return strings.Replace(html, "<head>", "<head>"+inject, 1)
+	inject := `<base href="` + prefix + `/"><script>(function(){var p="` + prefix + `";var f=window.fetch;window.fetch=function(u,o){if(typeof u==="string"&&u.charAt(0)==="/"&&u.indexOf(p+"/")!==0)u=p+u;return f.call(this,u,o)};var W=window.WebSocket;window.WebSocket=function(u,o){if(typeof u==="string"&&u.charAt(0)==="/")u=(location.protocol==="https:"?"wss:":"ws:")+"//"+location.host+p+u;return new W(u,o)};window.WebSocket.prototype=W.prototype})()</script>` +
+		`<script src="` + prefix + pickerScriptPath + `" data-ks-prefix="` + prefix + `" defer></script>`
+	if loc := headOpenRE.FindStringIndex(html); loc != nil {
+		return html[:loc[1]] + inject + html[loc[1]:]
+	}
+	if loc := htmlOpenRE.FindStringIndex(html); loc != nil {
+		return html[:loc[1]] + inject + html[loc[1]:]
+	}
+	return inject + html
 }
 
 func rewriteCSS(css, prefix string) string {
