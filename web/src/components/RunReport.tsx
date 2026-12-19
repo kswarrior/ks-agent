@@ -367,6 +367,8 @@ export function RunReport({
   busy = false,
   defaultOpen = true,
   compact = false,
+  active = false,
+  onOpenChange,
   children
 }: {
   report: RunReportData
@@ -376,6 +378,8 @@ export function RunReport({
   busy?: boolean
   defaultOpen?: boolean
   compact?: boolean
+  active?: boolean
+  onOpenChange?: (open: boolean) => void
   children?: ReactNode
 }) {
   const [open, setOpen] = useState(defaultOpen)
@@ -394,9 +398,13 @@ export function RunReport({
 
   return (
     <details
-      className={`run-report${report.status === 'stopped' ? ' stopped' : ''}${report.kind === 'chat' ? ' chat' : ''}${compact ? ' compact' : ''}`}
+      className={`run-report${report.status === 'stopped' ? ' stopped' : ''}${report.kind === 'chat' ? ' chat' : ''}${compact ? ' compact' : ''}${active ? ' active' : ''}`}
       open={open}
-      onToggle={(event) => setOpen(event.currentTarget.open)}
+      onToggle={(event) => {
+        const next = event.currentTarget.open
+        setOpen(next)
+        onOpenChange?.(next)
+      }}
     >
       <summary className="run-report-head">
         <span className="run-report-badge" aria-hidden="true">
