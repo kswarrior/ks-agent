@@ -784,6 +784,7 @@ export default function App() {
       detachRun()
       setMessages([])
       setLive(null)
+      setSubagentRecords({})
       setSteps([])
       setQuestions([])
       setStreaming(false)
