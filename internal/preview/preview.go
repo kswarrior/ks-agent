@@ -476,11 +476,12 @@ type proxyHandler struct {
 }
 
 var (
-	tagAttrRE  = regexp.MustCompile(`(?i)((?:src|href|action|poster)\s*=\s*["'])/([^/])`)
-	cssURLRE   = regexp.MustCompile(`url\((['"]?)/([^/])`)
-	baseTagRE  = regexp.MustCompile(`(?i)<base\s[^>]*>`)
-	headOpenRE = regexp.MustCompile(`(?is)<head(?:\s[^>]*)?>`)
-	htmlOpenRE = regexp.MustCompile(`(?is)<html(?:\s[^>]*)?>`)
+	tagAttrRE    = regexp.MustCompile(`(?i)((?:src|href|action|poster)\s*=\s*["'])/([^/])`)
+	cssURLRE     = regexp.MustCompile(`url\((['"]?)/([^/])`)
+	baseTagRE    = regexp.MustCompile(`(?i)<base\s[^>]*>`)
+	headOpenRE   = regexp.MustCompile(`(?is)<head(?:\s[^>]*)?>`)
+	htmlOpenRE   = regexp.MustCompile(`(?is)<html(?:\s[^>]*)?>`)
+	doctypeTagRE = regexp.MustCompile(`(?is)<!doctype[^>]*>`)
 )
 
 const pickerScriptPath = "/__ks-preview-picker.js"
@@ -521,6 +522,9 @@ func (h *proxyHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		req.URL.RawQuery = r.URL.RawQuery
 		req.Host = fmt.Sprintf("127.0.0.1:%d", targetPort)
 		req.Header.Set("X-Forwarded-Prefix", prefix)
+		// Let Go negotiate and transparently decompress gzip so HTML/CSS
+		// rewriting and picker script injection always see plain text.
+		req.Header.Del("Accept-Encoding")
 	}
 	proxy.ModifyResponse = func(resp *http.Response) error {
 		if loc := resp.Header.Get("Location"); strings.HasPrefix(loc, "/") && !strings.HasPrefix(loc, "//") {
@@ -562,6 +566,9 @@ func rewriteHTML(html, prefix string) string {
 		return html[:loc[1]] + inject + html[loc[1]:]
 	}
 	if loc := htmlOpenRE.FindStringIndex(html); loc != nil {
+		return html[:loc[1]] + inject + html[loc[1]:]
+	}
+	if loc := doctypeTagRE.FindStringIndex(html); loc != nil {
 		return html[:loc[1]] + inject + html[loc[1]:]
 	}
 	return inject + html

@@ -435,6 +435,7 @@
     drawHighlight(el)
     positionCard(el)
     try {
+      window.focus()
       cardInput.focus({ preventScroll: true })
     } catch (err) {
       cardInput.focus()
