@@ -228,11 +228,13 @@ export function AgentModeSubpage({
                 ariaLabel="Single agent model"
               />
             </div>
-            <div className={`agent-model-row main ${multiMode ? '' : 'is-disabled'}`}>
+            <div className={`agent-model-row main ${teamMode ? '' : 'is-disabled'}`}>
               <div className="agent-model-meta">
                 <span className="agent-role-tag main">Main Agent</span>
                 <span className="agent-role-desc">
-                  Orchestrates the run and reviews subagent reports.
+                  {delegateMode
+                    ? 'Chats with you and forwards work to subagents; never edits or runs tools itself.'
+                    : 'Orchestrates the run and reviews subagent reports.'}
                 </span>
               </div>
               <ModelSelect
@@ -241,7 +243,7 @@ export function AgentModeSubpage({
                 models={models}
                 onChange={onModelChange}
                 placeholder="Select model"
-                disabled={models.length === 0 || !multiMode}
+                disabled={models.length === 0 || !teamMode}
                 ariaLabel="Main agent model"
               />
             </div>
@@ -251,7 +253,7 @@ export function AgentModeSubpage({
                 stored && models.some((model) => model.id === stored) ? stored : ''
               return (
                 <div
-                  className={`agent-model-row ${item.role} ${multiMode ? '' : 'is-disabled'}`}
+                  className={`agent-model-row ${item.role} ${teamMode ? '' : 'is-disabled'}`}
                   key={item.role}
                 >
                   <div className="agent-model-meta">
@@ -266,7 +268,7 @@ export function AgentModeSubpage({
                     placeholder="Same as main agent"
                     allowEmpty
                     emptyLabel="Same as main agent"
-                    disabled={models.length === 0 || !multiMode}
+                    disabled={models.length === 0 || !teamMode}
                     ariaLabel={`${item.label} model`}
                   />
                 </div>
@@ -274,20 +276,22 @@ export function AgentModeSubpage({
             })}
           </div>
           <p className="agent-policy-note">
-            {multiMode
+            {singleMode
               ? 'The Single Agent model applies when Single Agent mode is selected.'
-              : 'Subagent models and failure policies apply in Multi-Agent mode.'}
+              : delegateMode
+                ? 'In Delegator mode the main agent only talks and delegates; subagents do all project work.'
+                : 'Subagent models and failure policies apply in Multi-Agent mode.'}
           </p>
         </div>
 
-        <div className={`agent-policy-section ${multiMode ? '' : 'is-disabled'}`}>
+        <div className={`agent-policy-section ${teamMode ? '' : 'is-disabled'}`}>
           <div className="agent-mode-section-title">If a test fails</div>
           <div className="agent-policy-toggle" role="group" aria-label="Test failure policy">
             <button
               type="button"
               className={value.testFailurePolicy === 'autofix' ? 'active' : ''}
               aria-pressed={value.testFailurePolicy === 'autofix'}
-              disabled={!multiMode}
+              disabled={!teamMode}
               onClick={() => setTestPolicy('autofix')}
             >
               Fix it itself
@@ -296,7 +300,7 @@ export function AgentModeSubpage({
               type="button"
               className={value.testFailurePolicy === 'report' ? 'active' : ''}
               aria-pressed={value.testFailurePolicy === 'report'}
-              disabled={!multiMode}
+              disabled={!teamMode}
               onClick={() => setTestPolicy('report')}
             >
               Report to main agent
@@ -305,14 +309,14 @@ export function AgentModeSubpage({
           <p className="agent-policy-note">{TEST_POLICY_TEXT[value.testFailurePolicy]}</p>
         </div>
 
-        <div className={`agent-policy-section ${multiMode ? '' : 'is-disabled'}`}>
+        <div className={`agent-policy-section ${teamMode ? '' : 'is-disabled'}`}>
           <div className="agent-mode-section-title">If the preview does not match</div>
           <div className="agent-policy-toggle" role="group" aria-label="Preview mismatch policy">
             <button
               type="button"
               className={value.previewMismatchPolicy === 'autofix' ? 'active' : ''}
               aria-pressed={value.previewMismatchPolicy === 'autofix'}
-              disabled={!multiMode}
+              disabled={!teamMode}
               onClick={() => setPreviewPolicy('autofix')}
             >
               Fix it itself
@@ -321,7 +325,7 @@ export function AgentModeSubpage({
               type="button"
               className={value.previewMismatchPolicy === 'report' ? 'active' : ''}
               aria-pressed={value.previewMismatchPolicy === 'report'}
-              disabled={!multiMode}
+              disabled={!teamMode}
               onClick={() => setPreviewPolicy('report')}
             >
               Report to main agent

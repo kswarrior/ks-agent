@@ -185,10 +185,14 @@ func isSubagentRole(role string) bool {
 }
 
 func normalizeAgentMode(value string) string {
-	if strings.EqualFold(strings.TrimSpace(value), "multi") {
+	switch strings.ToLower(strings.TrimSpace(value)) {
+	case "multi":
 		return "multi"
+	case "delegate", "delegator", "relay":
+		return "delegate"
+	default:
+		return "single"
 	}
-	return "single"
 }
 
 func normalizeFailurePolicy(value string) string {
@@ -201,6 +205,7 @@ func normalizeFailurePolicy(value string) string {
 }
 
 func runModePrompt(mode, testPolicy, previewPolicy string) string {
+	mode = normalizeAgentMode(mode)
 	testPolicy = normalizeFailurePolicy(testPolicy)
 	previewPolicy = normalizeFailurePolicy(previewPolicy)
 	testBehavior := "the Test & Fix subagent fixes failures itself (up to 3 attempts) and reports only unresolved failures to you"
@@ -211,7 +216,23 @@ func runModePrompt(mode, testPolicy, previewPolicy string) string {
 	if previewPolicy == "report" {
 		previewBehavior = "the Preview & Match subagent does not modify code; it reports exact mismatches with evidence to you and you decide what to do"
 	}
-	if normalizeAgentMode(mode) != "multi" {
+	if mode == "delegate" {
+		return fmt.Sprintf(`## Agent mode: Delegator
+You are the MAIN AGENT in Delegator mode: a conversation partner and pure delegator. You must NOT inspect files, edit code, run commands, use the preview, or do any project work yourself. The only tools available to you are delegate_task (to hand work to specialist subagents) and ask_question (to talk with the user).
+
+Your job:
+1. Read the user's prompt. If it is small talk or something you can answer from the conversation, answer briefly yourself.
+2. For any task or request that needs project work, immediately forward the user's prompt to a subagent with delegate_task. Do not just describe a plan and stop; the subagent must receive the actual task.
+3. Put the user's full request, relevant paths or context, and clear acceptance criteria in the task field so the subagent can work without asking follow-up questions.
+4. Choose the best role: explore for read-only reconnaissance, execute for code changes, test for verification, preview for live UI checks, general for mixed or unclear work.
+5. For non-trivial coding, feature, bug-fix or UI work, delegate a sequence: explore first when context is missing, then execute, then test, and preview for web/UI work. You may skip a stage only for trivial tasks.
+6. Review each subagent report. If the result is incomplete or failed, delegate a corrected follow-up task. Then summarize the outcome for the user in plain language.
+
+Policies:
+- If tests fail: %s.
+- If the preview does not match: %s.`, testBehavior, previewBehavior)
+	}
+	if mode != "multi" {
 		return "## Agent mode: Single Agent\nYou are the only agent for this run. Handle the task end to end yourself: inspect, edit, test and verify."
 	}
 	return fmt.Sprintf(`## Agent mode: Multi-Agent

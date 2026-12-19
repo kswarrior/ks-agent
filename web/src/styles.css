@@ -2725,6 +2725,16 @@ code {
   border-color: var(--green);
 }
 
+.agent-mode-btn.delegate {
+  border-color: rgba(213, 168, 255, 0.45);
+  background: rgba(213, 168, 255, 0.08);
+}
+
+.agent-mode-btn.delegate:hover:not(:disabled),
+.agent-mode-btn.delegate.open {
+  border-color: #d5a8ff;
+}
+
 .agent-mode-btn:disabled {
   opacity: 0.55;
   cursor: not-allowed;
@@ -2746,6 +2756,10 @@ code {
 
 .agent-mode-btn.multi .agent-mode-value {
   color: var(--green);
+}
+
+.agent-mode-btn.delegate .agent-mode-value {
+  color: #d5a8ff;
 }
 
 .agent-mode-caret {
@@ -2825,7 +2839,7 @@ code {
 
 .agent-mode-options {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(3, 1fr);
   gap: 8px;
   padding: 10px 0;
 }

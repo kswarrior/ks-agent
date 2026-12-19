@@ -53,6 +53,12 @@ func TestRunModePromptAndPolicyNormalization(t *testing.T) {
 	if got := normalizeAgentMode(" MULTI "); got != "multi" {
 		t.Fatalf("normalizeAgentMode(MULTI) = %q", got)
 	}
+	if got := normalizeAgentMode(" Delegator "); got != "delegate" {
+		t.Fatalf("normalizeAgentMode(Delegator) = %q", got)
+	}
+	if got := normalizeAgentMode("relay"); got != "delegate" {
+		t.Fatalf("normalizeAgentMode(relay) = %q", got)
+	}
 	if got := normalizeAgentMode("anything"); got != "single" {
 		t.Fatalf("normalizeAgentMode fallback = %q", got)
 	}
@@ -93,6 +99,24 @@ func TestRunModePromptAndPolicyNormalization(t *testing.T) {
 	}
 	if !strings.Contains(multiReport, "Preview & Match subagent fixes mismatches itself") {
 		t.Fatalf("multi report prompt missing preview autofix policy:\n%s", multiReport)
+	}
+
+	delegate := runModePrompt("delegate", "autofix", "autofix")
+	for _, want := range []string{
+		"Delegator",
+		"must NOT inspect files",
+		"delegate_task",
+		"ask_question",
+		"forward the user's prompt",
+		"Test & Fix subagent fixes failures itself",
+		"Preview & Match subagent fixes mismatches itself",
+	} {
+		if !strings.Contains(delegate, want) {
+			t.Fatalf("delegate prompt missing %q:\n%s", want, delegate)
+		}
+	}
+	if strings.Contains(delegate, "You are the only agent") {
+		t.Fatalf("delegate prompt should not tell the main agent to do the work:\n%s", delegate)
 	}
 }
 

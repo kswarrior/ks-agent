@@ -390,12 +390,26 @@ pub async fn run(
         project_id: params.project_id.clone(),
         project_path: params.project_path.clone(),
     };
-    let multi_agent = params.agent_mode.eq_ignore_ascii_case("multi");
-    let mut tool_defs = tools::defs();
-    if multi_agent {
+    let multi_agent = params.agent_mode.trim().eq_ignore_ascii_case("multi");
+    let delegate_mode = matches!(
+        params.agent_mode.trim().to_ascii_lowercase().as_str(),
+        "delegate" | "delegator" | "relay"
+    );
+    let team_mode = multi_agent || delegate_mode;
+    let mut tool_defs = if delegate_mode {
+        tools::defs()
+            .into_iter()
+            .filter(|def| tool_def_name(def) == "ask_question")
+            .collect()
+    } else {
+        tools::defs()
+    };
+    if team_mode {
         tool_defs.push(tools::delegate_def());
     }
-    tool_defs.extend(params.mcp_tools.clone());
+    if !delegate_mode {
+        tool_defs.extend(params.mcp_tools.clone());
+    }
 
     let mut messages = match prepare_context(
         &engine,
@@ -645,11 +659,18 @@ pub async fn run(
                 let started = util::now_millis();
                 let args = tools::parse_arguments(&call.function.arguments);
                 let tool_result = if call.function.name == "delegate_task" {
-                    if multi_agent {
+                    if team_mode {
                         run_delegate(&engine, &params, &mut cancel, &args, &call.id).await
                     } else {
-                        ToolResult::fail("delegate_task is only available in Multi-Agent mode")
+                        ToolResult::fail(
+                            "delegate_task is only available in Multi-Agent or Delegator mode",
+                        )
                     }
+                } else if delegate_mode && call.function.name != "ask_question" {
+                    ToolResult::fail(format!(
+                        "Delegator mode: the main agent cannot use {} itself. Hand the work to a subagent with delegate_task instead.",
+                        call.function.name
+                    ))
                 } else {
                     tools::execute(&engine, &tool_ctx, &call.function.name, &args, &mut cancel)
                         .await
