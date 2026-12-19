@@ -1693,6 +1693,35 @@ export function ChatView({
     return ids
   }, [messages])
 
+  const recordsByParentCallId = useMemo(() => {
+    const map = new Map<string, SubagentRecord>()
+    for (const record of Object.values(subagentRecords)) {
+      if (record.parentCallId) map.set(record.parentCallId, record)
+    }
+    return map
+  }, [subagentRecords])
+
+  const subagentPageData = useMemo(() => {
+    if (!subagentPageCallId) return null
+    for (const message of messages) {
+      if (message.role !== 'assistant' || !message.toolCalls) continue
+      const call = message.toolCalls.find((entry) => entry.id === subagentPageCallId)
+      if (!call) continue
+      return {
+        args: call.function.arguments,
+        output: toolResults.get(call.id)?.content,
+        record: recordsByParentCallId.get(call.id)
+      }
+    }
+    const liveTool = (live?.tools ?? []).find((tool) => tool.id === subagentPageCallId)
+    if (!liveTool) return null
+    return {
+      args: liveTool.arguments,
+      output: liveTool.output,
+      record: recordsByParentCallId.get(liveTool.id)
+    }
+  }, [subagentPageCallId, messages, toolResults, recordsByParentCallId, live])
+
   const effectiveRunMode = useMemo(() => {
     const subagentModels = { ...DEFAULT_SUBAGENT_MODELS, ...runMode.subagentModels }
     let singleAgentModelId = runMode.singleAgentModelId ?? ''
