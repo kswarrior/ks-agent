@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -414,6 +415,48 @@ func (s *Server) events(w http.ResponseWriter, r *http.Request) {
 		case <-r.Context().Done():
 			return
 		case <-ticker.C:
+		}
+	}
+}
+
+// pollEvents delivers run events as a plain JSON response using long polling.
+// Unlike SSE, the response completes as soon as events are available, so
+// reverse proxies and tunnels (e.g. Cloudflare) forward it immediately
+// instead of buffering the whole stream until the run finishes.
+func (s *Server) pollEvents(w http.ResponseWriter, r *http.Request) {
+	chat, err := s.store.GetChat(r.PathValue("id"))
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	if s.runner.Get(chat.ID) == nil {
+		writeJSON(w, 404, map[string]string{"error": "no active run"})
+		return
+	}
+	index := 0
+	if raw := r.URL.Query().Get("index"); raw != "" {
+		if parsed, convErr := strconv.Atoi(raw); convErr == nil && parsed > 0 {
+			index = parsed
+		}
+	}
+	deadline := time.Now().Add(25 * time.Second)
+	for {
+		events, done, exists := s.runner.Events(chat.ID, index)
+		if !exists {
+			writeJSON(w, 404, map[string]string{"error": "no active run"})
+			return
+		}
+		if len(events) > 0 || done || !time.Now().Before(deadline) {
+			if events == nil {
+				events = []model.AgentEvent{}
+			}
+			writeJSON(w, 200, map[string]any{"events": events, "index": index + len(events), "done": done})
+			return
+		}
+		select {
+		case <-r.Context().Done():
+			return
+		case <-time.After(100 * time.Millisecond):
 		}
 	}
 }
