@@ -861,7 +861,7 @@ export function ChatView({
   }, [chat?.id])
 
   useEffect(() => {
-    if (!stickToBottomRef.current) return
+    if (!streaming || !stickToBottomRef.current) return
     bottomRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' })
   }, [messages, live?.content, live?.tools.length, streaming])
 
@@ -900,11 +900,6 @@ export function ChatView({
   const runReports = useMemo(
     () => buildRunReports({ messages, steps, streaming, loading, halted: Boolean(error), rootPath }),
     [messages, steps, streaming, loading, error, rootPath]
-  )
-
-  const reportsByFinalMessage = useMemo(
-    () => new Map(runReports.map((entry) => [entry.finalMessageId, entry])),
-    [runReports]
   )
 
   const messageGroups = useMemo(() => {
@@ -993,14 +988,11 @@ export function ChatView({
 
   useEffect(() => {
     if (promptPageOpen || !pendingPromptScrollRef.current) return
-    const id = pendingPromptScrollRef.current
     pendingPromptScrollRef.current = null
     let second = 0
     const first = window.requestAnimationFrame(() => {
       second = window.requestAnimationFrame(() => {
-        document
-          .getElementById(`prompt-turn-${id}`)
-          ?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+        if (messagesRef.current) messagesRef.current.scrollTop = 0
       })
     })
     return () => {
@@ -1061,6 +1053,10 @@ export function ChatView({
   const foundActiveIndex = promptTabs.findIndex((tab) => tab.id === activePromptId)
   const activePromptIndex = foundActiveIndex >= 0 ? foundActiveIndex : promptTabs.length - 1
   const activePrompt = activePromptIndex >= 0 ? promptTabs[activePromptIndex] : null
+  const activeGroup = activePromptIndex >= 0 ? messageGroups.groups[activePromptIndex] : null
+  const activeReportEntry = activeGroup?.report ?? null
+  const activeReport = activeReportEntry?.report ?? null
+  const isLatestActive = activePromptIndex >= 0 && activePromptIndex === messageGroups.groups.length - 1
   const filteredPromptTabs = useMemo(() => {
     const query = promptQuery.trim().toLowerCase()
     if (!query) return promptTabs
@@ -1068,6 +1064,10 @@ export function ChatView({
   }, [promptTabs, promptQuery])
 
   const selectPrompt = (id: string) => {
+    const targetIndex = promptTabs.findIndex((tab) => tab.id === id)
+    if (targetIndex >= 0 && activePromptIndex >= 0) {
+      setPageDirection(targetIndex < activePromptIndex ? 'prev' : 'next')
+    }
     stickToBottomRef.current = id === latestPromptId
     setPromptPageOpen(false)
     setActivePromptId(id)
@@ -1128,10 +1128,10 @@ export function ChatView({
     )
   }
 
-  const renderMessage = (message: Message, includeReport: boolean) => {
+  const renderMessage = (message: Message) => {
     if (message.role === 'user') {
       return (
-        <div className="msg user" key={message.id}>
+        <div className="msg user book-user-msg" key={message.id}>
           <Markdown text={message.content} />
         </div>
       )
@@ -1146,49 +1146,37 @@ export function ChatView({
       const hiddenOnly =
         !message.content && calls.length === 0 && (message.toolCalls?.length ?? 0) > 0
       if (hiddenOnly) return null
-      const reportEntry = reportsByFinalMessage.get(message.id)
       const messageModelId = message.modelId ?? chat?.modelId ?? null
       const messageModel = messageModelId
         ? models.find((entry) => entry.id === messageModelId)
         : undefined
       return (
-        <Fragment key={message.id}>
-          <div className="msg assistant">
-            {message.content && <Markdown text={message.content} />}
-            {calls.map((call) => {
-              const result = toolResults.get(call.id)
-              return (
-                <ToolCard
-                  key={call.id}
-                  name={call.function.name}
-                  args={call.function.arguments}
-                  output={result?.content}
-                  ok={result ? true : undefined}
-                  running={streaming && !result}
-                  rootPath={project.path}
-                />
-              )
-            })}
-            {!message.content && calls.length === 0 && <p className="muted">(empty response)</p>}
-            {message.content && (
-              <MessageFooter
-                content={message.content}
-                model={messageModel}
-                modelId={messageModelId}
-                durationMs={message.durationMs}
+        <div className="msg assistant" key={message.id}>
+          {message.content && <Markdown text={message.content} />}
+          {calls.map((call) => {
+            const result = toolResults.get(call.id)
+            return (
+              <ToolCard
+                key={call.id}
+                name={call.function.name}
+                args={call.function.arguments}
+                output={result?.content}
+                ok={result ? true : undefined}
+                running={streaming && !result}
+                rootPath={project.path}
               />
-            )}
-          </div>
-          {includeReport && reportEntry && reportEntry.report.kind === 'task' && (
-            <RunReport
-              report={reportEntry.report}
-              onContinue={reportEntry.isLatest ? continueRun : undefined}
-              onRecheck={recheckRun}
-              onPreview={previewRun}
-              busy={streaming || loading || !modelId}
+            )
+          })}
+          {!message.content && calls.length === 0 && <p className="muted">(empty response)</p>}
+          {message.content && (
+            <MessageFooter
+              content={message.content}
+              model={messageModel}
+              modelId={messageModelId}
+              durationMs={message.durationMs}
             />
           )}
-        </Fragment>
+        </div>
       )
     }
     if (message.role === 'tool') {
