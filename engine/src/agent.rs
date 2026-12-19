@@ -546,6 +546,8 @@ pub async fn run(
             return Ok(());
         };
         let _ = provider_attempts;
+        let completion_tokens = generation_tokens(&result);
+        let generation_ms = generation_ms.max(1);
 
         if !result.tool_calls.is_empty() {
             let calls: Vec<ToolCall> = result

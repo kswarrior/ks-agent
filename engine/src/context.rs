@@ -42,6 +42,10 @@ pub struct Message {
     pub model_id: Option<String>,
     #[serde(rename = "durationMs", default)]
     pub duration_ms: Option<i64>,
+    #[serde(rename = "completionTokens", default)]
+    pub completion_tokens: Option<i64>,
+    #[serde(rename = "generationMs", default)]
+    pub generation_ms: Option<i64>,
     #[serde(rename = "createdAt", default)]
     pub created_at: i64,
 }
@@ -58,6 +62,8 @@ impl Message {
             tool_call_id: None,
             model_id: None,
             duration_ms: None,
+            completion_tokens: None,
+            generation_ms: None,
             created_at: 0,
         }
     }

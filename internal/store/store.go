@@ -109,6 +109,8 @@ func (s *Store) initSchema() error {
 			tool_call_id TEXT,
 			model_id TEXT,
 			duration_ms INTEGER,
+			completion_tokens INTEGER,
+			generation_ms INTEGER,
 			created_at INTEGER NOT NULL
 		)`,
 		`CREATE TABLE IF NOT EXISTS chat_summaries (
@@ -187,6 +189,8 @@ func (s *Store) initSchema() error {
 		{"enabled", `ALTER TABLE knowledge ADD COLUMN enabled INTEGER NOT NULL DEFAULT 1`},
 		{"source", `ALTER TABLE knowledge ADD COLUMN source TEXT NOT NULL DEFAULT 'manual'`},
 		{"reasoning", `ALTER TABLE messages ADD COLUMN reasoning TEXT NOT NULL DEFAULT ''`},
+		{"completion_tokens", `ALTER TABLE messages ADD COLUMN completion_tokens INTEGER`},
+		{"generation_ms", `ALTER TABLE messages ADD COLUMN generation_ms INTEGER`},
 	} {
 		if err := s.ensureColumn(col); err != nil {
 			return err
@@ -455,7 +459,7 @@ func (s *Store) ListMessages(chatID string) ([]model.Message, error) {
 func (s *Store) ListMessagesAfter(chatID string, after int64) ([]model.Message, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	rows, err := s.db.Query(`SELECT id, chat_id, role, content, reasoning, tool_calls, tool_call_id, model_id, duration_ms, created_at
+	rows, err := s.db.Query(`SELECT id, chat_id, role, content, reasoning, tool_calls, tool_call_id, model_id, duration_ms, completion_tokens, generation_ms, created_at
 		FROM messages WHERE chat_id = ? AND created_at > ? ORDER BY created_at ASC, rowid ASC`, chatID, after)
 	if err != nil {
 		return nil, err
@@ -485,8 +489,8 @@ func (s *Store) InsertMessage(m model.Message) (*model.Message, error) {
 		m.ToolCalls = []model.ToolCall{}
 	}
 	calls, _ := json.Marshal(m.ToolCalls)
-	_, err := s.db.Exec(`INSERT INTO messages (id, chat_id, role, content, reasoning, tool_calls, tool_call_id, model_id, duration_ms, created_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, m.ID, m.ChatID, m.Role, m.Content, m.Reasoning, string(calls), m.ToolCallID, m.ModelID, m.DurationMS, m.CreatedAt)
+	_, err := s.db.Exec(`INSERT INTO messages (id, chat_id, role, content, reasoning, tool_calls, tool_call_id, model_id, duration_ms, completion_tokens, generation_ms, created_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, m.ID, m.ChatID, m.Role, m.Content, m.Reasoning, string(calls), m.ToolCallID, m.ModelID, m.DurationMS, m.CompletionTokens, m.GenerationMS, m.CreatedAt)
 	if err != nil {
 		return nil, err
 	}
@@ -551,8 +555,8 @@ func (s *Store) DeletePromptMessages(chatID, userMessageID string) (int, error) 
 func scanMessage(rows interface{ Scan(...any) error }) (model.Message, error) {
 	var m model.Message
 	var calls, toolCallID, modelID sql.NullString
-	var duration sql.NullInt64
-	if err := rows.Scan(&m.ID, &m.ChatID, &m.Role, &m.Content, &m.Reasoning, &calls, &toolCallID, &modelID, &duration, &m.CreatedAt); err != nil {
+	var duration, completionTokens, generationMS sql.NullInt64
+	if err := rows.Scan(&m.ID, &m.ChatID, &m.Role, &m.Content, &m.Reasoning, &calls, &toolCallID, &modelID, &duration, &completionTokens, &generationMS, &m.CreatedAt); err != nil {
 		return m, err
 	}
 	m.ToolCalls = []model.ToolCall{}
@@ -567,6 +571,14 @@ func scanMessage(rows interface{ Scan(...any) error }) (model.Message, error) {
 	if duration.Valid {
 		v := duration.Int64
 		m.DurationMS = &v
+	}
+	if completionTokens.Valid {
+		v := completionTokens.Int64
+		m.CompletionTokens = &v
+	}
+	if generationMS.Valid {
+		v := generationMS.Int64
+		m.GenerationMS = &v
 	}
 	return m, nil
 }
@@ -1199,8 +1211,8 @@ func (s *Store) ImportChats(projectID string, chats []model.Chat, messages []mod
 			callsJSON = string(data)
 		}
 		newID := NewID()
-		if _, err := tx.Exec(`INSERT INTO messages (id, chat_id, role, content, reasoning, tool_calls, tool_call_id, model_id, duration_ms, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-			newID, newChat, role, m.Content, m.Reasoning, callsJSON, m.ToolCallID, m.ModelID, m.DurationMS, createdAt); err != nil {
+		if _, err := tx.Exec(`INSERT INTO messages (id, chat_id, role, content, reasoning, tool_calls, tool_call_id, model_id, duration_ms, completion_tokens, generation_ms, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			newID, newChat, role, m.Content, m.Reasoning, callsJSON, m.ToolCallID, m.ModelID, m.DurationMS, m.CompletionTokens, m.GenerationMS, createdAt); err != nil {
 			return 0, 0, err
 		}
 		if m.ID != "" {

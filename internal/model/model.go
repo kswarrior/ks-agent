@@ -62,9 +62,11 @@ type Message struct {
 	Reasoning  string     `json:"reasoning"`
 	ToolCalls  []ToolCall `json:"toolCalls"`
 	ToolCallID *string    `json:"toolCallId"`
-	ModelID    *string    `json:"modelId"`
-	DurationMS *int64     `json:"durationMs"`
-	CreatedAt  int64      `json:"createdAt"`
+	ModelID          *string    `json:"modelId"`
+	DurationMS       *int64     `json:"durationMs"`
+	CompletionTokens *int64     `json:"completionTokens"`
+	GenerationMS     *int64     `json:"generationMs"`
+	CreatedAt        int64      `json:"createdAt"`
 }
 
 type ChatSummary struct {
