@@ -1367,8 +1367,10 @@ async fn run_shell(
     let stdout = child.stdout.take();
     let stderr = child.stderr.take();
     let limit = cap() * 2;
-    let stdout_task = tokio::spawn(read_capped(stdout, limit));
-    let stderr_task = tokio::spawn(read_capped(stderr, limit));
+    let stdout_buf = std::sync::Arc::new(tokio::sync::Mutex::new(Vec::<u8>::new()));
+    let stderr_buf = std::sync::Arc::new(tokio::sync::Mutex::new(Vec::<u8>::new()));
+    let mut stdout_task = tokio::spawn(read_capped(stdout, limit, stdout_buf.clone()));
+    let mut stderr_task = tokio::spawn(read_capped(stderr, limit, stderr_buf.clone()));
     let mut timed_out = false;
     let mut aborted = false;
 
@@ -1380,6 +1382,7 @@ async fn run_shell(
                 Err(_) => {
                     timed_out = true;
                     kill_tree(pid);
+                    let _ = child.wait().await;
                     None
                 }
             }
@@ -1391,8 +1394,19 @@ async fn run_shell(
             None
         }
     };
-    let stdout = stdout_task.await.unwrap_or_default();
-    let stderr = stderr_task.await.unwrap_or_default();
+    // The shell has exited, but background jobs it launched (for example
+    // `server &`) may still hold the stdout/stderr pipes open. Give the
+    // readers a short grace period to drain buffered output, then abort them
+    // instead of waiting forever for EOF.
+    let _ = tokio::time::timeout(std::time::Duration::from_millis(200), async {
+        let _ = (&mut stdout_task).await;
+        let _ = (&mut stderr_task).await;
+    })
+    .await;
+    stdout_task.abort();
+    stderr_task.abort();
+    let stdout = String::from_utf8_lossy(&stdout_buf.lock().await).to_string();
+    let stderr = String::from_utf8_lossy(&stderr_buf.lock().await).to_string();
     let code = status.and_then(|status| status.code());
     let mut parts = Vec::new();
     if !stdout.trim().is_empty() {
@@ -1414,29 +1428,31 @@ async fn run_shell(
     }
 }
 
-async fn read_capped<R>(reader: Option<R>, limit: usize) -> String
-where
+async fn read_capped<R>(
+    reader: Option<R>,
+    limit: usize,
+    out: std::sync::Arc<tokio::sync::Mutex<Vec<u8>>>,
+) where
     R: tokio::io::AsyncRead + Unpin,
 {
     use tokio::io::AsyncReadExt;
     let Some(mut reader) = reader else {
-        return String::new();
+        return;
     };
-    let mut out = Vec::new();
     let mut buf = [0u8; 8192];
     loop {
         match reader.read(&mut buf).await {
             Ok(0) => break,
             Ok(n) => {
-                if out.len() < limit {
-                    let take = n.min(limit - out.len());
-                    out.extend_from_slice(&buf[..take]);
+                let mut guard = out.lock().await;
+                if guard.len() < limit {
+                    let take = n.min(limit - guard.len());
+                    guard.extend_from_slice(&buf[..take]);
                 }
             }
             Err(_) => break,
         }
     }
-    String::from_utf8_lossy(&out).to_string()
 }
 
 fn kill_tree(pid: i32) {
