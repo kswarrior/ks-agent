@@ -304,6 +304,19 @@ pub struct StreamResult {
     pub reasoning: String,
     pub tool_calls: Vec<ToolCallAccumulator>,
     pub finish_reason: Option<String>,
+    pub completion_tokens: Option<i64>,
+}
+
+fn usage_completion_tokens(value: &Value) -> Option<i64> {
+    let usage = value.get("usage")?;
+    for key in ["completion_tokens", "output_tokens"] {
+        if let Some(tokens) = usage.get(key).and_then(Value::as_i64) {
+            if tokens >= 0 {
+                return Some(tokens);
+            }
+        }
+    }
+    None
 }
 
 pub async fn stream_completion(options: StreamOptions<'_>) -> Result<StreamResult, ProviderError> {
@@ -331,33 +344,50 @@ pub async fn stream_completion(options: StreamOptions<'_>) -> Result<StreamResul
     let client = reqwest::Client::builder()
         .build()
         .map_err(|e| ProviderError::network(e.to_string()))?;
-    let mut request = client
-        .post(completion_url(options.base_url))
-        .header("content-type", "application/json")
-        .json(&body);
-    if !options.api_key.is_empty() {
-        request = request.header("authorization", format!("Bearer {}", options.api_key));
-    }
-
-    let response = tokio::select! {
-        _ = options.cancel.changed() => return Err(ProviderError::aborted()),
-        result = request.send() => match result {
-            Ok(response) => response,
-            Err(error) => {
-                if error.is_timeout() {
-                    return Err(ProviderError::network(format!("Provider request timed out: {error}")));
-                }
-                return Err(ProviderError::network(error.to_string()));
-            }
+    let url = completion_url(options.base_url);
+    let mut include_usage = true;
+    let response = loop {
+        let mut request_body = body.clone();
+        if include_usage {
+            request_body["stream_options"] = json!({"include_usage": true});
         }
-    };
+        let mut request = client
+            .post(&url)
+            .header("content-type", "application/json")
+            .json(&request_body);
+        if !options.api_key.is_empty() {
+            request = request.header("authorization", format!("Bearer {}", options.api_key));
+        }
 
-    if !response.status().is_success() {
+        let response = tokio::select! {
+            _ = options.cancel.changed() => return Err(ProviderError::aborted()),
+            result = request.send() => match result {
+                Ok(response) => response,
+                Err(error) => {
+                    if error.is_timeout() {
+                        return Err(ProviderError::network(format!("Provider request timed out: {error}")));
+                    }
+                    return Err(ProviderError::network(error.to_string()));
+                }
+            }
+        };
+
+        if response.status().is_success() {
+            break response;
+        }
         let status = response.status().as_u16() as i64;
         let retry_after = parse_retry_after(response.headers());
         let text = response.text().await.unwrap_or_default();
+        let lower = text.to_lowercase();
+        if include_usage
+            && (status == 400 || status == 422)
+            && (lower.contains("stream_options") || lower.contains("include_usage"))
+        {
+            include_usage = false;
+            continue;
+        }
         return Err(provider_error(status, &text, retry_after));
-    }
+    };
 
     let content_type = response
         .headers()
@@ -393,6 +423,7 @@ pub async fn stream_completion(options: StreamOptions<'_>) -> Result<StreamResul
             .get("finish_reason")
             .and_then(Value::as_str)
             .map(str::to_string);
+        result.completion_tokens = usage_completion_tokens(&parsed);
         return Ok(result);
     }
 
@@ -438,6 +469,9 @@ pub async fn stream_completion(options: StreamOptions<'_>) -> Result<StreamResul
                     None,
                 ));
             }
+            if let Some(tokens) = usage_completion_tokens(&parsed) {
+                result.completion_tokens = Some(tokens);
+            }
             if let Some(choice) = parsed
                 .get("choices")
                 .and_then(Value::as_array)
@@ -457,6 +491,9 @@ pub async fn stream_completion(options: StreamOptions<'_>) -> Result<StreamResul
             let data = data.trim();
             if !data.is_empty() && data != "[DONE]" {
                 if let Ok(parsed) = serde_json::from_str::<Value>(data) {
+                    if let Some(tokens) = usage_completion_tokens(&parsed) {
+                        result.completion_tokens = Some(tokens);
+                    }
                     if let Some(choice) = parsed
                         .get("choices")
                         .and_then(Value::as_array)

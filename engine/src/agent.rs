@@ -108,6 +108,23 @@ fn default_history_messages() -> usize {
     120
 }
 
+fn generation_tokens(result: &llm::StreamResult) -> i64 {
+    if let Some(tokens) = result.completion_tokens {
+        if tokens > 0 {
+            return tokens;
+        }
+    }
+    let mut chars = result.content.chars().count() + result.reasoning.chars().count();
+    for call in &result.tool_calls {
+        chars += call.name.chars().count() + call.arguments.chars().count();
+    }
+    if chars == 0 {
+        0
+    } else {
+        ((chars + CONTEXT_CHARS_PER_TOKEN - 1) / CONTEXT_CHARS_PER_TOKEN) as i64
+    }
+}
+
 enum Failure {
     Abort,
     Provider(ProviderError),
@@ -406,6 +423,7 @@ pub async fn run(
         let mut attempt = 0i64;
         #[allow(unused_assignments)]
         let mut provider_attempts = 0i64;
+        let mut generation_ms = 0i64;
 
         loop {
             provider_attempts = attempt + 1;
@@ -413,6 +431,7 @@ pub async fn run(
                 value.clear();
             }
             output_started.store(false, Ordering::SeqCst);
+            let attempt_started = util::now_millis();
             let partial_ref = partial.clone();
             let started_ref = output_started.clone();
             let content_engine = engine.clone();
@@ -449,6 +468,7 @@ pub async fn run(
 
             match result {
                 Ok(result) => {
+                    generation_ms = (util::now_millis() - attempt_started).max(1);
                     arrived = Some(result);
                     break;
                 }
@@ -562,7 +582,9 @@ pub async fn run(
                     "reasoning": result.reasoning,
                     "toolCalls": calls,
                     "modelId": params.model.id,
-                    "durationMs": util::now_millis() - step_started
+                    "durationMs": util::now_millis() - step_started,
+                    "completionTokens": completion_tokens,
+                    "generationMs": generation_ms
                 }),
             )
             .await;
@@ -680,7 +702,9 @@ pub async fn run(
                 "content": result.content,
                 "reasoning": result.reasoning,
                 "modelId": params.model.id,
-                "durationMs": util::now_millis() - run_started
+                "durationMs": util::now_millis() - run_started,
+                "completionTokens": completion_tokens,
+                "generationMs": generation_ms
             }),
         )
         .await;
