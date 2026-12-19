@@ -413,11 +413,8 @@ pub async fn run(
             mode.as_str(),
             "parallel" | "parallel-subagent" | "parallel-subagents" | "swarm"
         );
-    let delegate_mode = combined_mode
-        || matches!(
-            mode.as_str(),
-            "delegate" | "delegator" | "relay"
-        );
+    let delegate_mode =
+        combined_mode || matches!(mode.as_str(), "delegate" | "delegator" | "relay");
     let team_mode = multi_agent || parallel_mode || delegate_mode;
     let mut tool_defs = if delegate_mode {
         tools::defs()
@@ -699,11 +696,7 @@ pub async fn run(
                                 &call_id,
                             )
                             .await;
-                            (
-                                call_id,
-                                result,
-                                util::now_millis().saturating_sub(started),
-                            )
+                            (call_id, result, util::now_millis().saturating_sub(started))
                         }
                     });
                     for (call_id, result, duration) in futures_util::future::join_all(jobs).await {
