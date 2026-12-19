@@ -3065,13 +3065,6 @@ code {
 }
 
 /* ------------------------------------------------------- subagent cards */
-.subagent-list {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  margin-top: 10px;
-}
-
 .subagent-card {
   padding: 9px 10px;
   border: 1px solid var(--line-strong);
