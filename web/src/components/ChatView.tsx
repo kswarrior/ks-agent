@@ -1637,7 +1637,8 @@ export function ChatView({
       !tabMenu &&
       !summaryPageOpen &&
       !summaryStopConfirm &&
-      !agentModePageOpen
+      !agentModePageOpen &&
+      !subagentPageCallId
     )
       return
     const onKeyDown = (event: KeyboardEvent) => {
@@ -1664,6 +1665,10 @@ export function ChatView({
         setAgentModePageOpen(false)
         return
       }
+      if (subagentPageCallId) {
+        setSubagentPageCallId(null)
+        return
+      }
       setPromptPageOpen(false)
     }
     window.addEventListener('keydown', onKeyDown)
@@ -1675,7 +1680,8 @@ export function ChatView({
     tabMenu,
     summaryPageOpen,
     summaryStopConfirm,
-    agentModePageOpen
+    agentModePageOpen,
+    subagentPageCallId
   ])
 
   const persistedToolCallIds = useMemo(() => {
