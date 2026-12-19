@@ -1067,6 +1067,7 @@ export function ChatView({
   }, [promptTabs, promptQuery])
 
   const selectPrompt = (id: string) => {
+    stickToBottomRef.current = id === latestPromptId
     setPromptPageOpen(false)
     setActivePromptId(id)
     pendingPromptScrollRef.current = id
