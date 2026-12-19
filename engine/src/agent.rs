@@ -771,6 +771,598 @@ pub async fn run(
     Ok(())
 }
 
+fn normalized_policy(value: &str) -> &'static str {
+    let lowered = value.trim().to_ascii_lowercase();
+    if matches!(lowered.as_str(), "autofix" | "auto-fix" | "self" | "fix") {
+        "autofix"
+    } else {
+        "report"
+    }
+}
+
+fn retry_settings(params: &RunParams) -> Value {
+    if params.retry.is_null() {
+        json!({"enabled": true, "unlimited": false, "maxRetries": 2,
+            "baseDelayMs": 1000, "maxDelayMs": 10000, "multiplier": 2.0,
+            "jitter": true, "retryOnNetwork": true, "retryOnServerErrors": true,
+            "retryOnStatusCodes": [408, 409, 425, 429], "honorRetryAfter": true})
+    } else {
+        params.retry.clone()
+    }
+}
+
+fn is_write_tool(name: &str) -> bool {
+    matches!(
+        name,
+        "write_file"
+            | "edit_file"
+            | "apply_patch"
+            | "append_file"
+            | "delete_file"
+            | "move_file"
+            | "create_dir"
+            | "copy_file"
+            | "git_init"
+            | "git_commit"
+            | "git_push"
+            | "git_pull"
+    )
+}
+
+fn role_allows_tool(role: &str, name: &str) -> bool {
+    if name == "delegate_task" || name == "ask_question" {
+        return false;
+    }
+    let common_read = matches!(
+        name,
+        "read_file"
+            | "read_multiple_files"
+            | "list_dir"
+            | "glob"
+            | "find_files"
+            | "tree"
+            | "grep"
+            | "get_file_info"
+            | "use_skill"
+            | "list_chat_extensions"
+            | "lsp_diagnostics"
+    );
+    if common_read {
+        return true;
+    }
+    match role {
+        "explore" => matches!(name, "webfetch" | "websearch"),
+        "execute" => {
+            matches!(
+                name,
+                "write_file"
+                    | "edit_file"
+                    | "apply_patch"
+                    | "append_file"
+                    | "delete_file"
+                    | "move_file"
+                    | "create_dir"
+                    | "copy_file"
+                    | "run_shell"
+                    | "update_plan"
+                    | "set_task_report"
+                    | "git_init"
+                    | "git_status"
+                    | "git_diff"
+                    | "git_log"
+                    | "git_branch"
+                    | "git_commit"
+                    | "git_push"
+                    | "git_pull"
+                    | "webfetch"
+                    | "websearch"
+            ) || name.starts_with("mcp_")
+        }
+        "test" => {
+            matches!(
+                name,
+                "write_file"
+                    | "edit_file"
+                    | "apply_patch"
+                    | "append_file"
+                    | "run_shell"
+                    | "update_plan"
+                    | "set_task_report"
+                    | "preview_app"
+                    | "webfetch"
+                    | "websearch"
+            ) || name.starts_with("mcp_")
+        }
+        "preview" => {
+            matches!(
+                name,
+                "write_file"
+                    | "edit_file"
+                    | "apply_patch"
+                    | "append_file"
+                    | "run_shell"
+                    | "update_plan"
+                    | "preview_app"
+                    | "open_preview"
+                    | "webfetch"
+                    | "websearch"
+            ) || name.starts_with("mcp_")
+        }
+        "general" => {
+            matches!(
+                name,
+                "write_file"
+                    | "edit_file"
+                    | "apply_patch"
+                    | "append_file"
+                    | "delete_file"
+                    | "move_file"
+                    | "create_dir"
+                    | "copy_file"
+                    | "run_shell"
+                    | "update_plan"
+                    | "set_task_report"
+                    | "git_init"
+                    | "git_status"
+                    | "git_diff"
+                    | "git_log"
+                    | "git_branch"
+                    | "git_commit"
+                    | "git_push"
+                    | "git_pull"
+                    | "webfetch"
+                    | "websearch"
+                    | "preview_app"
+                    | "open_preview"
+            ) || name.starts_with("mcp_")
+        }
+        _ => false,
+    }
+}
+
+fn subagent_tool_defs(role: &str, params: &RunParams) -> Vec<Value> {
+    let mut all = tools::defs();
+    all.extend(params.mcp_tools.clone());
+    let report_only = match role {
+        "test" => normalized_policy(&params.test_failure_policy) == "report",
+        "preview" => normalized_policy(&params.preview_mismatch_policy) == "report",
+        _ => false,
+    };
+    all.into_iter()
+        .filter(|def| {
+            let name = def
+                .get("function")
+                .and_then(|function| function.get("name"))
+                .and_then(Value::as_str)
+                .unwrap_or("");
+            if !role_allows_tool(role, name) {
+                return false;
+            }
+            if report_only && is_write_tool(name) {
+                return false;
+            }
+            true
+        })
+        .collect()
+}
+
+fn subagent_prompt(role: &str, params: &RunParams) -> String {
+    let label = match role {
+        "explore" => "EXPLORE",
+        "execute" => "EXECUTE",
+        "test" => "TEST & FIX",
+        "preview" => "PREVIEW & MATCH",
+        _ => "GENERAL",
+    };
+    let common = format!(
+        "You are the {label} subagent managed by the main KS Agent orchestrator.\n\
+         Project root (the only writable workspace): {}\n\n\
+         Rules:\n\
+         - Complete the delegated task and return a compact, evidence-based report to the main agent.\n\
+         - Never read or write outside the project. Never invent file contents, paths or command output.\n\
+         - You cannot ask the user questions or create more subagents; make reasonable decisions and report assumptions.\n\
+         - Keep the final report focused: status, findings or files changed, commands run, and exact errors if any.",
+        params.project_path
+    );
+    let role_block = match role {
+        "explore" => "ROLE: EXPLORE (read-only reconnaissance).\n\
+            Inspect the project to locate relevant files, understand architecture and conventions, and report exact paths, symbols and constraints that matter for the task. Do not modify files.\n\
+            Finish with a concise map of the code relevant to the task and recommended next steps."
+            .to_string(),
+        "execute" => "ROLE: EXECUTE (implementation).\n\
+            Implement the requested change in the project. Read files before editing, preserve existing style and keep changes scoped. Prefer apply_patch for multi-hunk edits. Run relevant builds/checks when practical.\n\
+            Finish with the files changed, approach taken, and verification you ran."
+            .to_string(),
+        "test" => {
+            let policy = normalized_policy(&params.test_failure_policy);
+            let policy_text = if policy == "autofix" {
+                "Testing failure policy: AUTO-FIX.\nWhen a test, build, typecheck or lint run fails because of the project code, diagnose the failure and fix the code yourself, then re-run the failing check. Repeat up to 3 fix attempts. If it still fails after that, stop, keep safe fixes, and report the exact command, error summary and what you tried to the main agent."
+            } else {
+                "Testing failure policy: REPORT TO MAIN AGENT.\nDo not modify source files. Run the relevant checks, diagnose the failures from logs and code, and report the exact failing command, error summary, relevant file/line and recommended fix to the main agent."
+            };
+            format!(
+                "ROLE: TEST & FIX (verification).\n\
+                 Run the most relevant tests, build, typecheck or lint commands for the delegated scope. Inspect failures carefully and follow the policy below.\n\
+                 {policy_text}\n\
+                 Finish with: status (passed / fixed / failed), commands run, and remaining failures or what you changed."
+            )
+        }
+        "preview" => {
+            let policy = normalized_policy(&params.preview_mismatch_policy);
+            let policy_text = if policy == "autofix" {
+                "Preview mismatch policy: AUTO-FIX.\nIf the preview has errors or does not match the requested behavior/requirements, inspect the preview URL, logs and code, fix the code yourself, restart or refresh the preview as needed and re-verify. Repeat up to 3 fix attempts. If it still does not match, stop and report the exact mismatch with evidence to the main agent."
+            } else {
+                "Preview mismatch policy: REPORT TO MAIN AGENT.\nDo not modify source files. Inspect the preview and report the exact mismatch with evidence (URL, route, expected vs actual, logs/errors, relevant files) to the main agent."
+            };
+            format!(
+                "ROLE: PREVIEW & MATCH (live app verification).\n\
+                 Verify that the running web app matches the user's requested behavior and requirements.\n\
+                 Workflow: start or inspect the preview with preview_app (start/status) or open_preview if the app is already running; read the preview URL and logs; use curl or webfetch against the preview URL to check pages, routes, status codes, rendered content and server errors; compare against the task requirements.\n\
+                 {policy_text}\n\
+                 Finish with: status (matches / fixed / mismatch), preview URL, checks performed, and any remaining mismatch."
+            )
+        }
+        _ => "ROLE: GENERAL worker. Handle the delegated task end to end and return a concise report.".to_string(),
+    };
+    format!("{common}\n\n{role_block}")
+}
+
+fn emit_subagent_done(
+    engine: &Engine,
+    params: &RunParams,
+    id: &str,
+    role: &str,
+    ok: bool,
+    summary: &str,
+    steps: i64,
+    duration_ms: i64,
+) {
+    engine.emit(
+        &params.run_id,
+        json!({
+            "type": "subagent_done",
+            "id": id,
+            "role": role,
+            "ok": ok,
+            "summary": summary,
+            "steps": steps,
+            "durationMs": duration_ms
+        }),
+    );
+}
+
+async fn run_delegate(
+    engine: &Engine,
+    params: &RunParams,
+    cancel: &mut watch::Receiver<bool>,
+    args: &Value,
+    parent_call_id: &str,
+) -> ToolResult {
+    let raw_role = args
+        .get("role")
+        .and_then(Value::as_str)
+        .unwrap_or("general")
+        .trim()
+        .to_ascii_lowercase();
+    let role = match raw_role.as_str() {
+        "explore" | "execute" | "test" | "preview" | "general" => raw_role,
+        "" => "general".to_string(),
+        other => {
+            return ToolResult::fail(format!(
+                "Unknown subagent role {other:?}. Use one of: explore, execute, test, preview, general."
+            ))
+        }
+    };
+    let task = args
+        .get("task")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .trim()
+        .to_string();
+    if task.is_empty() {
+        return ToolResult::fail("delegate_task requires a non-empty task");
+    }
+
+    let id = format!(
+        "sub_{}_{}",
+        parent_call_id,
+        SUBAGENT_SEQ.fetch_add(1, Ordering::SeqCst)
+    );
+    let started_at = util::now_millis();
+    engine.emit(
+        &params.run_id,
+        json!({
+            "type": "subagent_start",
+            "id": id,
+            "role": role,
+            "task": task,
+            "parentCallId": parent_call_id
+        }),
+    );
+
+    let tool_ctx = RunContext {
+        run_id: params.run_id.clone(),
+        chat_id: params.chat_id.clone(),
+        project_id: params.project_id.clone(),
+        project_path: params.project_path.clone(),
+    };
+    let tool_defs = subagent_tool_defs(&role, params);
+    let system = subagent_prompt(&role, params);
+    let mut messages = vec![
+        json!({"role": "system", "content": system}),
+        json!({"role": "user", "content": task}),
+    ];
+    let settings = retry_settings(params);
+    let max_steps = std::env::var("KS_SUBAGENT_MAX_STEPS")
+        .ok()
+        .and_then(|value| value.parse::<i64>().ok())
+        .filter(|value| *value > 0)
+        .unwrap_or(12);
+    let mut last_text = String::new();
+    let mut completed_steps = 0i64;
+
+    for step in 1..=max_steps {
+        if aborted(cancel) {
+            emit_subagent_done(
+                engine,
+                params,
+                &id,
+                &role,
+                false,
+                "Cancelled",
+                completed_steps,
+                util::now_millis() - started_at,
+            );
+            return ToolResult::fail("Subagent was cancelled");
+        }
+        engine.emit(
+            &params.run_id,
+            json!({"type": "subagent_step", "id": id, "role": role, "step": step, "maxSteps": max_steps}),
+        );
+        completed_steps = step;
+
+        let mut attempt = 0i64;
+        let result = loop {
+            let content_engine = engine.clone();
+            let content_run_id = params.run_id.clone();
+            let content_id = id.clone();
+            let content_role = role.clone();
+            let streamed = llm::stream_completion(llm::StreamOptions {
+                base_url: &params.provider.base_url,
+                api_key: &params.provider.api_key,
+                model: &params.model.model_id,
+                messages: messages.clone(),
+                tools: if tool_defs.is_empty() {
+                    None
+                } else {
+                    Some(tool_defs.clone())
+                },
+                temperature: None,
+                max_tokens: None,
+                idle_timeout_ms: 600_000,
+                cancel: &mut *cancel,
+                on_content: Some(Box::new(move |text: &str| {
+                    content_engine.emit(
+                        &content_run_id,
+                        json!({
+                            "type": "subagent_token",
+                            "id": content_id,
+                            "role": content_role,
+                            "text": text
+                        }),
+                    );
+                })),
+                on_reasoning: None,
+                output_started: None,
+            })
+            .await;
+            match streamed {
+                Ok(result) => break result,
+                Err(error) => {
+                    if error.aborted || aborted(cancel) {
+                        emit_subagent_done(
+                            engine,
+                            params,
+                            &id,
+                            &role,
+                            false,
+                            "Cancelled",
+                            completed_steps,
+                            util::now_millis() - started_at,
+                        );
+                        return ToolResult::fail("Subagent was cancelled");
+                    }
+                    let allowed = llm::retryable(&error, &settings) && attempt < 1;
+                    if !allowed {
+                        let message = format!("Subagent {} failed: {}", role, error.message);
+                        emit_subagent_done(
+                            engine,
+                            params,
+                            &id,
+                            &role,
+                            false,
+                            &message,
+                            completed_steps,
+                            util::now_millis() - started_at,
+                        );
+                        return ToolResult::fail(message);
+                    }
+                    let delay = llm::retry_delay(&error, attempt, &settings);
+                    tokio::select! {
+                        _ = cancel.changed() => {
+                            emit_subagent_done(
+                                engine,
+                                params,
+                                &id,
+                                &role,
+                                false,
+                                "Cancelled",
+                                completed_steps,
+                                util::now_millis() - started_at,
+                            );
+                            return ToolResult::fail("Subagent was cancelled");
+                        }
+                        _ = tokio::time::sleep(std::time::Duration::from_millis(delay as u64)) => {}
+                    }
+                    attempt += 1;
+                }
+            }
+        };
+
+        let step_text = result.content.trim().to_string();
+        if !step_text.is_empty() {
+            last_text = step_text;
+        }
+
+        if !result.tool_calls.is_empty() {
+            let calls: Vec<ToolCall> = result
+                .tool_calls
+                .iter()
+                .enumerate()
+                .map(|(index, call)| {
+                    let call_id = if call.id.is_empty() {
+                        format!("{}_{}_{}", id, step, index)
+                    } else {
+                        call.id.clone()
+                    };
+                    let arguments = if call.arguments.is_empty() {
+                        "{}".to_string()
+                    } else {
+                        call.arguments.clone()
+                    };
+                    ToolCall {
+                        id: call_id,
+                        kind: "function".to_string(),
+                        function: ToolCallFunction {
+                            name: call.name.clone(),
+                            arguments,
+                        },
+                    }
+                })
+                .collect();
+            messages.push(json!({
+                "role": "assistant",
+                "content": result.content,
+                "tool_calls": calls
+                    .iter()
+                    .map(|call| json!({
+                        "id": call.id,
+                        "type": "function",
+                        "function": {
+                            "name": call.function.name,
+                            "arguments": call.function.arguments
+                        }
+                    }))
+                    .collect::<Vec<_>>()
+            }));
+            for call in &calls {
+                if aborted(cancel) {
+                    emit_subagent_done(
+                        engine,
+                        params,
+                        &id,
+                        &role,
+                        false,
+                        "Cancelled",
+                        completed_steps,
+                        util::now_millis() - started_at,
+                    );
+                    return ToolResult::fail("Subagent was cancelled");
+                }
+                let call_json = json!({
+                    "id": call.id,
+                    "name": call.function.name,
+                    "arguments": call.function.arguments
+                });
+                engine.emit(
+                    &params.run_id,
+                    json!({
+                        "type": "subagent_tool_start",
+                        "id": id,
+                        "role": role,
+                        "call": call_json
+                    }),
+                );
+                let tool_started = util::now_millis();
+                let call_args = tools::parse_arguments(&call.function.arguments);
+                let tool_result = tools::execute(
+                    engine,
+                    &tool_ctx,
+                    &call.function.name,
+                    &call_args,
+                    cancel,
+                )
+                .await;
+                engine.emit(
+                    &params.run_id,
+                    json!({
+                        "type": "subagent_tool_end",
+                        "id": id,
+                        "role": role,
+                        "call": call_json,
+                        "result": {"ok": tool_result.ok, "output": tool_result.output},
+                        "durationMs": util::now_millis() - tool_started
+                    }),
+                );
+                messages.push(json!({
+                    "role": "tool",
+                    "tool_call_id": call.id,
+                    "content": tool_result.output
+                }));
+            }
+            continue;
+        }
+
+        if last_text.is_empty() {
+            let message = format!("Subagent {} returned no result", role);
+            emit_subagent_done(
+                engine,
+                params,
+                &id,
+                &role,
+                false,
+                &message,
+                completed_steps,
+                util::now_millis() - started_at,
+            );
+            return ToolResult::fail(message);
+        }
+        emit_subagent_done(
+            engine,
+            params,
+            &id,
+            &role,
+            true,
+            &last_text,
+            completed_steps,
+            util::now_millis() - started_at,
+        );
+        let output = format!("[{} subagent result]\n{}", role, last_text);
+        return ToolResult::ok(util::truncate(&output, 24_000));
+    }
+
+    let summary = if last_text.is_empty() {
+        format!(
+            "Subagent {role} stopped after {max_steps} steps without finishing"
+        )
+    } else {
+        format!(
+            "Subagent {role} stopped after {max_steps} steps without finishing. Last output:\n{last_text}"
+        )
+    };
+    emit_subagent_done(
+        engine,
+        params,
+        &id,
+        &role,
+        false,
+        &summary,
+        completed_steps,
+        util::now_millis() - started_at,
+    );
+    ToolResult::fail(util::truncate(&summary, 24_000))
+}
+
 async fn emit_aborted(
     engine: &Engine,
     params: &RunParams,

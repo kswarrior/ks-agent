@@ -280,6 +280,15 @@ export interface RetryStatus extends FailureInfo {
   unlimited: boolean
 }
 
+export type AgentMode = 'single' | 'multi'
+export type FailurePolicy = 'autofix' | 'report'
+
+export interface RunModeOptions {
+  mode: AgentMode
+  testFailurePolicy: FailurePolicy
+  previewMismatchPolicy: FailurePolicy
+}
+
 export type PreviewState = 'stopped' | 'starting' | 'running' | 'error'
 
 export interface PreviewDetection {
@@ -327,6 +336,32 @@ export type AgentEvent =
   | { type: 'summary'; summary: ChatSummary }
   | { type: 'summary_error'; message: string }
   | { type: 'question'; question: Question }
+  | { type: 'subagent_start'; id: string; role: string; task: string; parentCallId?: string }
+  | { type: 'subagent_step'; id: string; role: string; step: number; maxSteps: number }
+  | { type: 'subagent_token'; id: string; role: string; text: string }
+  | {
+      type: 'subagent_tool_start'
+      id: string
+      role: string
+      call: { id: string; name: string; arguments: string }
+    }
+  | {
+      type: 'subagent_tool_end'
+      id: string
+      role: string
+      call: { id: string; name: string; arguments: string }
+      result: { ok: boolean; output: string }
+      durationMs: number
+    }
+  | {
+      type: 'subagent_done'
+      id: string
+      role: string
+      ok: boolean
+      summary: string
+      steps: number
+      durationMs?: number
+    }
   | { type: 'done'; message?: Message; aborted?: boolean; maxStepsReached?: boolean }
   | ({ type: 'error'; error: string } & FailureInfo)
 
@@ -357,12 +392,25 @@ export interface LiveTool {
   durationMs?: number
 }
 
+export interface LiveSubagent {
+  id: string
+  role: string
+  task: string
+  status: 'running' | 'done' | 'error'
+  content: string
+  summary: string
+  tools: LiveTool[]
+  step: number
+  maxSteps: number
+}
+
 export interface LiveState {
   content: string
   reasoning: string
   thinking: boolean
   tools: LiveTool[]
   step: number
+  subagents?: LiveSubagent[]
 }
 
 export interface RunStepTool {

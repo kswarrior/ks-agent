@@ -337,6 +337,8 @@ func (s *Server) postMessage(w http.ResponseWriter, r *http.Request) {
 	updated, err := s.runner.Start(agentrunner.StartOptions{
 		Chat: *chat, Project: *project, Content: strVal(body["content"]), ModelID: modelID,
 		ModelOverride: modelOverride, ProviderOverride: providerOverride,
+		AgentMode: strVal(body["mode"]), TestFailurePolicy: strVal(body["testFailurePolicy"]),
+		PreviewMismatchPolicy: strVal(body["previewMismatchPolicy"]),
 	})
 	if err != nil {
 		writeError(w, err)

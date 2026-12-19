@@ -157,12 +157,65 @@ func (m *Manager) Cancel(chatID string) bool {
 }
 
 type StartOptions struct {
-	Chat             model.Chat
-	Project          model.Project
-	Content          string
-	ModelID          string
-	ModelOverride    *model.ModelEntry
-	ProviderOverride *model.Provider
+	Chat                  model.Chat
+	Project               model.Project
+	Content               string
+	ModelID               string
+	ModelOverride         *model.ModelEntry
+	ProviderOverride      *model.Provider
+	AgentMode             string
+	TestFailurePolicy     string
+	PreviewMismatchPolicy string
+}
+
+func normalizeAgentMode(value string) string {
+	if strings.EqualFold(strings.TrimSpace(value), "multi") {
+		return "multi"
+	}
+	return "single"
+}
+
+func normalizeFailurePolicy(value string) string {
+	switch strings.ToLower(strings.TrimSpace(value)) {
+	case "autofix", "auto-fix", "self", "fix":
+		return "autofix"
+	default:
+		return "report"
+	}
+}
+
+func runModePrompt(mode, testPolicy, previewPolicy string) string {
+	testPolicy = normalizeFailurePolicy(testPolicy)
+	previewPolicy = normalizeFailurePolicy(previewPolicy)
+	testBehavior := "the Test & Fix subagent fixes failures itself (up to 3 attempts) and reports only unresolved failures to you"
+	previewBehavior := "the Preview & Match subagent fixes mismatches itself (up to 3 attempts) and reports only unresolved mismatches to you"
+	if testPolicy == "report" {
+		testBehavior = "the Test & Fix subagent does not modify code; it reports exact failures to you and you decide what to do"
+	}
+	if previewPolicy == "report" {
+		previewBehavior = "the Preview & Match subagent does not modify code; it reports exact mismatches with evidence to you and you decide what to do"
+	}
+	if normalizeAgentMode(mode) != "multi" {
+		return "## Agent mode: Single Agent\nYou are the only agent for this run. Handle the task end to end yourself: inspect, edit, test and verify."
+	}
+	return fmt.Sprintf(`## Agent mode: Multi-Agent
+You are the MAIN AGENT and orchestrator. You have a delegate_task tool that runs focused specialist subagents and returns their reports. Delegate substantial work instead of doing everything yourself.
+Subagent roles:
+- explore: read-only reconnaissance (find relevant files, architecture, constraints).
+- execute: implement code changes (read before editing, run practical checks).
+- test: run tests/build/typecheck/lint and handle failures.
+- preview: start or inspect the live web preview and check it matches the user's requirements.
+
+Workflow for coding, feature, bug-fix or UI tasks:
+1. Call delegate_task with role "explore" to map the relevant files and constraints.
+2. Call delegate_task with role "execute" with concrete files and changes.
+3. Call delegate_task with role "test" to run the relevant checks.
+4. For web or UI work, call delegate_task with role "preview" to verify the live preview.
+You may skip a stage only for trivial tasks, but for any non-trivial build/fix/feature request you MUST use delegate_task at least once. Give each subagent enough context (paths, findings, acceptance criteria). Review each result; when a subagent reports a failure or mismatch to you, either send a corrected task to execute/test/preview or fix it yourself. Never claim work is verified without a tool result. Finish with a short summary of what changed and how it was verified.
+
+Policies:
+- If tests fail: %s.
+- If the preview does not match: %s.`, testBehavior, previewBehavior)
 }
 
 func (m *Manager) Start(opts StartOptions) (*model.Chat, error) {
@@ -231,7 +284,10 @@ func (m *Manager) Start(opts StartOptions) (*model.Chat, error) {
 	summary, _ := m.store.GetChatSummary(chat.ID)
 	mcpTools := m.mcp.ToolDefs(opts.Project.ID, setOf(disabled["mcp"]))
 	retry := m.retrySettings()
-	system := m.systemPrompt(opts.Project, disabled)
+	mode := normalizeAgentMode(opts.AgentMode)
+	testPolicy := normalizeFailurePolicy(opts.TestFailurePolicy)
+	previewPolicy := normalizeFailurePolicy(opts.PreviewMismatchPolicy)
+	system := m.systemPrompt(opts.Project, disabled) + "\n\n" + runModePrompt(mode, testPolicy, previewPolicy)
 
 	ctx, cancel := context.WithCancel(context.Background())
 	runID := store.NewID()
@@ -250,6 +306,7 @@ func (m *Manager) Start(opts StartOptions) (*model.Chat, error) {
 		"maxHistoryMessages": envInt("KS_MAX_HISTORY_MESSAGES", 120),
 		"system":             system, "messages": messages, "summary": summary,
 		"mcpTools": mcpTools, "disabled": disabledSets,
+		"agentMode": mode, "testFailurePolicy": testPolicy, "previewMismatchPolicy": previewPolicy,
 	}
 	go func() {
 		callCtx, callCancel := context.WithTimeout(ctx, 24*time.Hour)

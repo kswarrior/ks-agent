@@ -25,6 +25,7 @@ import type {
   ProviderPublic,
   Question,
   RetrySettings,
+  RunModeOptions,
   SkillDetail,
   SkillInfo
 } from './types'
@@ -228,11 +229,12 @@ export const startChatRun = (
   chatId: string,
   content: string,
   modelId: string,
-  overrides?: BrowserRunOverrides | null
+  overrides?: BrowserRunOverrides | null,
+  runMode?: RunModeOptions | null
 ) =>
   req<{ ok: true; chatId: string; title?: string }>(
     `/api/chats/${chatId}/messages`,
-    json('POST', { content, modelId, ...(overrides ?? {}) })
+    json('POST', { content, modelId, ...(overrides ?? {}), ...(runMode ?? {}) })
   )
 
 export const getChatRun = (chatId: string) =>

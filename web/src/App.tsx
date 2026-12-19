@@ -19,6 +19,7 @@ import type {
   ExtensionKind,
   FailureInfo,
   LiveState,
+  LiveSubagent,
   LspServerInfo,
   McpServerInfo,
   Message,
@@ -29,6 +30,7 @@ import type {
   ProviderPublic,
   Question,
   RetryStatus,
+  RunModeOptions,
   RunStep,
   SkillInfo
 } from './types'
@@ -181,7 +183,105 @@ export default function App() {
   }, [])
 
   const handleEvent = useCallback((event: AgentEvent) => {
-    if (event.type === 'assistant_start') {
+    const updateSubagent = (
+      current: LiveState | null,
+      id: string,
+      update: (subagent: LiveSubagent) => LiveSubagent
+    ): LiveState => {
+      const base: LiveState =
+        current ?? { content: '', reasoning: '', thinking: false, tools: [], step: 0, subagents: [] }
+      return {
+        ...base,
+        subagents: (base.subagents ?? []).map((subagent) =>
+          subagent.id === id ? update(subagent) : subagent
+        )
+      }
+    }
+
+    if (event.type === 'subagent_start') {
+      setLive((current) => {
+        const base: LiveState =
+          current ?? { content: '', reasoning: '', thinking: false, tools: [], step: 0, subagents: [] }
+        const next: LiveSubagent = {
+          id: event.id,
+          role: event.role,
+          task: event.task,
+          status: 'running',
+          content: '',
+          summary: '',
+          tools: [],
+          step: 0,
+          maxSteps: 0
+        }
+        return {
+          ...base,
+          subagents: [...(base.subagents ?? []).filter((subagent) => subagent.id !== event.id), next]
+        }
+      })
+    } else if (event.type === 'subagent_step') {
+      setLive((current) =>
+        updateSubagent(current, event.id, (subagent) => ({
+          ...subagent,
+          step: event.step,
+          maxSteps: event.maxSteps
+        }))
+      )
+    } else if (event.type === 'subagent_token') {
+      setLive((current) =>
+        updateSubagent(current, event.id, (subagent) => ({
+          ...subagent,
+          content: subagent.content + event.text
+        }))
+      )
+    } else if (event.type === 'subagent_tool_start') {
+      setLive((current) =>
+        updateSubagent(current, event.id, (subagent) => {
+          if (subagent.tools.some((tool) => tool.id === event.call.id)) return subagent
+          return {
+            ...subagent,
+            tools: [
+              ...subagent.tools,
+              {
+                id: event.call.id,
+                name: event.call.name,
+                arguments: event.call.arguments,
+                status: 'running'
+              }
+            ]
+          }
+        })
+      )
+    } else if (event.type === 'subagent_tool_end') {
+      setLive((current) =>
+        updateSubagent(current, event.id, (subagent) => ({
+          ...subagent,
+          tools: subagent.tools.map((tool) =>
+            tool.id === event.call.id
+              ? {
+                  ...tool,
+                  status: event.result.ok ? 'ok' : 'error',
+                  output: event.result.output,
+                  durationMs: event.durationMs
+                }
+              : tool
+          )
+        }))
+      )
+    } else if (event.type === 'subagent_done') {
+      setLive((current) =>
+        updateSubagent(current, event.id, (subagent) => ({
+          ...subagent,
+          status: event.ok ? 'done' : 'error',
+          summary: event.summary,
+          step: event.steps,
+          tools: subagent.tools.map((tool) =>
+            tool.status === 'running'
+              ? { ...tool, status: event.ok ? 'ok' : 'error' }
+              : tool
+          )
+        }))
+      )
+    } else if (event.type === 'assistant_start') {
       setLive((current) =>
         current
           ? { ...current, content: '', reasoning: '', thinking: false, tools: [], step: event.step }
@@ -452,9 +552,13 @@ export default function App() {
         if (subscription.cancelled) return
         if (!active && !preserveLive) return
         setStreaming(true)
-        if (!preserveLive) setLive({ content: '', reasoning: '', thinking: false, tools: [], step: 0 })
+        if (!preserveLive)
+          setLive({ content: '', reasoning: '', thinking: false, tools: [], step: 0, subagents: [] })
         else
-          setLive((current) => current ?? { content: '', reasoning: '', thinking: false, tools: [], step: 0 })
+          setLive(
+            (current) =>
+              current ?? { content: '', reasoning: '', thinking: false, tools: [], step: 0, subagents: [] }
+          )
         const onEvent = (event: AgentEvent) => {
           if (!subscription.cancelled) handleEvent(event)
         }
@@ -707,7 +811,7 @@ export default function App() {
     }
   }
 
-  const send = async (content: string) => {
+  const send = async (content: string, runMode?: RunModeOptions) => {
     if (!activeChat || !modelId || streaming) return
     let overrides: api.BrowserRunOverrides | null = null
     try {
@@ -724,7 +828,7 @@ export default function App() {
     setRetryStatus(null)
     setSummaryBusy(false)
     setSummaryError(null)
-    setLive({ content: '', reasoning: '', thinking: false, tools: [], step: 0 })
+    setLive({ content: '', reasoning: '', thinking: false, tools: [], step: 0, subagents: [] })
     setSteps([])
     setStreaming(true)
 
@@ -745,7 +849,7 @@ export default function App() {
     setMessages((current) => [...current, optimistic])
 
     try {
-      const started = await api.startChatRun(chatId, content, modelId, overrides)
+      const started = await api.startChatRun(chatId, content, modelId, overrides, runMode)
       const title = started.title
       if (title) {
         setChats((current) => current.map((entry) => (entry.id === chatId ? { ...entry, title } : entry)))
