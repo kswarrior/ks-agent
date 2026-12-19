@@ -282,7 +282,7 @@ export interface RetryStatus extends FailureInfo {
 
 export type AgentMode = 'single' | 'multi' | 'delegate'
 export type FailurePolicy = 'autofix' | 'report'
-export type SubagentRole = 'explore' | 'execute' | 'test' | 'preview'
+export type SubagentRole = 'explore' | 'execute' | 'debug' | 'test' | 'preview'
 export type SubagentModelAssignments = Record<SubagentRole, string>
 
 export interface RunModeOptions {

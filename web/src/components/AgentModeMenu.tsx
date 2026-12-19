@@ -1,10 +1,13 @@
 import type {
   AgentMode,
+  ChatExtensionsState,
+  ExtensionKind,
   FailurePolicy,
   ModelEntry,
   RunModeOptions,
   SubagentRole
 } from '../types'
+import { ChatExtensionsSection } from './ChatExtensionsSection'
 import { ModelSelect } from './ModelSelect'
 
 const SUBAGENT_ROLES: Array<{
@@ -21,6 +24,11 @@ const SUBAGENT_ROLES: Array<{
     role: 'execute',
     label: 'Execute',
     description: 'Implement changes and run practical checks.'
+  },
+  {
+    role: 'debug',
+    label: 'Debug & Fix',
+    description: 'Reproduce, diagnose and fix bugs with evidence.'
   },
   {
     role: 'test',
@@ -118,15 +126,21 @@ export function AgentModeSubpage({
   value,
   models,
   modelId,
+  chatExtensions,
+  extensionsDisabled = false,
   onChange,
   onModelChange,
+  onToggleChatExtension,
   onBack
 }: {
   value: RunModeOptions
   models: ModelEntry[]
   modelId: string
+  chatExtensions: ChatExtensionsState | null
+  extensionsDisabled?: boolean
   onChange: (value: RunModeOptions) => void
   onModelChange: (id: string) => void
+  onToggleChatExtension: (kind: ExtensionKind, name: string, enabled: boolean) => Promise<void>
   onBack: () => void
 }) {
   const setMode = (mode: AgentMode) => onChange({ ...value, mode })
@@ -332,6 +346,15 @@ export function AgentModeSubpage({
             </button>
           </div>
           <p className="agent-policy-note">{PREVIEW_POLICY_TEXT[value.previewMismatchPolicy]}</p>
+        </div>
+
+        <div className={`agent-extensions-section ${extensionsDisabled ? 'is-disabled' : ''}`}>
+          <div className="agent-mode-section-title">Chat tools: skills, MCP, LSP & knowledge</div>
+          <ChatExtensionsSection
+            extensions={chatExtensions}
+            disabled={extensionsDisabled}
+            onToggle={onToggleChatExtension}
+          />
         </div>
       </div>
     </section>

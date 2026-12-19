@@ -27,7 +27,6 @@ import {
 } from '../toolDisplay'
 import { formatDuration } from '../format'
 import { AgentModeMenu, AgentModeSubpage } from './AgentModeMenu'
-import { ChatExtensionsMenu } from './ChatExtensionsMenu'
 import { Markdown } from './Markdown'
 import { MessageFooter } from './MessageFooter'
 import { QuestionList } from './QuestionCard'
@@ -42,8 +41,8 @@ const MESSAGE_OVERHEAD_CHARS = 16
 const CONTINUE_PROMPT =
   'Continue the previous task from where you left off. Do not repeat work that is already complete; finish the remaining steps and verify the result.'
 
-const SUBAGENT_ROLES: SubagentRole[] = ['explore', 'execute', 'test', 'preview']
-const DEFAULT_SUBAGENT_MODELS = { explore: '', execute: '', test: '', preview: '' }
+const SUBAGENT_ROLES: SubagentRole[] = ['explore', 'execute', 'debug', 'test', 'preview']
+const DEFAULT_SUBAGENT_MODELS = { explore: '', execute: '', debug: '', test: '', preview: '' }
 
 const DEFAULT_RUN_MODE: RunModeOptions = {
   mode: 'single',
@@ -80,6 +79,8 @@ function subagentRoleLabel(role: string): string {
       return 'Explore'
     case 'execute':
       return 'Execute'
+    case 'debug':
+      return 'Debug & Fix'
     case 'test':
       return 'Test & Fix'
     case 'preview':
@@ -2480,6 +2481,9 @@ export function ChatView({
               value={effectiveRunMode}
               models={models}
               modelId={modelId}
+              chatExtensions={chatExtensions}
+              extensionsDisabled={streaming}
+              onToggleChatExtension={onToggleChatExtension}
               onChange={changeRunMode}
               onModelChange={onModelChange}
               onBack={() => setAgentModePageOpen(false)}
@@ -2721,11 +2725,6 @@ export function ChatView({
                   disabled={streaming}
                   open={agentModePageOpen}
                   onOpen={toggleAgentModePage}
-                />
-                <ChatExtensionsMenu
-                  extensions={chatExtensions}
-                  disabled={streaming}
-                  onToggle={onToggleChatExtension}
                 />
                 <div className="composer-right">
                   <StepMenu messages={messages} streaming={streaming} planText={planText} />
