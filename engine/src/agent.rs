@@ -842,6 +842,13 @@ fn is_write_tool(name: &str) -> bool {
     )
 }
 
+fn tool_def_name(def: &Value) -> &str {
+    def.get("function")
+        .and_then(|function| function.get("name"))
+        .and_then(Value::as_str)
+        .unwrap_or("")
+}
+
 fn role_allows_tool(role: &str, name: &str) -> bool {
     if name == "delegate_task" || name == "ask_question" {
         return false;
@@ -978,14 +985,7 @@ fn subagent_tool_defs(role: &str, params: &RunParams) -> Vec<Value> {
     let mut all = tools::defs();
     all.extend(params.mcp_tools.clone());
     all.into_iter()
-        .filter(|def| {
-            let name = def
-                .get("function")
-                .and_then(|function| function.get("name"))
-                .and_then(Value::as_str)
-                .unwrap_or("");
-            subagent_tool_allowed(role, params, name)
-        })
+        .filter(|def| subagent_tool_allowed(role, params, tool_def_name(def)))
         .collect()
 }
 
