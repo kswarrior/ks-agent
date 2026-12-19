@@ -125,6 +125,27 @@ function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
 }
 
+function buildElementPrompt(prompt: string, element: unknown): string {
+  let serialized = '{}'
+  try {
+    serialized = JSON.stringify(element ?? {}, null, 2) || '{}'
+  } catch {
+    serialized = '{}'
+  }
+  if (serialized.length > 16000) serialized = `${serialized.slice(0, 15990)}\n… (truncated)`
+  serialized = serialized.replace(/<\/selected_preview_element/gi, '<\\/selected_preview_element')
+  return [
+    'The user selected an element in the live preview and asked for a change. Use the exact element and location below to find and update the relevant source code.',
+    '',
+    '<selected_preview_element>',
+    serialized,
+    '</selected_preview_element>',
+    '',
+    'User request:',
+    prompt
+  ].join('\n')
+}
+
 export function PreviewWindow({
   project,
   chatId,
@@ -160,6 +181,7 @@ export function PreviewWindow({
   const [customUrl, setCustomUrl] = useState<string | null>(null)
   const [addressError, setAddressError] = useState<string | null>(null)
   const [device, setDevice] = useState<DeviceState>(defaultDevice)
+  const [pickMode, setPickMode] = useState(false)
   const layoutLoaded = useRef(false)
   const addressTouched = useRef(false)
   const commandTouched = useRef(false)
@@ -170,6 +192,7 @@ export function PreviewWindow({
     null
   )
   const wasStreaming = useRef(streaming)
+  const frameRef = useRef<HTMLIFrameElement | null>(null)
 
   const loadStatus = useCallback(async () => {
     try {
@@ -439,6 +462,72 @@ export function PreviewWindow({
           ? 'Needs attention'
           : 'Stopped'
   const visibleError = addressError || requestError || pollError || status?.error || null
+  const canPickElement =
+    status?.status === 'running' && !!status.proxyPath && !customUrl
+  const canSendPrompt = !!chatId && !!modelId && !streaming
+  const pickDisabled = !canPickElement || !canSendPrompt
+  const pickDisabledReason = !canPickElement
+    ? 'Start the preview to pick elements'
+    : !chatId
+      ? 'Select a chat first'
+      : !modelId
+        ? 'Add a model in Settings first'
+        : streaming
+          ? 'Wait for the current response to finish'
+          : ''
+
+  const postPickState = useCallback((active: boolean) => {
+    const target = frameRef.current?.contentWindow
+    if (!target) return
+    try {
+      target.postMessage({ type: 'ks-preview-pick', active }, '*')
+    } catch {
+      // the frame is not ready yet
+    }
+  }, [])
+
+  useEffect(() => {
+    postPickState(pickMode)
+  }, [pickMode, postPickState, iframeKey, frameUrl])
+
+  useEffect(() => {
+    if (pickMode && pickDisabled) setPickMode(false)
+  }, [pickMode, pickDisabled])
+
+  useEffect(() => {
+    if (!pickMode) return
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return
+      event.preventDefault()
+      setPickMode(false)
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [pickMode])
+
+  useEffect(() => {
+    const onMessage = (event: MessageEvent) => {
+      if (!frameRef.current || event.source !== frameRef.current.contentWindow) return
+      const data = event.data as { type?: unknown; prompt?: unknown; element?: unknown } | null
+      if (!data || typeof data !== 'object') return
+      if (data.type === 'ks-preview-pick-ready') {
+        if (pickMode) postPickState(true)
+        return
+      }
+      if (data.type === 'ks-preview-pick-cancelled') {
+        setPickMode(false)
+        return
+      }
+      if (data.type !== 'ks-preview-pick-submit') return
+      const prompt = typeof data.prompt === 'string' ? data.prompt.trim().slice(0, 2000) : ''
+      if (!prompt) return
+      setPickMode(false)
+      if (!canSendPrompt) return
+      onSend(buildElementPrompt(prompt, data.element))
+    }
+    window.addEventListener('message', onMessage)
+    return () => window.removeEventListener('message', onMessage)
+  }, [canSendPrompt, onSend, pickMode, postPickState])
 
   const askAiToStart = () => {
     if (!chatId || !modelId || streaming) return
