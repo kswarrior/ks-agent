@@ -2484,6 +2484,16 @@ export function ChatView({
               onModelChange={onModelChange}
               onBack={() => setAgentModePageOpen(false)}
             />
+          ) : subagentPageCallId && subagentPageData ? (
+            <SubagentPage
+              args={subagentPageData.args}
+              output={subagentPageData.output}
+              record={subagentPageData.record}
+              models={models}
+              rootPath={rootPath}
+              streaming={streaming}
+              onBack={() => setSubagentPageCallId(null)}
+            />
           ) : (
             <>
           <div className="messages" ref={messagesRef} onScroll={handleMessagesScroll}>
