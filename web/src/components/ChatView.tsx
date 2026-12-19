@@ -1501,27 +1501,42 @@ export function ChatView({
 
             {messageGroups.groups.map((group, index) => {
               const isLatest = index === messageGroups.groups.length - 1
+              const isActive = activePrompt?.id === group.user.id
+              const turnId = `prompt-turn-${group.user.id}`
               if (!isLatest && group.report) {
                 return (
-                  <RunReport
+                  <section
+                    className={`prompt-turn${isActive ? ' active' : ''}`}
+                    id={turnId}
                     key={group.user.id}
-                    report={group.report.report}
-                    compact
-                    defaultOpen={false}
-                    onRecheck={recheckRun}
-                    onPreview={previewRun}
-                    busy={streaming || loading || !modelId}
                   >
-                    {renderMessage(group.user, false)}
-                    {group.messages.map((message) => renderMessage(message, false))}
-                  </RunReport>
+                    <RunReport
+                      report={group.report.report}
+                      compact
+                      active={isActive}
+                      defaultOpen={isActive}
+                      onOpenChange={(open) => {
+                        if (open && !isActive) setActivePromptId(group.user.id)
+                      }}
+                      onRecheck={recheckRun}
+                      onPreview={previewRun}
+                      busy={streaming || loading || !modelId}
+                    >
+                      {renderMessage(group.user, false)}
+                      {group.messages.map((message) => renderMessage(message, false))}
+                    </RunReport>
+                  </section>
                 )
               }
               return (
-                <Fragment key={group.user.id}>
+                <section
+                  className={`prompt-turn${isActive ? ' active' : ''}`}
+                  id={turnId}
+                  key={group.user.id}
+                >
                   {renderMessage(group.user, true)}
                   {group.messages.map((message) => renderMessage(message, true))}
-                </Fragment>
+                </section>
               )
             })}
 
