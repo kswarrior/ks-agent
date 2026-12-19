@@ -818,8 +818,13 @@ export default function App() {
     if (!activeChat || !modelId || streaming) return
     let overrides: api.BrowserRunOverrides | null = null
     let subagentModels: Record<string, api.SubagentModelPayload> | null = null
+    let runModelId = modelId
     try {
-      overrides = providerStore.browserRunConfig(modelId)
+      if (runMode?.mode === 'single') {
+        const single = runMode.singleAgentModelId?.trim()
+        if (single && models.some((model) => model.id === single)) runModelId = single
+      }
+      overrides = providerStore.browserRunConfig(runModelId)
       if (runMode?.mode === 'multi' && runMode.subagentModels) {
         const payload: Record<string, api.SubagentModelPayload> = {}
         const known = new Set(models.map((model) => model.id))
@@ -870,7 +875,7 @@ export default function App() {
       const started = await api.startChatRun(
         chatId,
         content,
-        modelId,
+        runModelId,
         overrides,
         runMode,
         subagentModels

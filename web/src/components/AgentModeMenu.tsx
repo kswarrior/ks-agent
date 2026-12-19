@@ -113,11 +113,14 @@ export function AgentModeMenu({
     onChange({ ...value, testFailurePolicy })
   const setPreviewPolicy = (previewMismatchPolicy: FailurePolicy) =>
     onChange({ ...value, previewMismatchPolicy })
+  const setSingleAgentModel = (id: string) => onChange({ ...value, singleAgentModelId: id })
   const setSubagentModel = (role: SubagentRole, id: string) =>
     onChange({
       ...value,
       subagentModels: { ...value.subagentModels, [role]: id }
     })
+  const singleMode = value.mode === 'single'
+  const multiMode = value.mode === 'multi'
 
   return (
     <div className="agent-mode-menu">
@@ -207,7 +210,26 @@ export function AgentModeMenu({
             <div className="agent-models-section">
               <div className="agent-mode-section-title">Agent models</div>
               <div className="agent-model-list">
-                <div className="agent-model-row main">
+                <div className={`agent-model-row single ${singleMode ? '' : 'is-disabled'}`}>
+                  <div className="agent-model-meta">
+                    <span className="agent-role-tag single">Single Agent</span>
+                    <span className="agent-role-desc">
+                      Handles the whole task itself in Single Agent mode.
+                    </span>
+                  </div>
+                  <ModelSelect
+                    className="agent-model-select"
+                    value={value.singleAgentModelId ?? ''}
+                    models={models}
+                    onChange={setSingleAgentModel}
+                    placeholder="Use default model"
+                    allowEmpty
+                    emptyLabel="Use default model"
+                    disabled={disabled || models.length === 0 || !singleMode}
+                    ariaLabel="Single agent model"
+                  />
+                </div>
+                <div className={`agent-model-row main ${multiMode ? '' : 'is-disabled'}`}>
                   <div className="agent-model-meta">
                     <span className="agent-role-tag main">Main Agent</span>
                     <span className="agent-role-desc">
@@ -220,7 +242,7 @@ export function AgentModeMenu({
                     models={models}
                     onChange={onModelChange}
                     placeholder="Select model"
-                    disabled={disabled || models.length === 0}
+                    disabled={disabled || models.length === 0 || !multiMode}
                     ariaLabel="Main agent model"
                   />
                 </div>
@@ -229,7 +251,10 @@ export function AgentModeMenu({
                   const selected =
                     stored && models.some((model) => model.id === stored) ? stored : ''
                   return (
-                    <div className={`agent-model-row ${item.role}`} key={item.role}>
+                    <div
+                      className={`agent-model-row ${item.role} ${multiMode ? '' : 'is-disabled'}`}
+                      key={item.role}
+                    >
                       <div className="agent-model-meta">
                         <span className={`agent-role-tag ${item.role}`}>{item.label}</span>
                         <span className="agent-role-desc">{item.description}</span>
@@ -242,27 +267,28 @@ export function AgentModeMenu({
                         placeholder="Same as main agent"
                         allowEmpty
                         emptyLabel="Same as main agent"
-                        disabled={disabled || models.length === 0}
+                        disabled={disabled || models.length === 0 || !multiMode}
                         ariaLabel={`${item.label} model`}
                       />
                     </div>
                   )
                 })}
               </div>
-              {value.mode !== 'multi' && (
-                <p className="agent-policy-note">
-                  Subagent models are used in Multi-Agent mode.
-                </p>
-              )}
+              <p className="agent-policy-note">
+                {multiMode
+                  ? 'The Single Agent model applies when Single Agent mode is selected.'
+                  : 'Subagent models and failure policies apply in Multi-Agent mode.'}
+              </p>
             </div>
 
-            <div className="agent-policy-section">
+            <div className={`agent-policy-section ${multiMode ? '' : 'is-disabled'}`}>
               <div className="agent-mode-section-title">If a test fails</div>
               <div className="agent-policy-toggle" role="group" aria-label="Test failure policy">
                 <button
                   type="button"
                   className={value.testFailurePolicy === 'autofix' ? 'active' : ''}
                   aria-pressed={value.testFailurePolicy === 'autofix'}
+                  disabled={!multiMode}
                   onClick={() => setTestPolicy('autofix')}
                 >
                   Fix it itself
@@ -271,6 +297,7 @@ export function AgentModeMenu({
                   type="button"
                   className={value.testFailurePolicy === 'report' ? 'active' : ''}
                   aria-pressed={value.testFailurePolicy === 'report'}
+                  disabled={!multiMode}
                   onClick={() => setTestPolicy('report')}
                 >
                   Report to main agent
@@ -279,13 +306,14 @@ export function AgentModeMenu({
               <p className="agent-policy-note">{TEST_POLICY_TEXT[value.testFailurePolicy]}</p>
             </div>
 
-            <div className="agent-policy-section">
+            <div className={`agent-policy-section ${multiMode ? '' : 'is-disabled'}`}>
               <div className="agent-mode-section-title">If the preview does not match</div>
               <div className="agent-policy-toggle" role="group" aria-label="Preview mismatch policy">
                 <button
                   type="button"
                   className={value.previewMismatchPolicy === 'autofix' ? 'active' : ''}
                   aria-pressed={value.previewMismatchPolicy === 'autofix'}
+                  disabled={!multiMode}
                   onClick={() => setPreviewPolicy('autofix')}
                 >
                   Fix it itself
@@ -294,6 +322,7 @@ export function AgentModeMenu({
                   type="button"
                   className={value.previewMismatchPolicy === 'report' ? 'active' : ''}
                   aria-pressed={value.previewMismatchPolicy === 'report'}
+                  disabled={!multiMode}
                   onClick={() => setPreviewPolicy('report')}
                 >
                   Report to main agent

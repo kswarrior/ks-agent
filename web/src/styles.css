@@ -2954,6 +2954,25 @@ code {
   background: var(--accent-soft);
 }
 
+.agent-role-tag.single {
+  color: #7ee0d0;
+  border-color: rgba(126, 224, 208, 0.35);
+  background: rgba(126, 224, 208, 0.08);
+}
+
+.agent-model-row.is-disabled .agent-model-meta {
+  opacity: 0.5;
+}
+
+.agent-policy-section.is-disabled {
+  opacity: 0.55;
+}
+
+.agent-policy-toggle button:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
 .agent-model-row .agent-model-select {
   width: 100%;
 }
