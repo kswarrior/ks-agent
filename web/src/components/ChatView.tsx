@@ -1444,9 +1444,15 @@ export function ChatView({
                     onClick={() => selectPrompt(tab.id)}
                     title={`${tab.title} — ~${formatTabContextTokens(tab.contextTokens)} tokens`}
                   >
+                    <span className={`prompt-tab-dot ${tab.status}`} aria-hidden="true" />
                     <span className="prompt-tab-index">#{tab.index}</span>
                     <span className="prompt-tab-title">{tab.title}</span>
-                    <span className={`prompt-tab-dot ${tab.status}`} aria-hidden="true" />
+                    <span
+                      className="prompt-tab-context"
+                      title={`Estimated context for this prompt: ${tab.contextTokens.toLocaleString()} tokens`}
+                    >
+                      {formatTabContextTokens(tab.contextTokens)}
+                    </span>
                   </button>
                   <button
                     type="button"
@@ -1460,12 +1466,6 @@ export function ChatView({
                   >
                     <MoreDotsIcon />
                   </button>
-                  <span
-                    className="prompt-tab-context"
-                    title={`Estimated context for this prompt: ${tab.contextTokens.toLocaleString()} tokens`}
-                  >
-                    {formatTabContextTokens(tab.contextTokens)}
-                  </span>
                 </div>
               )
             })}
