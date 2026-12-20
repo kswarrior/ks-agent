@@ -147,7 +147,7 @@ All three can hallucinate or claim success prematurely. The practical difference
 
 ---
 
-## 4) Feature matrix
+## 5) Feature matrix
 
 Legend: ✅ native · 🔶 partial / needs setup · ❌ no · — n/a
 
@@ -180,7 +180,7 @@ Legend: ✅ native · 🔶 partial / needs setup · ❌ no · — n/a
 
 ---
 
-## 5) Strengths and weaknesses (honest)
+## 6) Strengths and weaknesses (honest)
 
 ### KS Agent
 
@@ -245,7 +245,7 @@ Legend: ✅ native · 🔶 partial / needs setup · ❌ no · — n/a
 
 ---
 
-## 6) When to choose what
+## 7) When to choose what
 
 | Scenario | Best pick | Runner-up |
 |---|---|---|
@@ -264,12 +264,12 @@ Mix-and-match is normal: **KS Agent** for self-hosted orchestration + **Claude C
 
 ---
 
-## 7) Methodology & honesty note
+## 8) Methodology & honesty note
 
 - **KS Agent** facts are checked against this repo’s current tree: `README.md`, `internal/agentrunner/runner.go`, `engine/src/agent.rs`, `engine/src/tools.rs`, `internal/httpapi/`, `web/src/`. Claims from the old `nodejs-backup/old/vs.md` (Node/Hono implementation, vector search, Docker jail, IDE ghost text, VS Code extension) are **not** carried over unless present in the current Go/Rust tree. They are not.
 - **OpenCode V2** facts are from `opencode.ai/changelog` (v2.6.5, 2026-12-19) and `opencode.ai/docs`.
 - **Claude Code** facts are from `code.claude.com/docs` (How Claude Code works, sub-agents, permissions, checkpoints, what’s new).
-- No numeric scores are used here. Scores imply precision this comparison does not have. Qualitative ratings are based on public docs and code, not benchmarks.
+- The §3 score board is subjective and evidence-weighted, not a benchmark. It uses rounded 0–100 marks to make tradeoffs explicit; do not treat 3–5 point gaps as meaningful. Persona-adjusted totals (§3.3) matter more than the single overall number.
 - Features move fast. Re-verify before purchase/deploy.
 
 ---
