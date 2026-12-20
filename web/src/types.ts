@@ -294,6 +294,7 @@ export interface RunModeOptions {
   singleAgentModelId: string
   subagentModels: SubagentModelAssignments
   subagentMaxSteps: number
+  subagentMaxParallel: number
 }
 
 export type PreviewState = 'stopped' | 'starting' | 'running' | 'error'

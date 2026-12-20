@@ -53,7 +53,8 @@ const DEFAULT_RUN_MODE: RunModeOptions = {
   previewMismatchPolicy: 'autofix',
   singleAgentModelId: '',
   subagentModels: { ...DEFAULT_SUBAGENT_MODELS },
-  subagentMaxSteps: 0
+  subagentMaxSteps: 0,
+  subagentMaxParallel: 5
 }
 
 function loadRunModeOptions(): RunModeOptions {
@@ -65,6 +66,10 @@ function loadRunModeOptions(): RunModeOptions {
     const previewPolicy = window.localStorage.getItem('ks.previewMismatchPolicy')
     const parsedSubagentMaxSteps = Number.parseInt(
       window.localStorage.getItem('ks.subagentMaxSteps') ?? '',
+      10
+    )
+    const parsedSubagentMaxParallel = Number.parseInt(
+      window.localStorage.getItem('ks.subagentMaxParallel') ?? '',
       10
     )
     const subagentModels = { ...DEFAULT_SUBAGENT_MODELS }
@@ -95,7 +100,11 @@ function loadRunModeOptions(): RunModeOptions {
       subagentMaxSteps:
         Number.isFinite(parsedSubagentMaxSteps) && parsedSubagentMaxSteps > 0
           ? parsedSubagentMaxSteps
-          : 0
+          : 0,
+      subagentMaxParallel:
+        Number.isFinite(parsedSubagentMaxParallel) && parsedSubagentMaxParallel > 0
+          ? parsedSubagentMaxParallel
+          : 5
     }
   } catch {
     return { ...DEFAULT_RUN_MODE, subagentModels: { ...DEFAULT_SUBAGENT_MODELS } }
@@ -1668,13 +1677,18 @@ export function ChatView({
       Number.isFinite(runMode.subagentMaxSteps) && runMode.subagentMaxSteps > 0
         ? Math.floor(runMode.subagentMaxSteps)
         : 0
+    const subagentMaxParallel =
+      Number.isFinite(runMode.subagentMaxParallel) && runMode.subagentMaxParallel > 0
+        ? Math.floor(runMode.subagentMaxParallel)
+        : 5
     return {
       ...runMode,
       parallelSubagents: multi ? runMode.parallelSubagents : false,
       delegator: multi ? runMode.delegator : false,
       singleAgentModelId,
       subagentModels,
-      subagentMaxSteps
+      subagentMaxSteps,
+      subagentMaxParallel
     }
   }, [runMode, models])
 
@@ -1842,6 +1856,10 @@ export function ChatView({
       window.localStorage.setItem(
         'ks.subagentMaxSteps',
         String(normalized.subagentMaxSteps ?? 0)
+      )
+      window.localStorage.setItem(
+        'ks.subagentMaxParallel',
+        String(normalized.subagentMaxParallel ?? 5)
       )
       for (const role of SUBAGENT_ROLES) {
         window.localStorage.setItem(

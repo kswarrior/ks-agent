@@ -184,6 +184,8 @@ export function AgentModeSubpage({
     onChange({ ...value, previewMismatchPolicy })
   const setSubagentMaxSteps = (subagentMaxSteps: number) =>
     onChange({ ...value, subagentMaxSteps })
+  const setSubagentMaxParallel = (subagentMaxParallel: number) =>
+    onChange({ ...value, subagentMaxParallel })
   const setSingleAgentModel = (id: string) => onChange({ ...value, singleAgentModelId: id })
   const setSubagentModel = (role: SubagentRole, id: string) =>
     onChange({
@@ -198,6 +200,10 @@ export function AgentModeSubpage({
     Number.isFinite(value.subagentMaxSteps) && value.subagentMaxSteps > 0
       ? Math.floor(value.subagentMaxSteps)
       : 0
+  const subagentMaxParallel =
+    Number.isFinite(value.subagentMaxParallel) && value.subagentMaxParallel > 0
+      ? Math.floor(value.subagentMaxParallel)
+      : 5
   const singleMode = baseSingle
   const teamMode = baseMulti
 
@@ -302,6 +308,25 @@ export function AgentModeSubpage({
                   }}
                   aria-label="Subagent max steps"
                   title="Set 0 for unlimited"
+                />
+              </div>
+              <div className="agent-mode-base-row agent-mode-steps-row">
+                <div className="agent-mode-base-meta">
+                  <strong>Max Subagent parallel</strong>
+                  <span>Maximum subagents running at the same time. Default 5.</span>
+                </div>
+                <input
+                  type="number"
+                  className="agent-mode-steps-input"
+                  min={1}
+                  step={1}
+                  value={subagentMaxParallel}
+                  onChange={(event) => {
+                    const next = Number.parseInt(event.target.value, 10)
+                    if (Number.isFinite(next)) setSubagentMaxParallel(Math.max(1, next))
+                  }}
+                  aria-label="Max Subagent parallel"
+                  title="Maximum subagents running at the same time"
                 />
               </div>
             </>

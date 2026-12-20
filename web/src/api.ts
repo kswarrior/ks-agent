@@ -244,7 +244,8 @@ export const startChatRun = (
         delegator: runMode.delegator,
         testFailurePolicy: runMode.testFailurePolicy,
         previewMismatchPolicy: runMode.previewMismatchPolicy,
-        subagentMaxSteps: runMode.subagentMaxSteps
+        subagentMaxSteps: runMode.subagentMaxSteps,
+        subagentMaxParallel: runMode.subagentMaxParallel
       }
     : {}
   const subagentFields =
