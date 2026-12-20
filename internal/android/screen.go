@@ -56,3 +56,23 @@ func encodePNG(img image.Image) ([]byte, error) {
 	}
 	return buf.Bytes(), nil
 }
+
+// decodeScreenshot inspects the bytes returned by adb exec-out screencap and
+// supports both raw RGBA framebuffers and PNG output (older/newer devices).
+func decodeScreenshot(data []byte) (*image.RGBA, error) {
+	if len(data) >= 8 && bytes.HasPrefix(data, []byte{0x89, 'P', 'N', 'G', '\r', '\n', 0x1a, '\n'}) {
+		img, err := png.Decode(bytes.NewReader(data))
+		if err != nil {
+			return nil, err
+		}
+		bounds := img.Bounds()
+		out := image.NewRGBA(image.Rect(0, 0, bounds.Dx(), bounds.Dy()))
+		for y := bounds.Min.Y; y < bounds.Max.Y; y++ {
+			for x := bounds.Min.X; x < bounds.Max.X; x++ {
+				out.Set(x-bounds.Min.X, y-bounds.Min.Y, img.At(x, y))
+			}
+		}
+		return out, nil
+	}
+	return decodeRawScreenshot(data)
+}
