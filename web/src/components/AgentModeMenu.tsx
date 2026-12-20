@@ -240,117 +240,124 @@ export function AgentModeSubpage({
             />
           </div>
 
-          <div className="agent-mode-toggles">
-            <label className={`agent-mode-toggle ${parallel ? 'active' : ''}`}>
-              <span className="agent-mode-toggle-copy">
-                <strong>Parallel Subagents</strong>
-                <span>Main agent runs many specialist subagents at the same time.</span>
-              </span>
-              <span className="switch">
-                <input
-                  type="checkbox"
-                  checked={parallel}
-                  onChange={(event) => setParallelSubagents(event.target.checked)}
-                  aria-label="Parallel Subagents"
-                />
-                <span className="switch-track" aria-hidden="true" />
-              </span>
-            </label>
-            <label className={`agent-mode-toggle ${delegator ? 'active' : ''}`}>
-              <span className="agent-mode-toggle-copy">
-                <strong>Delegator</strong>
-                <span>Main agent only chats and forwards work to subagents.</span>
-              </span>
-              <span className="switch">
-                <input
-                  type="checkbox"
-                  checked={delegator}
-                  onChange={(event) => setDelegator(event.target.checked)}
-                  aria-label="Delegator"
-                />
-                <span className="switch-track" aria-hidden="true" />
-              </span>
-            </label>
-          </div>
-          <p className="agent-policy-note">
-            {parallel && delegator
-              ? 'Both toggles are on: the main agent only chats and delegates, and can run many subagents together.'
-              : 'Parallel Subagents and Delegator are independent toggles and can be enabled together.'}
-          </p>
+          {baseMulti && (
+            <>
+              <div className="agent-mode-toggles">
+                <label className={`agent-mode-toggle ${parallel ? 'active' : ''}`}>
+                  <span className="agent-mode-toggle-copy">
+                    <strong>Parallel Subagents</strong>
+                    <span>Main agent runs many specialist subagents at the same time.</span>
+                  </span>
+                  <span className="switch">
+                    <input
+                      type="checkbox"
+                      checked={parallel}
+                      onChange={(event) => setParallelSubagents(event.target.checked)}
+                      aria-label="Parallel Subagents"
+                    />
+                    <span className="switch-track" aria-hidden="true" />
+                  </span>
+                </label>
+                <label className={`agent-mode-toggle ${delegator ? 'active' : ''}`}>
+                  <span className="agent-mode-toggle-copy">
+                    <strong>Delegator</strong>
+                    <span>Main agent only chats and forwards work to subagents.</span>
+                  </span>
+                  <span className="switch">
+                    <input
+                      type="checkbox"
+                      checked={delegator}
+                      onChange={(event) => setDelegator(event.target.checked)}
+                      aria-label="Delegator"
+                    />
+                    <span className="switch-track" aria-hidden="true" />
+                  </span>
+                </label>
+              </div>
+              <p className="agent-policy-note">
+                {parallel && delegator
+                  ? 'Both toggles are on: the main agent only chats and delegates, and can run many subagents together.'
+                  : 'Parallel Subagents and Delegator are independent toggles and can be enabled together.'}
+              </p>
+            </>
+          )}
         </div>
 
         <div className="agent-models-section">
           <div className="agent-mode-section-title">Agent models</div>
           <div className="agent-model-list">
-            <div className={`agent-model-row single ${singleMode ? '' : 'is-disabled'}`}>
-              <div className="agent-model-meta">
-                <span className="agent-role-tag single">Single Agent</span>
-                <span className="agent-role-desc">
-                  Handles the whole task itself in Single Agent mode.
-                </span>
+            {singleMode && (
+              <div className="agent-model-row single">
+                <div className="agent-model-meta">
+                  <span className="agent-role-tag single">Single Agent</span>
+                  <span className="agent-role-desc">
+                    Handles the whole task itself in Single Agent mode.
+                  </span>
+                </div>
+                <ModelSelect
+                  className="agent-model-select"
+                  value={value.singleAgentModelId ?? ''}
+                  models={models}
+                  onChange={setSingleAgentModel}
+                  placeholder="Use default model"
+                  allowEmpty
+                  emptyLabel="Use default model"
+                  disabled={models.length === 0}
+                  ariaLabel="Single agent model"
+                />
               </div>
-              <ModelSelect
-                className="agent-model-select"
-                value={value.singleAgentModelId ?? ''}
-                models={models}
-                onChange={setSingleAgentModel}
-                placeholder="Use default model"
-                allowEmpty
-                emptyLabel="Use default model"
-                disabled={models.length === 0 || !singleMode}
-                ariaLabel="Single agent model"
-              />
-            </div>
-            <div className={`agent-model-row main ${teamMode ? '' : 'is-disabled'}`}>
-              <div className="agent-model-meta">
-                <span className="agent-role-tag main">Main Agent</span>
-                <span className="agent-role-desc">
-                  {delegator && parallel
-                    ? 'Chats with you and forwards work to subagents; launches independent subagents together; never edits or runs tools itself.'
-                    : delegator
-                      ? 'Chats with you and forwards work to subagents; never edits or runs tools itself.'
-                      : parallel
-                        ? 'Orchestrates many subagents running in parallel and combines their reports.'
-                        : 'Orchestrates the run and reviews subagent reports.'}
-                </span>
-              </div>
-              <ModelSelect
-                className="agent-model-select"
-                value={modelId}
-                models={models}
-                onChange={onModelChange}
-                placeholder="Select model"
-                disabled={models.length === 0 || !teamMode}
-                ariaLabel="Main agent model"
-              />
-            </div>
-            {SUBAGENT_ROLES.map((item) => {
-              const stored = value.subagentModels?.[item.role] ?? ''
-              const selected =
-                stored && models.some((model) => model.id === stored) ? stored : ''
-              return (
-                <div
-                  className={`agent-model-row ${item.role} ${teamMode ? '' : 'is-disabled'}`}
-                  key={item.role}
-                >
+            )}
+            {teamMode && (
+              <>
+                <div className="agent-model-row main">
                   <div className="agent-model-meta">
-                    <span className={`agent-role-tag ${item.role}`}>{item.label}</span>
-                    <span className="agent-role-desc">{item.description}</span>
+                    <span className="agent-role-tag main">Main Agent</span>
+                    <span className="agent-role-desc">
+                      {delegator && parallel
+                        ? 'Chats with you and forwards work to subagents; launches independent subagents together; never edits or runs tools itself.'
+                        : delegator
+                          ? 'Chats with you and forwards work to subagents; never edits or runs tools itself.'
+                          : parallel
+                            ? 'Orchestrates many subagents running in parallel and combines their reports.'
+                            : 'Orchestrates the run and reviews subagent reports.'}
+                    </span>
                   </div>
                   <ModelSelect
                     className="agent-model-select"
-                    value={selected}
+                    value={modelId}
                     models={models}
-                    onChange={(id) => setSubagentModel(item.role, id)}
-                    placeholder="Same as main agent"
-                    allowEmpty
-                    emptyLabel="Same as main agent"
-                    disabled={models.length === 0 || !teamMode}
-                    ariaLabel={`${item.label} model`}
+                    onChange={onModelChange}
+                    placeholder="Select model"
+                    disabled={models.length === 0}
+                    ariaLabel="Main agent model"
                   />
                 </div>
-              )
-            })}
+                {SUBAGENT_ROLES.map((item) => {
+                  const stored = value.subagentModels?.[item.role] ?? ''
+                  const selected =
+                    stored && models.some((model) => model.id === stored) ? stored : ''
+                  return (
+                    <div className={`agent-model-row ${item.role}`} key={item.role}>
+                      <div className="agent-model-meta">
+                        <span className={`agent-role-tag ${item.role}`}>{item.label}</span>
+                        <span className="agent-role-desc">{item.description}</span>
+                      </div>
+                      <ModelSelect
+                        className="agent-model-select"
+                        value={selected}
+                        models={models}
+                        onChange={(id) => setSubagentModel(item.role, id)}
+                        placeholder="Same as main agent"
+                        allowEmpty
+                        emptyLabel="Same as main agent"
+                        disabled={models.length === 0}
+                        ariaLabel={`${item.label} model`}
+                      />
+                    </div>
+                  )
+                })}
+              </>
+            )}
           </div>
           <p className="agent-policy-note">
             {singleMode
@@ -365,55 +372,55 @@ export function AgentModeSubpage({
           </p>
         </div>
 
-        <div className={`agent-policy-section ${teamMode ? '' : 'is-disabled'}`}>
-          <div className="agent-mode-section-title">If a test fails</div>
-          <div className="agent-policy-toggle" role="group" aria-label="Test failure policy">
-            <button
-              type="button"
-              className={value.testFailurePolicy === 'autofix' ? 'active' : ''}
-              aria-pressed={value.testFailurePolicy === 'autofix'}
-              disabled={!teamMode}
-              onClick={() => setTestPolicy('autofix')}
-            >
-              Fix it itself
-            </button>
-            <button
-              type="button"
-              className={value.testFailurePolicy === 'report' ? 'active' : ''}
-              aria-pressed={value.testFailurePolicy === 'report'}
-              disabled={!teamMode}
-              onClick={() => setTestPolicy('report')}
-            >
-              Report to main agent
-            </button>
-          </div>
-          <p className="agent-policy-note">{TEST_POLICY_TEXT[value.testFailurePolicy]}</p>
-        </div>
+        {teamMode && (
+          <>
+            <div className="agent-policy-section">
+              <div className="agent-mode-section-title">If a test fails</div>
+              <div className="agent-policy-toggle" role="group" aria-label="Test failure policy">
+                <button
+                  type="button"
+                  className={value.testFailurePolicy === 'autofix' ? 'active' : ''}
+                  aria-pressed={value.testFailurePolicy === 'autofix'}
+                  onClick={() => setTestPolicy('autofix')}
+                >
+                  Fix it itself
+                </button>
+                <button
+                  type="button"
+                  className={value.testFailurePolicy === 'report' ? 'active' : ''}
+                  aria-pressed={value.testFailurePolicy === 'report'}
+                  onClick={() => setTestPolicy('report')}
+                >
+                  Report to main agent
+                </button>
+              </div>
+              <p className="agent-policy-note">{TEST_POLICY_TEXT[value.testFailurePolicy]}</p>
+            </div>
 
-        <div className={`agent-policy-section ${teamMode ? '' : 'is-disabled'}`}>
-          <div className="agent-mode-section-title">If the preview does not match</div>
-          <div className="agent-policy-toggle" role="group" aria-label="Preview mismatch policy">
-            <button
-              type="button"
-              className={value.previewMismatchPolicy === 'autofix' ? 'active' : ''}
-              aria-pressed={value.previewMismatchPolicy === 'autofix'}
-              disabled={!teamMode}
-              onClick={() => setPreviewPolicy('autofix')}
-            >
-              Fix it itself
-            </button>
-            <button
-              type="button"
-              className={value.previewMismatchPolicy === 'report' ? 'active' : ''}
-              aria-pressed={value.previewMismatchPolicy === 'report'}
-              disabled={!teamMode}
-              onClick={() => setPreviewPolicy('report')}
-            >
-              Report to main agent
-            </button>
-          </div>
-          <p className="agent-policy-note">{PREVIEW_POLICY_TEXT[value.previewMismatchPolicy]}</p>
-        </div>
+            <div className="agent-policy-section">
+              <div className="agent-mode-section-title">If the preview does not match</div>
+              <div className="agent-policy-toggle" role="group" aria-label="Preview mismatch policy">
+                <button
+                  type="button"
+                  className={value.previewMismatchPolicy === 'autofix' ? 'active' : ''}
+                  aria-pressed={value.previewMismatchPolicy === 'autofix'}
+                  onClick={() => setPreviewPolicy('autofix')}
+                >
+                  Fix it itself
+                </button>
+                <button
+                  type="button"
+                  className={value.previewMismatchPolicy === 'report' ? 'active' : ''}
+                  aria-pressed={value.previewMismatchPolicy === 'report'}
+                  onClick={() => setPreviewPolicy('report')}
+                >
+                  Report to main agent
+                </button>
+              </div>
+              <p className="agent-policy-note">{PREVIEW_POLICY_TEXT[value.previewMismatchPolicy]}</p>
+            </div>
+          </>
+        )}
 
         <div className={`agent-extensions-section ${extensionsDisabled ? 'is-disabled' : ''}`}>
           <div className="agent-mode-section-title">Chat tools: skills, MCP, LSP & knowledge</div>
