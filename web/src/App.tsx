@@ -1055,6 +1055,14 @@ export default function App() {
         : previewStatus?.status === 'error' || previewToolError
           ? 'error'
           : 'idle'
+  const androidTone =
+    androidStatus?.status === 'running'
+      ? 'ok'
+      : androidStatus?.status === 'stopped'
+        ? 'idle'
+        : androidStatus?.status === 'error' || androidToolError
+          ? 'error'
+          : 'starting'
 
   const selectProject = (project: Project) => {
     setActiveProjectId(project.id)
@@ -1413,6 +1421,12 @@ export default function App() {
           setPreviewOpen(true)
           setPreviewFocusSeq((seq) => seq + 1)
         }}
+        androidOpen={androidOpen}
+        androidTone={androidTone}
+        onOpenAndroid={() => {
+          setAndroidOpen(true)
+          setAndroidFocusSeq((seq) => seq + 1)
+        }}
       />
 
       {(rightSidebarOpen || largeScreen) && activeProject && (
@@ -1436,6 +1450,19 @@ export default function App() {
             setPreviewOpen(false)
             setPreviewAutoStart(false)
           }}
+          onSend={(content) => void send(content)}
+        />
+      )}
+
+      {androidOpen && activeProject && (
+        <AndroidPreviewWindow
+          key={`android-${activeProject.id}`}
+          project={activeProject}
+          chatId={activeChatId}
+          modelId={modelId}
+          streaming={streaming}
+          focusSeq={androidFocusSeq}
+          onClose={() => setAndroidOpen(false)}
           onSend={(content) => void send(content)}
         />
       )}

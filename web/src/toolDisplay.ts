@@ -20,6 +20,7 @@ const TOOL_META: Record<string, ToolMeta> = {
   run_shell: { action: 'Run', running: 'Running' },
   preview_app: { action: 'Preview', running: 'Starting preview' },
   open_preview: { action: 'Open preview', running: 'Opening preview' },
+  android_preview: { action: 'Android', running: 'Running Android preview' },
   update_plan: { action: 'Plan', running: 'Planning' },
   set_task_report: { action: 'Report', running: 'Updating report' },
   use_skill: { action: 'Skill', running: 'Loading skill' },
@@ -113,6 +114,18 @@ export function describeTool(
     case 'open_preview': {
       const port = args.port === undefined ? '' : String(args.port)
       return { primary: 'Open preview', detail: port ? `port ${port}` : '' }
+    }
+    case 'android_preview': {
+      const action = argsString(args, 'action') || 'auto'
+      const detail = [
+        argsString(args, 'module'),
+        argsString(args, 'package'),
+        argsString(args, 'type'),
+        args.x !== undefined && args.y !== undefined ? `(${args.x}, ${args.y})` : ''
+      ]
+        .filter(Boolean)
+        .join(' · ')
+      return { primary: action === 'auto' ? 'Android preview' : `Android ${action}`, detail }
     }
     case 'grep':
     case 'glob':
