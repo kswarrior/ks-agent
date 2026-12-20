@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"ks-agent/internal/config"
+	"ks-agent/internal/model"
 	"ks-agent/internal/store"
 )
 
@@ -64,8 +65,8 @@ func TestSubagentEventsPersistToolsAndFinalizeOnStop(t *testing.T) {
 	}
 	dispatchTestEvent(t, m, "run_1", map[string]any{
 		"type": "subagent_tool_end", "id": "sub_1", "role": "execute",
-		"call":     map[string]any{"id": "tool_1", "name": "read_file", "arguments": `{"path":"a.go"}`},
-		"result":   map[string]any{"ok": true, "output": "package main"},
+		"call":       map[string]any{"id": "tool_1", "name": "read_file", "arguments": `{"path":"a.go"}`},
+		"result":     map[string]any{"ok": true, "output": "package main"},
 		"durationMs": 25,
 	})
 	dispatchTestEvent(t, m, "run_1", map[string]any{
