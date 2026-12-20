@@ -147,10 +147,13 @@ func TestNormalizeModule(t *testing.T) {
 	if got, err := normalizeModule("feature/app"); err != nil || got != "feature:app" {
 		t.Fatalf("normalizeModule(feature/app) = %q, %v", got, err)
 	}
-	for _, bad := range []string{"..", "a..b", ": :", "", " "} {
-		if _, err := normalizeModule(bad); err == nil && bad != "" {
+	for _, bad := range []string{"..", "app;rm", "a b", ": :"} {
+		if _, err := normalizeModule(bad); err == nil {
 			t.Fatalf("normalizeModule(%q) expected error", bad)
 		}
+	}
+	if got, err := normalizeModule(""); err != nil || got != "" {
+		t.Fatalf("normalizeModule(empty) = %q, %v", got, err)
 	}
 }
 
