@@ -579,7 +579,9 @@ function DelegateCard({
             {modelLabel}
           </span>
         )}
-        <span className="subagent-status">{statusLabel}</span>
+        {status === 'running' && (
+          <span className="subagent-status">{statusLabel}</span>
+        )}
       </div>
       {status === 'running' && record?.content.trim() && (
         <div className="subagent-body">
