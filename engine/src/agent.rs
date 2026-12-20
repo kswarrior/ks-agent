@@ -1423,8 +1423,10 @@ async fn prepare_subagent_context(
     } else {
         None
     };
-    let remaining_now =
-        context::with_tool_results(&context::history_after_summary(history, applied_now.as_ref()));
+    let remaining_now = context::with_tool_results(&context::history_after_summary(
+        history,
+        applied_now.as_ref(),
+    ));
     let active_system_now = context::system_with_summary(system, applied_now.as_ref());
     Ok(context::trim_history(
         &active_system_now,
