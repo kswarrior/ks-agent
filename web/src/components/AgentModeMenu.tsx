@@ -62,9 +62,9 @@ function ArrowLeftIcon() {
 }
 
 function ModeIcon({ value }: { value: RunModeOptions }) {
-  const parallel = value.parallelSubagents
-  const delegator = value.delegator
   const multi = value.mode === 'multi'
+  const parallel = multi && value.parallelSubagents
+  const delegator = multi && value.delegator
   return (
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
       {parallel ? (
@@ -100,10 +100,11 @@ function ModeIcon({ value }: { value: RunModeOptions }) {
 }
 
 function runModeLabel(value: RunModeOptions): string {
+  if (value.mode !== 'multi') return 'Single'
   if (value.parallelSubagents && value.delegator) return 'Delegator + Parallel'
   if (value.delegator) return 'Delegator'
-  if (value.parallelSubagents) return value.mode === 'multi' ? 'Multi + Parallel' : 'Parallel'
-  return value.mode === 'multi' ? 'Multi' : 'Single'
+  if (value.parallelSubagents) return 'Multi + Parallel'
+  return 'Multi'
 }
 
 export function AgentModeMenu({
@@ -133,7 +134,7 @@ export function AgentModeMenu({
         disabled={disabled}
         aria-expanded={open}
         aria-label="Agent mode settings"
-        title="Open agent mode settings: Single or Multi-Agent with optional Parallel Subagents and Delegator toggles"
+        title="Open agent mode settings: Single Agent or Multi-Agent with Parallel Subagents and Delegator options"
       >
         <ModeIcon value={value} />
         <span className="agent-mode-prefix">Mode: </span>
@@ -167,7 +168,13 @@ export function AgentModeSubpage({
   onToggleChatExtension: (kind: ExtensionKind, name: string, enabled: boolean) => Promise<void>
   onBack: () => void
 }) {
-  const setMode = (mode: AgentMode) => onChange({ ...value, mode })
+  const setMode = (mode: AgentMode) => {
+    if (mode === 'single') {
+      onChange({ ...value, mode: 'single', parallelSubagents: false, delegator: false })
+      return
+    }
+    onChange({ ...value, mode: 'multi' })
+  }
   const setParallelSubagents = (parallelSubagents: boolean) =>
     onChange({ ...value, parallelSubagents })
   const setDelegator = (delegator: boolean) => onChange({ ...value, delegator })
@@ -183,10 +190,10 @@ export function AgentModeSubpage({
     })
   const baseSingle = value.mode === 'single'
   const baseMulti = value.mode === 'multi'
-  const parallel = value.parallelSubagents
-  const delegator = value.delegator
-  const singleMode = baseSingle && !parallel && !delegator
-  const teamMode = baseMulti || parallel || delegator
+  const parallel = baseMulti && value.parallelSubagents
+  const delegator = baseMulti && value.delegator
+  const singleMode = baseSingle
+  const teamMode = baseMulti
 
   return (
     <section className="prompt-page agent-mode-page" aria-label="Agent mode">
