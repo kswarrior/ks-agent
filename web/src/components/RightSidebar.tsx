@@ -5,6 +5,7 @@ import { copyText } from '../clipboard'
 import type { FileContent, FileEntry, FileListing, Project } from '../types'
 import { BackupPanel } from './BackupPanel'
 import { FileEditor } from './FileEditor'
+import { GitPanel } from './GitPanel'
 import { ConfirmModal, PromptModal } from './Modal'
 import { TerminalTabs } from './TerminalTabs'
 
@@ -258,12 +259,12 @@ function GlobeIcon({ className = '' }: { className?: string }) {
   )
 }
 
-type RightTab = 'files' | 'terminal' | 'activity' | 'backup'
+type RightTab = 'files' | 'terminal' | 'git' | 'backup'
 
-const TABS: Array<{ id: RightTab; label: string; soon?: boolean }> = [
+const TABS: Array<{ id: RightTab; label: string }> = [
   { id: 'files', label: 'Files' },
   { id: 'terminal', label: 'Terminal' },
-  { id: 'activity', label: 'Activity', soon: true },
+  { id: 'git', label: 'Git' },
   { id: 'backup', label: 'Backup' }
 ]
 
@@ -346,7 +347,6 @@ export function RightSidebar({
 }) {
   const [tab, setTab] = useState<RightTab>('files')
   const [terminalOpened, setTerminalOpened] = useState(false)
-  const active = TABS.find((entry) => entry.id === tab) ?? TABS[0]
 
   return (
     <aside className="right-sidebar" aria-label="Right sidebar">
@@ -376,11 +376,8 @@ export function RightSidebar({
           <FilesPanel project={project} />
         ) : tab === 'backup' ? (
           <BackupPanel project={project} onRestored={onRestored} />
-        ) : tab === 'activity' ? (
-          <div className="right-sidebar-soon">
-            <strong>{active.label}</strong>
-            <p>Coming soon</p>
-          </div>
+        ) : tab === 'git' ? (
+          <GitPanel project={project} />
         ) : null}
         {terminalOpened && (
           <TerminalTabs key={project.id} projectId={project.id} active={tab === 'terminal'} />
