@@ -119,6 +119,29 @@ func (s *Store) initSchema() error {
 			covered_message_id TEXT NOT NULL,
 			updated_at INTEGER NOT NULL
 		)`,
+		`CREATE TABLE IF NOT EXISTS subagent_records (
+			id TEXT PRIMARY KEY,
+			chat_id TEXT NOT NULL,
+			run_id TEXT NOT NULL DEFAULT '',
+			parent_call_id TEXT NOT NULL DEFAULT '',
+			role TEXT NOT NULL,
+			task TEXT NOT NULL,
+			model_id TEXT,
+			status TEXT NOT NULL,
+			content TEXT NOT NULL DEFAULT '',
+			summary TEXT NOT NULL DEFAULT '',
+			steps INTEGER NOT NULL DEFAULT 0,
+			max_steps INTEGER NOT NULL DEFAULT 0,
+			duration_ms INTEGER,
+			tools TEXT NOT NULL DEFAULT '[]',
+			context_tokens INTEGER,
+			context_window INTEGER,
+			context_summary TEXT,
+			summary_busy INTEGER NOT NULL DEFAULT 0,
+			summary_error TEXT,
+			created_at INTEGER NOT NULL,
+			updated_at INTEGER NOT NULL
+		)`,
 		`CREATE TABLE IF NOT EXISTS questions (
 			id TEXT PRIMARY KEY,
 			chat_id TEXT NOT NULL,
@@ -199,6 +222,8 @@ func (s *Store) initSchema() error {
 	_, _ = s.db.Exec(`CREATE INDEX IF NOT EXISTS idx_messages_chat ON messages(chat_id, created_at)`)
 	_, _ = s.db.Exec(`CREATE INDEX IF NOT EXISTS idx_chats_project ON chats(project_id, updated_at)`)
 	_, _ = s.db.Exec(`CREATE INDEX IF NOT EXISTS idx_backups_project ON backups(project_id, created_at)`)
+	_, _ = s.db.Exec(`CREATE INDEX IF NOT EXISTS idx_subagents_chat ON subagent_records(chat_id, created_at)`)
+	_, _ = s.db.Exec(`CREATE INDEX IF NOT EXISTS idx_subagents_parent ON subagent_records(parent_call_id)`)
 	return nil
 }
 

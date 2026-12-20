@@ -76,6 +76,46 @@ type ChatSummary struct {
 	UpdatedAt        int64  `json:"updatedAt"`
 }
 
+type SubagentRecordTool struct {
+	ID         string `json:"id"`
+	Name       string `json:"name"`
+	Arguments  string `json:"arguments"`
+	Status     string `json:"status"`
+	Output     string `json:"output,omitempty"`
+	DurationMS int64  `json:"durationMs,omitempty"`
+}
+
+type SubagentContextSummary struct {
+	Summary         string `json:"summary"`
+	CoveredMessages int    `json:"coveredMessages"`
+	TotalMessages   int    `json:"totalMessages"`
+	UpdatedAt       int64  `json:"updatedAt"`
+}
+
+type SubagentRecord struct {
+	ID             string                  `json:"id"`
+	ChatID         string                  `json:"chatId"`
+	RunID          string                  `json:"runId,omitempty"`
+	ParentCallID   string                  `json:"parentCallId"`
+	Role           string                  `json:"role"`
+	Task           string                  `json:"task"`
+	ModelID        string                  `json:"modelId,omitempty"`
+	Status         string                  `json:"status"`
+	Content        string                  `json:"content"`
+	Summary        string                  `json:"summary"`
+	Steps          int64                   `json:"steps"`
+	MaxSteps       int64                   `json:"maxSteps"`
+	DurationMS     int64                   `json:"durationMs,omitempty"`
+	Tools          []SubagentRecordTool    `json:"tools"`
+	ContextTokens  int64                   `json:"contextTokens,omitempty"`
+	ContextWindow  int64                   `json:"contextWindow,omitempty"`
+	ContextSummary *SubagentContextSummary `json:"contextSummary,omitempty"`
+	SummaryBusy    bool                    `json:"summaryBusy,omitempty"`
+	SummaryError   string                  `json:"summaryError,omitempty"`
+	CreatedAt      int64                   `json:"createdAt"`
+	UpdatedAt      int64                   `json:"updatedAt"`
+}
+
 type Provider struct {
 	ID        string `json:"id"`
 	Name      string `json:"name"`
