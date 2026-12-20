@@ -689,31 +689,35 @@ pub async fn run(
                             }),
                         );
                     }
-                    let jobs = delegate_calls.into_iter().map(|call: &ToolCall| {
-                        let args = tools::parse_arguments(&call.function.arguments);
-                        let call_id = call.id.clone();
-                        let engine_ref = &engine;
-                        let params_ref = &params;
-                        let mut child_cancel = cancel.clone();
-                        async move {
-                            let started = util::now_millis();
-                            let result = run_delegate(
-                                engine_ref,
-                                params_ref,
-                                &mut child_cancel,
-                                &args,
-                                &call_id,
-                            )
-                            .await;
-                            (call_id, result, util::now_millis().saturating_sub(started))
-                        }
-                    });
                     let max_parallel = params.subagent_max_parallel.max(1) as usize;
-                    let results: Vec<(String, ToolResult, i64)> = futures_util::stream::iter(jobs)
-                        .buffer_unordered(max_parallel)
-                        .collect()
-                        .await;
-                    for (call_id, result, duration) in results {
+                    let mut remaining = delegate_calls.into_iter();
+                    let mut running = futures_util::stream::FuturesUnordered::new();
+                    loop {
+                        while running.len() < max_parallel {
+                            let Some(call) = remaining.next() else {
+                                break;
+                            };
+                            let args = tools::parse_arguments(&call.function.arguments);
+                            let call_id = call.id.clone();
+                            let engine_ref = &engine;
+                            let params_ref = &params;
+                            let mut child_cancel = cancel.clone();
+                            running.push(async move {
+                                let started = util::now_millis();
+                                let result = run_delegate(
+                                    engine_ref,
+                                    params_ref,
+                                    &mut child_cancel,
+                                    &args,
+                                    &call_id,
+                                )
+                                .await;
+                                (call_id, result, util::now_millis().saturating_sub(started))
+                            });
+                        }
+                        let Some((call_id, result, duration)) = running.next().await else {
+                            break;
+                        };
                         parallel_results.insert(call_id, (result, duration));
                     }
                 }
