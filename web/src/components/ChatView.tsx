@@ -15,6 +15,7 @@ import type {
   AgentMode,
   RunModeOptions,
   RunStep,
+  SubagentContextSummary,
   SubagentRecord,
   SubagentRole
 } from '../types'
@@ -229,6 +230,19 @@ function estimatePromptTurnTokens(
     chars += live.content.length
     for (const tool of live.tools) {
       chars += tool.arguments.length + (tool.output?.length ?? 0)
+    }
+  }
+  return Math.ceil(chars / 4)
+}
+
+function estimateSubagentContextTokens(record: SubagentRecord | undefined, task: string): number {
+  if (!record) return Math.ceil((task.length + MESSAGE_OVERHEAD_CHARS) / 4)
+  let chars = record.task.length + record.content.length + MESSAGE_OVERHEAD_CHARS
+  if (record.contextSummary?.summary) {
+    chars = record.contextSummary.summary.length + record.content.length + MESSAGE_OVERHEAD_CHARS
+  } else {
+    for (const tool of record.tools) {
+      chars += tool.arguments.length + (tool.output?.length ?? 0) + MESSAGE_OVERHEAD_CHARS
     }
   }
   return Math.ceil(chars / 4)
@@ -622,6 +636,109 @@ function DelegateCard({
   )
 }
 
+function SubagentSummaryPage({
+  role,
+  status,
+  statusLabel,
+  contextTokens,
+  contextWindow,
+  contextPercent,
+  summary,
+  summaryBusy,
+  summaryError,
+  onBack
+}: {
+  role: string
+  status: 'running' | 'done' | 'error'
+  statusLabel: string
+  contextTokens: number
+  contextWindow: number
+  contextPercent: number
+  summary: SubagentContextSummary | null
+  summaryBusy: boolean
+  summaryError: string | null
+  onBack: () => void
+}) {
+  return (
+    <section
+      className="prompt-page subagent-page summary-page subagent-summary-page"
+      aria-label="Subagent context summary"
+    >
+      <div className="prompt-page-inner summary-page-inner">
+        <div className="prompt-page-head">
+          <button
+            type="button"
+            className="prompt-page-back"
+            onClick={onBack}
+            aria-label="Back to subagent"
+            title="Back to subagent"
+          >
+            <ArrowLeftIcon />
+          </button>
+          <div className="prompt-page-heading">
+            <h2>
+              <span className={`subagent-role ${role}`}>{subagentRoleLabel(role)}</span>
+              <span>Context summary</span>
+            </h2>
+            <p>
+              {formatTokens(contextTokens)} / {formatTokens(contextWindow)} tokens · {contextPercent}%
+              of context window
+            </p>
+          </div>
+          <span className={`subagent-page-status ${status}`}>{statusLabel}</span>
+        </div>
+
+        {summaryError && (
+          <div className="error-banner summary-page-error" role="alert">
+            <span>Summary failed: {summaryError}</span>
+          </div>
+        )}
+
+        {summaryBusy && (
+          <div className="summary-page-working" role="status" aria-live="polite">
+            <span className="summary-page-spinner" aria-hidden="true" />
+            <div>
+              <strong>Summarizing subagent context…</strong>
+              <span>AI is creating a handoff summary so this subagent can continue in a fresh context window.</span>
+            </div>
+          </div>
+        )}
+
+        {summary ? (
+          <div className={`summary-page-card${summaryBusy ? ' is-busy' : ''}`}>
+            <div className="summary-page-meta">
+              <span className="chat-summary-badge">Summary</span>
+              <span>AI generated</span>
+              <span className="summary-page-meta-right">Updated {summaryTime(summary.updatedAt)}</span>
+            </div>
+            <div className="summary-page-coverage">
+              {summary.coveredMessages > 0
+                ? `Covers ${summary.coveredMessages} of ${summary.totalMessages} ${
+                    summary.totalMessages === 1 ? 'message' : 'messages'
+                  }`
+                : `Covers earlier messages · ${summary.totalMessages} total`}
+              {' · '}
+              {formatTokens(contextTokens)} / {formatTokens(contextWindow)} context
+            </div>
+            <div className="summary-page-text">
+              <Markdown text={summary.summary} />
+            </div>
+          </div>
+        ) : !summaryBusy ? (
+          <div className="summary-page-empty">
+            <SummaryIcon />
+            <strong>No summary created yet</strong>
+            <p>
+              When this subagent&apos;s context window gets full, AI automatically creates a handoff
+              summary here and continues from it.
+            </p>
+          </div>
+        ) : null}
+      </div>
+    </section>
+  )
+}
+
 function SubagentPage({
   args,
   output,
@@ -629,6 +746,10 @@ function SubagentPage({
   models,
   rootPath,
   streaming,
+  defaultContextWindow,
+  summaryOpen,
+  onOpenSummary,
+  onBackSummary,
   onBack
 }: {
   args: string
@@ -637,6 +758,10 @@ function SubagentPage({
   models: ModelEntry[]
   rootPath: string
   streaming: boolean
+  defaultContextWindow: number
+  summaryOpen: boolean
+  onOpenSummary: () => void
+  onBackSummary: () => void
   onBack: () => void
 }) {
   const parsedArgs = parseToolArgs(args)
@@ -649,6 +774,40 @@ function SubagentPage({
   const report = record?.summary.trim() || delegateReportText(output)
   const tools = record?.tools ?? []
   const steps = record?.steps ?? 0
+  const contextWindow =
+    record?.contextWindow && record.contextWindow > 0
+      ? record.contextWindow
+      : (modelId ? models.find((model) => model.id === modelId)?.contextWindow : undefined) ??
+        defaultContextWindow ??
+        DEFAULT_CONTEXT_WINDOW
+  const contextTokens =
+    typeof record?.contextTokens === 'number' && record.contextTokens > 0
+      ? record.contextTokens
+      : estimateSubagentContextTokens(record, task)
+  const contextRatio = contextWindow > 0 ? contextTokens / contextWindow : 0
+  const contextPercent = Math.max(0, Math.round(contextRatio * 100))
+  const contextLevel =
+    contextRatio >= CONTEXT_DANGER_RATIO ? 'red' : contextRatio >= CONTEXT_WARNING_RATIO ? 'yellow' : 'green'
+  const summaryBusy = Boolean(record?.summaryBusy)
+  const contextSummary = record?.contextSummary ?? null
+
+  if (summaryOpen) {
+    return (
+      <SubagentSummaryPage
+        role={role}
+        status={status}
+        statusLabel={statusLabel}
+        contextTokens={contextTokens}
+        contextWindow={contextWindow}
+        contextPercent={contextPercent}
+        summary={contextSummary}
+        summaryBusy={summaryBusy}
+        summaryError={record?.summaryError ?? null}
+        onBack={onBackSummary}
+      />
+    )
+  }
+
   return (
     <section className="prompt-page subagent-page" aria-label="Subagent details">
       <div className="prompt-page-inner">
@@ -675,7 +834,25 @@ function SubagentPage({
               {modelLabel ? ` · ${modelLabel}` : ''}
             </p>
           </div>
-          <span className={`subagent-page-status ${status}`}>{statusLabel}</span>
+          <div className="subagent-page-head-actions">
+            <button
+              type="button"
+              className={`context-meter ${contextLevel}${summaryBusy ? ' summarizing' : ''}`}
+              onClick={onOpenSummary}
+              title={`Estimated context usage: ${contextTokens.toLocaleString()} of ${contextWindow.toLocaleString()} tokens (${contextPercent}%)${
+                contextSummary ? '. Older messages are represented by the subagent summary.' : ''
+              } Click to view the subagent context summary.`}
+              aria-label={`Subagent context usage ${contextPercent}%. Open context summary`}
+              aria-expanded={summaryOpen}
+              aria-busy={summaryBusy}
+            >
+              <span className="context-meter-value">
+                {formatTokens(contextTokens)} / {formatTokens(contextWindow)}
+              </span>
+              <span className="context-meter-percent">{contextPercent}%</span>
+            </button>
+            <span className={`subagent-page-status ${status}`}>{statusLabel}</span>
+          </div>
         </div>
 
         <div className="subagent-page-section">
