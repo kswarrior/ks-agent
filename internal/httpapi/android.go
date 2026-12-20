@@ -44,7 +44,9 @@ func (s *Server) androidStatus(w http.ResponseWriter, r *http.Request) {
 		writeError(w, err)
 		return
 	}
-	s.android.MarkUIAttached(project.ID)
+	// Status polling must not refresh the idle timer: only frame capture,
+	// input and explicit actions count as active use so the emulator is
+	// released when the Android window is closed.
 	writeJSON(w, 200, s.android.Status(project.ID, project.Path))
 }
 
