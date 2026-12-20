@@ -684,6 +684,222 @@ func (s *Store) DeleteChatSummary(chatID string) error {
 	return err
 }
 
+// Subagent records
+const subagentColumns = `id, chat_id, run_id, parent_call_id, role, task, model_id, status, content, summary, steps, max_steps, duration_ms, tools, context_tokens, context_window, context_summary, summary_busy, summary_error, created_at, updated_at`
+
+func scanSubagentRecord(rows interface{ Scan(...any) error }) (model.SubagentRecord, error) {
+	var rec model.SubagentRecord
+	var modelID, tools, contextSummary, summaryError sql.NullString
+	var durationMS, contextTokens, contextWindow sql.NullInt64
+	var summaryBusy int
+	if err := rows.Scan(
+		&rec.ID,
+		&rec.ChatID,
+		&rec.RunID,
+		&rec.ParentCallID,
+		&rec.Role,
+		&rec.Task,
+		&modelID,
+		&rec.Status,
+		&rec.Content,
+		&rec.Summary,
+		&rec.Steps,
+		&rec.MaxSteps,
+		&durationMS,
+		&tools,
+		&contextTokens,
+		&contextWindow,
+		&contextSummary,
+		&summaryBusy,
+		&summaryError,
+		&rec.CreatedAt,
+		&rec.UpdatedAt,
+	); err != nil {
+		return rec, err
+	}
+	if modelID.Valid {
+		rec.ModelID = modelID.String
+	}
+	if durationMS.Valid {
+		rec.DurationMS = durationMS.Int64
+	}
+	if contextTokens.Valid {
+		rec.ContextTokens = contextTokens.Int64
+	}
+	if contextWindow.Valid {
+		rec.ContextWindow = contextWindow.Int64
+	}
+	if summaryError.Valid {
+		rec.SummaryError = summaryError.String
+	}
+	rec.SummaryBusy = summaryBusy != 0
+	rec.Tools = []model.SubagentRecordTool{}
+	if tools.Valid && strings.TrimSpace(tools.String) != "" {
+		_ = json.Unmarshal([]byte(tools.String), &rec.Tools)
+		if rec.Tools == nil {
+			rec.Tools = []model.SubagentRecordTool{}
+		}
+	}
+	if contextSummary.Valid && strings.TrimSpace(contextSummary.String) != "" {
+		var parsed model.SubagentContextSummary
+		if json.Unmarshal([]byte(contextSummary.String), &parsed) == nil {
+			rec.ContextSummary = &parsed
+		}
+	}
+	return rec, nil
+}
+
+func (s *Store) ListSubagentRecords(chatID string) ([]model.SubagentRecord, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.listSubagentRecordsLocked(chatID)
+}
+
+func (s *Store) listSubagentRecordsLocked(chatID string) ([]model.SubagentRecord, error) {
+	rows, err := s.db.Query(`SELECT `+subagentColumns+` FROM subagent_records WHERE chat_id = ? ORDER BY created_at ASC, rowid ASC`, chatID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []model.SubagentRecord{}
+	for rows.Next() {
+		rec, err := scanSubagentRecord(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, rec)
+	}
+	return out, rows.Err()
+}
+
+func (s *Store) UpsertSubagentRecord(rec model.SubagentRecord) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.upsertSubagentRecordLocked(rec)
+}
+
+func (s *Store) upsertSubagentRecordLocked(rec model.SubagentRecord) error {
+	if rec.CreatedAt == 0 {
+		rec.CreatedAt = Now()
+	}
+	if rec.UpdatedAt == 0 {
+		rec.UpdatedAt = rec.CreatedAt
+	}
+	if rec.Tools == nil {
+		rec.Tools = []model.SubagentRecordTool{}
+	}
+	toolsJSON, err := json.Marshal(rec.Tools)
+	if err != nil {
+		return err
+	}
+	var modelID any
+	if rec.ModelID != "" {
+		modelID = rec.ModelID
+	}
+	var durationMS any
+	if rec.DurationMS > 0 {
+		durationMS = rec.DurationMS
+	}
+	var contextTokens any
+	if rec.ContextTokens > 0 {
+		contextTokens = rec.ContextTokens
+	}
+	var contextWindow any
+	if rec.ContextWindow > 0 {
+		contextWindow = rec.ContextWindow
+	}
+	var contextSummaryJSON any
+	if rec.ContextSummary != nil {
+		raw, err := json.Marshal(rec.ContextSummary)
+		if err != nil {
+			return err
+		}
+		contextSummaryJSON = string(raw)
+	}
+	summaryBusy := 0
+	if rec.SummaryBusy {
+		summaryBusy = 1
+	}
+	_, err = s.db.Exec(`INSERT INTO subagent_records (`+subagentColumns+`)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		ON CONFLICT(id) DO UPDATE SET
+			chat_id=excluded.chat_id,
+			run_id=excluded.run_id,
+			parent_call_id=excluded.parent_call_id,
+			role=excluded.role,
+			task=excluded.task,
+			model_id=excluded.model_id,
+			status=excluded.status,
+			content=excluded.content,
+			summary=excluded.summary,
+			steps=excluded.steps,
+			max_steps=excluded.max_steps,
+			duration_ms=excluded.duration_ms,
+			tools=excluded.tools,
+			context_tokens=excluded.context_tokens,
+			context_window=excluded.context_window,
+			context_summary=excluded.context_summary,
+			summary_busy=excluded.summary_busy,
+			summary_error=excluded.summary_error,
+			updated_at=excluded.updated_at`,
+		rec.ID, rec.ChatID, rec.RunID, rec.ParentCallID, rec.Role, rec.Task, modelID, rec.Status,
+		rec.Content, rec.Summary, rec.Steps, rec.MaxSteps, durationMS, string(toolsJSON),
+		contextTokens, contextWindow, contextSummaryJSON, summaryBusy, rec.SummaryError,
+		rec.CreatedAt, rec.UpdatedAt,
+	)
+	return err
+}
+
+// FailRunningSubagents marks unfinished subagent records as failed. When runID
+// is empty it applies to every running subagent of the chat.
+func (s *Store) FailRunningSubagents(chatID, runID, message string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	query := `SELECT ` + subagentColumns + ` FROM subagent_records WHERE chat_id = ? AND status = 'running'`
+	args := []any{chatID}
+	if runID != "" {
+		query += ` AND run_id = ?`
+		args = append(args, runID)
+	}
+	rows, err := s.db.Query(query, args...)
+	if err != nil {
+		return err
+	}
+	records := []model.SubagentRecord{}
+	for rows.Next() {
+		rec, err := scanSubagentRecord(rows)
+		if err != nil {
+			rows.Close()
+			return err
+		}
+		records = append(records, rec)
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return err
+	}
+	rows.Close()
+	now := Now()
+	for i := range records {
+		rec := &records[i]
+		rec.Status = "error"
+		if strings.TrimSpace(rec.Summary) == "" {
+			rec.Summary = message
+		}
+		rec.SummaryBusy = false
+		for j := range rec.Tools {
+			if rec.Tools[j].Status == "running" {
+				rec.Tools[j].Status = "error"
+			}
+		}
+		rec.UpdatedAt = now
+		if err := s.upsertSubagentRecordLocked(*rec); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // Providers
 func (s *Store) ListProviders() ([]model.Provider, error) {
 	s.mu.RLock()
