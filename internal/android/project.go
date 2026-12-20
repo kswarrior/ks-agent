@@ -234,7 +234,7 @@ func normalizeModule(raw string) (string, error) {
 	}
 	parts := strings.Split(raw, ":")
 	for _, part := range parts {
-		if part == "" || part == "." || part == ".." || !modulePartRE.MatchString(part) {
+		if part == "" || part == "." || part == ".." || strings.Contains(part, "..") || !modulePartRE.MatchString(part) {
 			return "", fmt.Errorf("invalid Gradle module name %q", raw)
 		}
 	}
@@ -363,8 +363,9 @@ var (
 	applicationIDRE   = regexp.MustCompile(`(?m)\bapplicationId\s*(?:=\s*)?["']([^"']+)["']`)
 	namespaceGradleRE = regexp.MustCompile(`(?m)\bnamespace\s*(?:=\s*)?["']([^"']+)["']`)
 	manifestPkgRE     = regexp.MustCompile(`\bpackage\s*=\s*["']([^"']+)["']`)
-	manifestActRE     = regexp.MustCompile(`(?s)<activity\b[^>]*android:name\s*=\s*["']([^"']+)["'][^>]*>(.*?)</activity>`)
+	manifestActRE     = regexp.MustCompile(`(?s)<activity[ \t\r\n/][^>]*?android:name\s*=\s*["']([^"']+)["'][^>]*>(.*?)</activity>`)
 	manifestAliasRE   = regexp.MustCompile(`(?s)<activity-alias\b[^>]*android:name\s*=\s*["']([^"']+)["'][^>]*>(.*?)</activity-alias>`)
+	selfClosingTagRE  = regexp.MustCompile(`(?s)<(activity|activity-alias)\b([^>]*?)/>`)
 	badgingPkgRE      = regexp.MustCompile(`package:\s+name='([^']+)'`)
 	badgingActRE      = regexp.MustCompile(`launchable-activity:\s+name='([^']+)'`)
 )
@@ -460,6 +461,9 @@ func manifestPackageInfo(moduleDir string) (pkg, activity string) {
 }
 
 func findLauncherActivity(manifest string) string {
+	// Normalize self-closing activity tags so the block regexes below see an
+	// explicit empty body instead of swallowing the following element.
+	manifest = selfClosingTagRE.ReplaceAllString(manifest, "<$1$2></$1>")
 	check := func(re *regexp.Regexp) string {
 		for _, match := range re.FindAllStringSubmatch(manifest, -1) {
 			body := match[2]

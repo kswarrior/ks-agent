@@ -125,9 +125,10 @@ func TestFindLauncherActivity(t *testing.T) {
 
 func TestComponentFor(t *testing.T) {
 	cases := map[string]string{
-		"com.example.app":            "com.example.app",
-		"com.example.app/.Main":      "com.example.app/com.example.app.Main",
-		"com.example.app/.MainActivity": "com.example.app/.MainActivity",
+		"":              "com.example.app",
+		".Main":         "com.example.app/.Main",
+		".MainActivity": "com.example.app/.MainActivity",
+		"MainActivity":  "com.example.app/com.example.app.MainActivity",
 		"com.example.app/com.example.app.MainActivity": "com.example.app/com.example.app.MainActivity",
 	}
 	for activity, want := range cases {
