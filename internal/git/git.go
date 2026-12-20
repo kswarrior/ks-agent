@@ -58,7 +58,7 @@ type Diff struct {
 	Truncated bool   `json:"truncated"`
 }
 
-type Commit struct {
+type CommitInfo struct {
 	Hash      string `json:"hash"`
 	ShortHash string `json:"shortHash"`
 	Subject   string `json:"subject"`
@@ -522,8 +522,8 @@ func Commit(root, message string) (string, error) {
 	return strings.TrimSpace(short), nil
 }
 
-func GetLog(root string, limit int) ([]Commit, error) {
-	commits := []Commit{}
+func GetLog(root string, limit int) ([]CommitInfo, error) {
+	commits := []CommitInfo{}
 	if !IsRepo(root) || !hasCommits(root) {
 		return commits, nil
 	}
@@ -548,7 +548,7 @@ func GetLog(root string, limit int) ([]Commit, error) {
 		if len(parts) < 6 {
 			continue
 		}
-		commits = append(commits, Commit{
+		commits = append(commits, CommitInfo{
 			Hash:      parts[0],
 			ShortHash: parts[1],
 			Author:    parts[2],
