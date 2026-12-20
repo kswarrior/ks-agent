@@ -1275,7 +1275,7 @@ async fn prepare_subagent_context(
     let active_system = context::system_with_summary(system, applied.as_ref());
     let current_chars = context::context_chars(&active_system, &groups);
     let trigger_chars = (budget as f64 * SUMMARY_TRIGGER_RATIO) as usize;
-    if groups.len() < 2 || current_chars <= trigger_chars {
+    if groups.is_empty() || current_chars <= trigger_chars {
         return Ok(context::trim_history(
             &active_system,
             &remaining,
@@ -1294,7 +1294,7 @@ async fn prepare_subagent_context(
             .unwrap_or(0),
     );
     for group in &groups {
-        if selected.len() >= groups.len() - 1 || remaining_chars <= target_chars {
+        if selected.len() >= groups.len() || remaining_chars <= target_chars {
             break;
         }
         selected.push(group.clone());
