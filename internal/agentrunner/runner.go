@@ -81,12 +81,16 @@ type Manager struct {
 	chatRuns     map[string]string
 	questions    map[string]chan string
 	questionRuns map[string]string
+
+	subagentMu sync.Mutex
+	subagents  map[string]*model.SubagentRecord
 }
 
 func New(cfg *config.Config, st *store.Store, sk *skills.Registry, mc *mcp.Manager, ls *lsp.Manager, pv *preview.Manager, kn *knowledge.Service) *Manager {
 	m := &Manager{
 		cfg: cfg, store: st, skills: sk, mcp: mc, lsp: ls, preview: pv, knowledge: kn,
 		runs: map[string]*Run{}, chatRuns: map[string]string{}, questions: map[string]chan string{}, questionRuns: map[string]string{},
+		subagents: map[string]*model.SubagentRecord{},
 	}
 	m.client = engine.New(cfg, m.handleRPC, m.handleEvent)
 	kn.SetCompleter(m.Complete)
@@ -486,7 +490,9 @@ func (m *Manager) Start(opts StartOptions) (*model.Chat, error) {
 		callCtx, callCancel := context.WithTimeout(ctx, 24*time.Hour)
 		defer callCancel()
 		if err := m.client.Call(callCtx, "run.start", params, nil); err != nil && ctx.Err() == nil {
-			m.appendEvent(runID, model.AgentEvent{"type": "error", "message": err.Error()})
+			event := model.AgentEvent{"type": "error", "message": err.Error()}
+			m.appendEvent(runID, event)
+			m.finalizeSubagentsForRun(runID, "error", event)
 			m.finishRun(runID)
 		}
 	}()
@@ -512,7 +518,11 @@ func (m *Manager) handleEvent(params json.RawMessage) {
 	}
 	m.appendEvent(payload.RunID, payload.Event)
 	typ, _ := payload.Event["type"].(string)
+	if strings.HasPrefix(typ, "subagent_") {
+		m.handleSubagentEvent(payload.RunID, payload.Event)
+	}
 	if typ == "done" || typ == "error" {
+		m.finalizeSubagentsForRun(payload.RunID, typ, payload.Event)
 		m.finishRun(payload.RunID)
 	}
 }
