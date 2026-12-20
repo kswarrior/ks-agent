@@ -274,26 +274,13 @@ export function AgentModeSubpage({
                     <span className="switch-track" aria-hidden="true" />
                   </span>
                 </label>
-                <label className={`agent-mode-toggle ${delegator ? 'active' : ''}`}>
-                  <span className="agent-mode-toggle-copy">
-                    <strong>Delegator</strong>
-                    <span>Main agent only chats and forwards work to subagents.</span>
-                  </span>
-                  <span className="switch">
-                    <input
-                      type="checkbox"
-                      checked={delegator}
-                      onChange={(event) => setDelegator(event.target.checked)}
-                      aria-label="Delegator"
-                    />
-                    <span className="switch-track" aria-hidden="true" />
-                  </span>
-                </label>
               </div>
               <p className="agent-policy-note">
                 {parallel && delegator
-                  ? 'Both toggles are on: the main agent only chats and delegates, and can run many subagents together.'
-                  : 'Parallel Subagents and Delegator are independent toggles and can be enabled together.'}
+                  ? 'Parallel Subagents is on and Delegator is enabled inside Main Agent: the main agent only chats and delegates, and can run many subagents together.'
+                  : parallel
+                    ? 'Parallel Subagents is on: the main agent can run many specialist subagents at the same time.'
+                    : 'Delegator is configured inside the Main Agent card.'}
               </p>
               <div className="agent-mode-base-row agent-mode-steps-row">
                 <div className="agent-mode-base-meta">
@@ -413,6 +400,21 @@ export function AgentModeSubpage({
                           ariaLabel="Main agent model"
                         />
                       </div>
+                      <label className={`agent-mode-toggle ${delegator ? 'active' : ''}`}>
+                        <span className="agent-mode-toggle-copy">
+                          <strong>Delegator</strong>
+                          <span>Main agent only chats and forwards work to subagents.</span>
+                        </span>
+                        <span className="switch">
+                          <input
+                            type="checkbox"
+                            checked={delegator}
+                            onChange={(event) => setDelegator(event.target.checked)}
+                            aria-label="Delegator"
+                          />
+                          <span className="switch-track" aria-hidden="true" />
+                        </span>
+                      </label>
                     </div>
                   )}
                 </div>
