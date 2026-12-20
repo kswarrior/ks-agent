@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"ks-agent/internal/config"
 )
@@ -342,6 +343,39 @@ func TestManagerReleaseForRunNoSession(t *testing.T) {
 	m := New(&config.Config{})
 	t.Cleanup(m.Close)
 	m.ReleaseForRun("missing", "run-1")
+}
+
+func TestManagerReleaseForRunKeepsSessionForPreviewUI(t *testing.T) {
+	m := New(&config.Config{})
+	t.Cleanup(m.Close)
+	ctx, cancel := context.WithCancel(context.Background())
+	projectPath := t.TempDir()
+	s := &session{
+		projectID:   "proj-1",
+		projectPath: projectPath,
+		token:       "preview-token",
+		status:      "running",
+		stage:       "emulator ready",
+		width:       720,
+		height:      1280,
+		lastActive:  time.Now(),
+		runID:       "run-1",
+		ctx:         ctx,
+		cancel:      cancel,
+	}
+	m.mu.Lock()
+	m.sessions[s.projectID] = s
+	m.mu.Unlock()
+
+	m.ReleaseForRun("proj-1", "run-1")
+
+	st := m.Status("proj-1", projectPath)
+	if st.Status != "running" {
+		t.Fatalf("status after run release = %q, want running", st.Status)
+	}
+	if m.Token("proj-1") != "preview-token" {
+		t.Fatal("preview token must remain available for the UI after a run finishes")
+	}
 }
 
 func TestSanitizeFilePart(t *testing.T) {

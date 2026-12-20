@@ -778,7 +778,22 @@ func (m *Manager) Close() {
 }
 
 func (m *Manager) ReleaseForRun(projectID, runID string) {
-	m.Stop(projectID)
+	// Keep the session alive after an agent run finishes: the Android Preview
+	// window opens from tool events and needs the emulator to stay up long
+	// enough to connect and show the launched app. The idle reaper releases
+	// the emulator after the preview window stops fetching frames (or idle
+	// timeout for headless runs), and an explicit stop action still wins.
+	m.mu.Lock()
+	s := m.sessions[projectID]
+	m.mu.Unlock()
+	if s == nil {
+		return
+	}
+	s.mu.Lock()
+	if runID != "" && s.runID == runID {
+		s.runID = ""
+	}
+	s.mu.Unlock()
 }
 
 func (m *Manager) reaperLoop() {
