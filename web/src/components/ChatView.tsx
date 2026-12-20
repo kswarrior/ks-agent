@@ -555,7 +555,6 @@ function DelegateCard({
       : status === 'done'
         ? 'complete'
         : 'failed'
-  const tools = record?.tools ?? []
   return (
     <div
       className={`subagent-card ${status} delegate-card`}
@@ -582,15 +581,6 @@ function DelegateCard({
         )}
         <span className="subagent-status">{statusLabel}</span>
       </div>
-      {tools.length > 0 && (
-        <div className="subagent-tools">
-          {tools.map((tool) => (
-            <span className={`subagent-tool ${tool.status}`} key={tool.id} title={tool.output}>
-              {toolLabel(tool.name, tool.status === 'running')}
-            </span>
-          ))}
-        </div>
-      )}
       {status === 'running' && record?.content.trim() && (
         <div className="subagent-body">
           <Markdown text={record.content} />

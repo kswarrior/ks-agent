@@ -3213,34 +3213,6 @@ code {
   color: var(--red);
 }
 
-.subagent-tools {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
-  margin-top: 7px;
-}
-
-.subagent-tool {
-  padding: 2px 6px;
-  border: 1px solid var(--line);
-  border-radius: 5px;
-  background: var(--bg);
-  color: var(--muted);
-  font-size: 10px;
-}
-
-.subagent-tool.running {
-  color: var(--tool-running);
-}
-
-.subagent-tool.ok {
-  color: var(--tool-done);
-}
-
-.subagent-tool.error {
-  color: var(--tool-failed);
-}
-
 .subagent-body {
   max-height: 220px;
   margin-top: 8px;
