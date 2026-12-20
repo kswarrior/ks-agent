@@ -93,7 +93,7 @@ struct RunParams {
     model: ModelConfig,
     #[serde(default)]
     retry: Value,
-    #[serde(default = "default_max_steps")]
+    #[serde(default)]
     max_steps: i64,
     #[serde(default)]
     subagent_max_steps: i64,
@@ -119,10 +119,6 @@ struct RunParams {
     preview_mismatch_policy: String,
     #[serde(default)]
     subagent_models: HashMap<String, SubagentModelConfig>,
-}
-
-fn default_max_steps() -> i64 {
-    30
 }
 
 fn default_subagent_max_parallel() -> i64 {
@@ -466,8 +462,13 @@ pub async fn run(
         }
     };
 
-    let max_steps = params.max_steps.max(1);
-    for step in 1..=max_steps {
+    let max_steps = params.max_steps.max(0);
+    let mut step = 0i64;
+    loop {
+        if max_steps > 0 && step >= max_steps {
+            break;
+        }
+        step += 1;
         if aborted(&cancel) {
             emit_aborted(&engine, &params, &partial, run_started).await?;
             return Ok(());
