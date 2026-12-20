@@ -27,6 +27,15 @@ type Config struct {
 	ToolOutputLimit int
 	PreviewBind     string
 	PreviewProxy    string
+
+	AndroidSDK              string
+	AndroidAVDHome          string
+	AndroidRAMMB            int
+	AndroidCores            int
+	AndroidBootTimeoutSec   int
+	AndroidIdleTimeoutSec   int
+	AndroidBuildTimeoutSec  int
+	AndroidInstallTimeoutSec int
 }
 
 func FromEnv() *Config {
@@ -105,6 +114,19 @@ func FromEnv() *Config {
 		}
 	}
 
+	androidSDK := strings.TrimSpace(os.Getenv("KS_ANDROID_SDK"))
+	if androidSDK == "" {
+		androidSDK = strings.TrimSpace(os.Getenv("ANDROID_HOME"))
+	}
+	if androidSDK == "" {
+		androidSDK = strings.TrimSpace(os.Getenv("ANDROID_SDK_ROOT"))
+	}
+	androidAVDHome := strings.TrimSpace(os.Getenv("KS_ANDROID_AVD_HOME"))
+	if androidAVDHome == "" {
+		androidAVDHome = filepath.Join(configDir, "android", "avd")
+	}
+	androidAVDHome = abs(androidAVDHome)
+
 	return &Config{
 		Root:            root,
 		Port:            envOr("PORT", "8080"),
@@ -123,7 +145,27 @@ func FromEnv() *Config {
 		ToolOutputLimit: envInt("KS_TOOL_OUTPUT_LIMIT_CHARS", 50000),
 		PreviewBind:     envOr("KS_PREVIEW_BIND", "127.0.0.1"),
 		PreviewProxy:    envOr("KS_PREVIEW_PROXY_BIND", ""),
+
+		AndroidSDK:               androidSDK,
+		AndroidAVDHome:           androidAVDHome,
+		AndroidRAMMB:             envIntRange("KS_ANDROID_RAM_MB", 2048, 1024, 6144),
+		AndroidCores:             envIntRange("KS_ANDROID_CORES", 2, 1, 8),
+		AndroidBootTimeoutSec:    envIntRange("KS_ANDROID_BOOT_TIMEOUT_SEC", 600, 30, 3600),
+		AndroidIdleTimeoutSec:    envIntRange("KS_ANDROID_IDLE_TIMEOUT_SEC", 180, 15, 3600),
+		AndroidBuildTimeoutSec:   envIntRange("KS_ANDROID_BUILD_TIMEOUT_SEC", 600, 30, 3600),
+		AndroidInstallTimeoutSec: envIntRange("KS_ANDROID_INSTALL_TIMEOUT_SEC", 300, 30, 3600),
 	}
+}
+
+func envIntRange(key string, fallback, minValue, maxValue int) int {
+	value := envInt(key, fallback)
+	if value < minValue {
+		return minValue
+	}
+	if value > maxValue {
+		return maxValue
+	}
+	return value
 }
 
 func (c *Config) EnsureDirs() error {

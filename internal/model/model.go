@@ -369,29 +369,32 @@ type PreviewStatus struct {
 }
 
 type AndroidStatus struct {
-	ProjectID    string  `json:"projectId"`
-	Status       string  `json:"status"`
-	Stage        string  `json:"stage"`
-	Token        string  `json:"token,omitempty"`
-	Serial       string  `json:"serial,omitempty"`
-	AVD          string  `json:"avd,omitempty"`
-	PackageName  string  `json:"packageName,omitempty"`
-	Activity     string  `json:"activity,omitempty"`
-	APKPath      string  `json:"apkPath,omitempty"`
-	Width        int     `json:"width,omitempty"`
-	Height       int     `json:"height,omitempty"`
-	Rotation     int     `json:"rotation"`
-	KVM          bool    `json:"kvm"`
-	Acceleration string  `json:"acceleration"`
-	RAMMB        int     `json:"ramMb"`
-	PID          int     `json:"pid,omitempty"`
-	StartedAt    *int64  `json:"startedAt"`
-	ReadyAt      *int64  `json:"readyAt"`
-	Output       string  `json:"output"`
-	Error        *string `json:"error"`
-	StreamPath   string  `json:"streamPath,omitempty"`
-	UIAttached   bool    `json:"uiAttached"`
-	Note         string  `json:"note,omitempty"`
+	ProjectID      string  `json:"projectId"`
+	Status         string  `json:"status"`
+	Stage          string  `json:"stage"`
+	Token          string  `json:"token,omitempty"`
+	Serial         string  `json:"serial,omitempty"`
+	AVD            string  `json:"avd,omitempty"`
+	PackageName    string  `json:"packageName,omitempty"`
+	Activity       string  `json:"activity,omitempty"`
+	APKPath        string  `json:"apkPath,omitempty"`
+	Module         string  `json:"module,omitempty"`
+	SDKRoot        string  `json:"sdkRoot,omitempty"`
+	AndroidProject bool    `json:"androidProject"`
+	Width          int     `json:"width,omitempty"`
+	Height         int     `json:"height,omitempty"`
+	Rotation       int     `json:"rotation"`
+	KVM            bool    `json:"kvm"`
+	Acceleration   string  `json:"acceleration"`
+	RAMMB          int     `json:"ramMb"`
+	PID            int     `json:"pid,omitempty"`
+	StartedAt      *int64  `json:"startedAt"`
+	ReadyAt        *int64  `json:"readyAt"`
+	Output         string  `json:"output"`
+	Error          *string `json:"error"`
+	StreamPath     string  `json:"streamPath,omitempty"`
+	UIAttached     bool    `json:"uiAttached"`
+	Note           string  `json:"note,omitempty"`
 }
 
 type ToolDef struct {
