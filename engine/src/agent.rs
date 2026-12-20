@@ -1497,16 +1497,31 @@ async fn run_delegate(
         project_path: params.project_path.clone(),
     };
     let tool_defs = subagent_tool_defs(&role, params);
-    let system = subagent_prompt(&role, params);
-    let mut messages = vec![
-        json!({"role": "system", "content": system}),
-        json!({"role": "user", "content": task}),
-    ];
+    let system = json!({"role": "system", "content": subagent_prompt(&role, params)});
+    let context_window = effective_subagent_context_window(params, model);
+    let context_budget =
+        MIN_CONTEXT_CHARS.max(context_window.saturating_mul(CONTEXT_CHARS_PER_TOKEN));
+    let mut message_seq = 0u64;
+    let mut history: Vec<Message> = vec![local_subagent_message(
+        &id,
+        &mut message_seq,
+        "user",
+        task.clone(),
+    )];
+    let mut context_summary: Option<ChatSummary> = None;
     let settings = retry_settings(params);
     let max_steps = params.subagent_max_steps.max(0);
     let mut last_text = String::new();
     let mut completed_steps = 0i64;
     let mut step = 0i64;
+    emit_subagent_context(
+        engine,
+        params,
+        &id,
+        &role,
+        subagent_context_tokens(&system, &history, None),
+        context_window,
+    );
 
     loop {
         if max_steps > 0 && step >= max_steps {
@@ -1531,6 +1546,74 @@ async fn run_delegate(
             json!({"type": "subagent_step", "id": id, "role": role, "step": step, "maxSteps": max_steps}),
         );
         completed_steps = step;
+
+        let messages = match prepare_subagent_context(
+            engine,
+            params,
+            &id,
+            &role,
+            provider,
+            model,
+            &history,
+            &mut context_summary,
+            &system,
+            context_window,
+            context_budget,
+            cancel,
+        )
+        .await
+        {
+            Ok(messages) => messages,
+            Err(Failure::Abort) => {
+                emit_subagent_done(
+                    engine,
+                    params,
+                    &id,
+                    &role,
+                    false,
+                    "Cancelled",
+                    completed_steps,
+                    util::now_millis() - started_at,
+                );
+                return ToolResult::fail("Subagent was cancelled");
+            }
+            Err(Failure::Provider(error)) => {
+                let message = format!("Subagent {} failed: {}", role, error.message);
+                emit_subagent_done(
+                    engine,
+                    params,
+                    &id,
+                    &role,
+                    false,
+                    &message,
+                    completed_steps,
+                    util::now_millis() - started_at,
+                );
+                return ToolResult::fail(message);
+            }
+            Err(Failure::Rpc(error)) => {
+                let message = format!("Subagent {} failed: {}", role, error);
+                emit_subagent_done(
+                    engine,
+                    params,
+                    &id,
+                    &role,
+                    false,
+                    &message,
+                    completed_steps,
+                    util::now_millis() - started_at,
+                );
+                return ToolResult::fail(message);
+            }
+        };
+        emit_subagent_context(
+            engine,
+            params,
+            &id,
+            &role,
+            subagent_context_tokens(&system, &history, context_summary.as_ref()),
+            context_window,
+        );
 
         let mut attempt = 0i64;
         let result = loop {
@@ -1651,21 +1734,10 @@ async fn run_delegate(
                     }
                 })
                 .collect();
-            messages.push(json!({
-                "role": "assistant",
-                "content": result.content,
-                "tool_calls": calls
-                    .iter()
-                    .map(|call| json!({
-                        "id": call.id,
-                        "type": "function",
-                        "function": {
-                            "name": call.function.name,
-                            "arguments": call.function.arguments
-                        }
-                    }))
-                    .collect::<Vec<_>>()
-            }));
+            let mut assistant_message =
+                local_subagent_message(&id, &mut message_seq, "assistant", result.content.clone());
+            assistant_message.tool_calls = Some(calls.clone());
+            history.push(assistant_message);
             for call in &calls {
                 if aborted(cancel) {
                     emit_subagent_done(
@@ -1715,12 +1787,23 @@ async fn run_delegate(
                         "durationMs": util::now_millis() - tool_started
                     }),
                 );
-                messages.push(json!({
-                    "role": "tool",
-                    "tool_call_id": call.id,
-                    "content": tool_result.output
-                }));
+                let mut tool_message = local_subagent_message(
+                    &id,
+                    &mut message_seq,
+                    "tool",
+                    tool_result.output.clone(),
+                );
+                tool_message.tool_call_id = Some(call.id.clone());
+                history.push(tool_message);
             }
+            emit_subagent_context(
+                engine,
+                params,
+                &id,
+                &role,
+                subagent_context_tokens(&system, &history, context_summary.as_ref()),
+                context_window,
+            );
             continue;
         }
 
@@ -1738,6 +1821,20 @@ async fn run_delegate(
             );
             return ToolResult::fail(message);
         }
+        history.push(local_subagent_message(
+            &id,
+            &mut message_seq,
+            "assistant",
+            result.content.clone(),
+        ));
+        emit_subagent_context(
+            engine,
+            params,
+            &id,
+            &role,
+            subagent_context_tokens(&system, &history, context_summary.as_ref()),
+            context_window,
+        );
         emit_subagent_done(
             engine,
             params,
