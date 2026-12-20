@@ -183,6 +183,7 @@ export function AgentModeSubpage({
     onChange({ ...value, testFailurePolicy })
   const setPreviewPolicy = (previewMismatchPolicy: FailurePolicy) =>
     onChange({ ...value, previewMismatchPolicy })
+  const setMainMaxSteps = (mainMaxSteps: number) => onChange({ ...value, mainMaxSteps })
   const setSubagentMaxSteps = (subagentMaxSteps: number) =>
     onChange({ ...value, subagentMaxSteps })
   const setSubagentMaxParallel = (subagentMaxParallel: number) =>
@@ -200,6 +201,10 @@ export function AgentModeSubpage({
   const baseMulti = value.mode === 'multi'
   const parallel = baseMulti && value.parallelSubagents
   const delegator = baseMulti && value.delegator
+  const mainMaxSteps =
+    Number.isFinite(value.mainMaxSteps) && value.mainMaxSteps > 0
+      ? Math.floor(value.mainMaxSteps)
+      : 0
   const subagentMaxSteps =
     Number.isFinite(value.subagentMaxSteps) && value.subagentMaxSteps > 0
       ? Math.floor(value.subagentMaxSteps)
@@ -210,6 +215,27 @@ export function AgentModeSubpage({
       : 5
   const singleMode = baseSingle
   const teamMode = baseMulti
+  const mainMaxStepsField = (hint: string) => (
+    <div className="agent-model-field">
+      <span className="agent-model-field-label">Max steps</span>
+      <div className="agent-model-steps-row">
+        <span className="agent-model-steps-hint">{hint}</span>
+        <input
+          type="number"
+          className="agent-mode-steps-input"
+          min={0}
+          step={1}
+          value={mainMaxSteps}
+          onChange={(event) => {
+            const next = Number.parseInt(event.target.value, 10)
+            setMainMaxSteps(Number.isFinite(next) && next > 0 ? next : 0)
+          }}
+          aria-label="Main agent max steps"
+          title="Set 0 for unlimited"
+        />
+      </div>
+    </div>
+  )
 
   return (
     <section className="prompt-page agent-mode-page" aria-label="Agent mode">
@@ -359,6 +385,7 @@ export function AgentModeSubpage({
                         ariaLabel="Single agent model"
                       />
                     </div>
+                    {mainMaxStepsField('Maximum steps for this agent. Set 0 for unlimited.')}
                   </div>
                 )}
               </div>
@@ -400,6 +427,7 @@ export function AgentModeSubpage({
                           ariaLabel="Main agent model"
                         />
                       </div>
+                      {mainMaxStepsField('Maximum steps for the main agent. Set 0 for unlimited.')}
                       <label className={`agent-mode-toggle ${delegator ? 'active' : ''}`}>
                         <span className="agent-mode-toggle-copy">
                           <strong>Delegator</strong>
@@ -532,7 +560,7 @@ export function AgentModeSubpage({
                   ? 'In Delegator mode the main agent only talks and delegates; subagents do all project work.'
                   : parallel
                     ? 'In Parallel Subagents mode the main agent launches independent delegate_task calls together and reviews every report.'
-                    : 'Click an agent card to choose its model, test policy or preview policy.'}
+                    : 'Click an agent card to choose its model, max steps, test policy or preview policy.'}
           </p>
         </div>
 

@@ -54,6 +54,7 @@ const DEFAULT_RUN_MODE: RunModeOptions = {
   previewMismatchPolicy: 'autofix',
   singleAgentModelId: '',
   subagentModels: { ...DEFAULT_SUBAGENT_MODELS },
+  mainMaxSteps: 0,
   subagentMaxSteps: 0,
   subagentMaxParallel: 5
 }
@@ -65,6 +66,10 @@ function loadRunModeOptions(): RunModeOptions {
     const storedDelegator = window.localStorage.getItem('ks.delegator')
     const testPolicy = window.localStorage.getItem('ks.testFailurePolicy')
     const previewPolicy = window.localStorage.getItem('ks.previewMismatchPolicy')
+    const parsedMainMaxSteps = Number.parseInt(
+      window.localStorage.getItem('ks.mainMaxSteps') ?? '',
+      10
+    )
     const parsedSubagentMaxSteps = Number.parseInt(
       window.localStorage.getItem('ks.subagentMaxSteps') ?? '',
       10
@@ -98,6 +103,8 @@ function loadRunModeOptions(): RunModeOptions {
       previewMismatchPolicy: previewPolicy === 'report' ? 'report' : 'autofix',
       singleAgentModelId: window.localStorage.getItem('ks.singleAgentModel') ?? '',
       subagentModels,
+      mainMaxSteps:
+        Number.isFinite(parsedMainMaxSteps) && parsedMainMaxSteps > 0 ? parsedMainMaxSteps : 0,
       subagentMaxSteps:
         Number.isFinite(parsedSubagentMaxSteps) && parsedSubagentMaxSteps > 0
           ? parsedSubagentMaxSteps
@@ -1863,6 +1870,10 @@ export function ChatView({
       }
     }
     const multi = runMode.mode === 'multi'
+    const mainMaxSteps =
+      Number.isFinite(runMode.mainMaxSteps) && runMode.mainMaxSteps > 0
+        ? Math.floor(runMode.mainMaxSteps)
+        : 0
     const subagentMaxSteps =
       Number.isFinite(runMode.subagentMaxSteps) && runMode.subagentMaxSteps > 0
         ? Math.floor(runMode.subagentMaxSteps)
@@ -1877,6 +1888,7 @@ export function ChatView({
       delegator: multi ? runMode.delegator : false,
       singleAgentModelId,
       subagentModels,
+      mainMaxSteps,
       subagentMaxSteps,
       subagentMaxParallel
     }
@@ -2057,6 +2069,7 @@ export function ChatView({
       window.localStorage.setItem('ks.testFailurePolicy', normalized.testFailurePolicy)
       window.localStorage.setItem('ks.previewMismatchPolicy', normalized.previewMismatchPolicy)
       window.localStorage.setItem('ks.singleAgentModel', normalized.singleAgentModelId ?? '')
+      window.localStorage.setItem('ks.mainMaxSteps', String(normalized.mainMaxSteps ?? 0))
       window.localStorage.setItem(
         'ks.subagentMaxSteps',
         String(normalized.subagentMaxSteps ?? 0)

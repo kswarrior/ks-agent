@@ -2888,6 +2888,27 @@ code {
   gap: 5px;
 }
 
+.agent-model-steps-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--bg-soft);
+}
+
+.agent-model-steps-hint {
+  color: var(--muted);
+  font-size: 11.5px;
+  line-height: 1.4;
+}
+
+.agent-model-steps-row .agent-mode-steps-input {
+  width: 104px;
+}
+
 .agent-model-field-label {
   color: var(--muted);
   font-size: 10px;
@@ -3516,6 +3537,10 @@ code {
     max-width: none;
   }
 
+  .agent-model-steps-row {
+    flex-direction: column;
+    align-items: stretch;
+  }
 }
 
 .agent-extensions-section {

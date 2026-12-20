@@ -293,6 +293,7 @@ export interface RunModeOptions {
   previewMismatchPolicy: FailurePolicy
   singleAgentModelId: string
   subagentModels: SubagentModelAssignments
+  mainMaxSteps: number
   subagentMaxSteps: number
   subagentMaxParallel: number
 }
