@@ -2905,10 +2905,6 @@ code {
   line-height: 1.4;
 }
 
-.agent-model-steps-row .agent-mode-steps-input {
-  width: 104px;
-}
-
 .agent-model-field-label {
   color: var(--muted);
   font-size: 10px;

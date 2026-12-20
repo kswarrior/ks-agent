@@ -363,6 +363,7 @@ func (s *Server) postMessage(w http.ResponseWriter, r *http.Request) {
 		Delegator:             boolVal(body["delegator"]),
 		TestFailurePolicy:     strVal(body["testFailurePolicy"]),
 		PreviewMismatchPolicy: strVal(body["previewMismatchPolicy"]),
+		MainMaxSteps:          parseMainMaxSteps(body),
 		SubagentModels:        subagentModels,
 		SubagentMaxSteps:      nonNegativeIntVal(body["subagentMaxSteps"]),
 		SubagentMaxParallel:   nonNegativeIntVal(body["subagentMaxParallel"]),

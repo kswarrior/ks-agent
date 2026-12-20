@@ -2,6 +2,34 @@ package httpapi
 
 import "testing"
 
+func TestParseMainMaxSteps(t *testing.T) {
+	t.Setenv("KS_MAX_STEPS", "")
+	cases := []struct {
+		name string
+		body map[string]any
+		want int
+	}{
+		{"default unlimited", map[string]any{}, 0},
+		{"main field", map[string]any{"mainMaxSteps": float64(12)}, 12},
+		{"engine name", map[string]any{"maxSteps": float64(8)}, 8},
+		{"main field wins", map[string]any{"mainMaxSteps": float64(4), "maxSteps": float64(9)}, 4},
+		{"negative clamps to unlimited", map[string]any{"mainMaxSteps": float64(-3)}, 0},
+		{"zero explicit", map[string]any{"mainMaxSteps": float64(0)}, 0},
+	}
+	for _, tc := range cases {
+		if got := parseMainMaxSteps(tc.body); got != tc.want {
+			t.Errorf("%s: parseMainMaxSteps(%#v) = %d, want %d", tc.name, tc.body, got, tc.want)
+		}
+	}
+	t.Setenv("KS_MAX_STEPS", "7")
+	if got := parseMainMaxSteps(map[string]any{}); got != 7 {
+		t.Errorf("env default: parseMainMaxSteps({}) = %d, want 7", got)
+	}
+	if got := parseMainMaxSteps(map[string]any{"mainMaxSteps": float64(0)}); got != 0 {
+		t.Errorf("explicit unlimited should override env: got %d, want 0", got)
+	}
+}
+
 func TestParseSubagentModels(t *testing.T) {
 	parsed, err := parseSubagentModels(nil)
 	if err != nil || parsed != nil {

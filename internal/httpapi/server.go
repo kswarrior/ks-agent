@@ -183,7 +183,7 @@ func (s *Server) health(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) publicConfig(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, map[string]any{
-		"maxSteps":      envInt("KS_MAX_STEPS", 30),
+		"maxSteps":      envInt("KS_MAX_STEPS", 0),
 		"maxToolOutput": s.cfg.ToolOutputLimit,
 		"dockerJail":    false,
 		"projectsDir":   s.cfg.Workspace,

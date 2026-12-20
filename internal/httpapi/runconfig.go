@@ -8,6 +8,18 @@ import (
 	"ks-agent/internal/model"
 )
 
+// parseMainMaxSteps reads the main agent step limit for a run. Both the
+// explicit field and the engine's maxSteps name are accepted. A value of 0
+// (also the default) means unlimited.
+func parseMainMaxSteps(body map[string]any) int {
+	for _, key := range []string{"mainMaxSteps", "maxSteps"} {
+		if raw, ok := body[key]; ok && raw != nil {
+			return nonNegativeIntVal(raw)
+		}
+	}
+	return envInt("KS_MAX_STEPS", 0)
+}
+
 // parseRunOverrides reads provider/model overrides sent by a browser that keeps
 // its provider settings in localStorage instead of the host database.
 func parseRunOverrides(body map[string]any, modelID string) (string, *model.ModelEntry, *model.Provider, error) {

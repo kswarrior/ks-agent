@@ -169,6 +169,7 @@ type StartOptions struct {
 	ModelID               string
 	ModelOverride         *model.ModelEntry
 	ProviderOverride      *model.Provider
+	MainMaxSteps          int
 	AgentMode             string
 	ParallelSubagents     bool
 	Delegator             bool
@@ -449,6 +450,10 @@ func (m *Manager) Start(opts StartOptions) (*model.Chat, error) {
 	mode := resolveAgentMode(opts.AgentMode, opts.ParallelSubagents, opts.Delegator)
 	testPolicy := normalizeFailurePolicy(opts.TestFailurePolicy)
 	previewPolicy := normalizeFailurePolicy(opts.PreviewMismatchPolicy)
+	mainMaxSteps := opts.MainMaxSteps
+	if mainMaxSteps < 0 {
+		mainMaxSteps = 0
+	}
 	subagentMaxSteps := opts.SubagentMaxSteps
 	if subagentMaxSteps < 0 {
 		subagentMaxSteps = 0
@@ -468,7 +473,7 @@ func (m *Manager) Start(opts StartOptions) (*model.Chat, error) {
 		"runId": runID, "chatId": chat.ID, "projectId": opts.Project.ID, "projectPath": opts.Project.Path,
 		"provider": map[string]any{"baseUrl": provider.BaseURL, "apiKey": provider.APIKey},
 		"model":    buildModelParams(mdl),
-		"retry":    retry, "maxSteps": envInt("KS_MAX_STEPS", 30),
+		"retry":    retry, "maxSteps": mainMaxSteps,
 		"maxContextChars":    envInt("KS_MAX_CONTEXT_CHARS", 240000),
 		"maxHistoryMessages": envInt("KS_MAX_HISTORY_MESSAGES", 120),
 		"system":             system, "messages": messages, "summary": summary,
