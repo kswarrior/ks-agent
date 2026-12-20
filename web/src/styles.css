@@ -2818,14 +2818,86 @@ code {
 }
 
 .agent-mode-page .agent-model-row {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 280px;
-  align-items: center;
-  gap: 14px;
-  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0;
+  padding: 0;
   border: 1px solid var(--line);
   border-radius: 10px;
   background: var(--bg-elev);
+  overflow: hidden;
+}
+
+.agent-model-card-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  padding: 10px 12px;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.agent-model-card-header:hover {
+  background: var(--bg-hover);
+}
+
+.agent-model-card-header:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.agent-model-card-header .agent-role-tag {
+  min-width: 0;
+}
+
+.agent-model-caret {
+  flex: none;
+  color: var(--muted);
+  font-size: 11px;
+  transition: transform 160ms ease;
+}
+
+.agent-model-row.open .agent-model-caret {
+  transform: rotate(180deg);
+}
+
+.agent-model-card-body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 10px 12px 12px;
+  border-top: 1px solid var(--line);
+}
+
+.agent-model-card-body .agent-role-desc {
+  font-size: 11.5px;
+  line-height: 1.4;
+}
+
+.agent-model-field,
+.agent-model-policy {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.agent-model-field-label {
+  color: var(--muted);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.agent-model-policy .agent-policy-note {
+  margin: 0;
 }
 
 .agent-mode-page .agent-model-row.is-disabled {
@@ -3432,10 +3504,6 @@ code {
     max-width: none;
   }
 
-  .agent-mode-page .agent-model-row {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 8px;
-  }
 }
 
 .agent-extensions-section {
