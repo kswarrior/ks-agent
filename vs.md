@@ -84,7 +84,48 @@ Anthropic’s agentic coding tool, primarily terminal-native with desktop, IDE e
 
 ---
 
-## 3) Honesty lens: what can you verify?
+## 3) Honest score board (0–100)
+
+> **These are subjective, evidence-weighted marks, not benchmark results.** They reflect current public docs and this repo’s code as of 2026-12-20. A 5-point difference is noise; a 15-point difference is a real gap. No tool is “perfect.”
+
+### 3.1 Weighted categories
+
+| Category | Weight | KS Agent | OpenCode V2 | Claude Code |
+|---|---:|---:|---:|---:|
+| Model flexibility / BYOK | 15 | 14 | 14 | 6 |
+| Self-host & privacy | 15 | 14 | 12 | 8 |
+| UI & mobile access | 10 | 9 | 8 | 8 |
+| Agent orchestration / subagents | 15 | 12 | 13 | 14 |
+| Tooling & code operations | 10 | 8 | 9 | 9 |
+| Verification & governance | 10 | 6 | 7 | 9 |
+| Extensibility (skills/MCP/LSP/plugins) | 10 | 7 | 10 | 10 |
+| Preview / terminal / dev loop | 5 | 5 | 4 | 4 |
+| Cost efficiency | 5 | 5 | 5 | 2 |
+| Maturity & ecosystem | 5 | 3 | 5 | 5 |
+| **Total** | **100** | **83** | **87** | **75** |
+
+### 3.2 Why the scores look like this
+
+- **KS Agent 83/100** — strong local-first self-hosting, any-model support, mobile web UI, built-in preview/PTY, and engine-enforced Delegator mode. Loses marks for missing checkpoints/rewind, hooks, semantic search, Docker/worktree isolation, plugin marketplace, and a young solo-project ecosystem.
+- **OpenCode V2 87/100** — strong open-source ecosystem, terminal/desktop/web surfaces, background subagents, worktrees, automations, hooks/permissions, and active releases. Loses marks for not being a self-hosted project workspace with a first-class preview proxy, and for configuration complexity.
+- **Claude Code 75/100** — strongest reasoning/orchestration and best governance primitives (permissions, hooks, checkpoints, sandboxed Bash). Loses heavily on model lock-in (Claude only), closed harness, cost, and not being local-first/self-hosted in the same way.
+
+### 3.3 Persona-adjusted totals
+
+The “best” tool depends on what you optimize for. These are the same tools, re-weighted:
+
+| Persona | KS Agent | OpenCode V2 | Claude Code |
+|---|---:|---:|---:|
+| **Self-host / BYO / phone** | 90 | 86 | 60 |
+| **Terminal / ecosystem / plugins** | 74 | 92 | 82 |
+| **Frontier reasoning / governance** | 70 | 80 | 92 |
+| **Cheap daily driver / local model** | 88 | 84 | 40 |
+
+**Honest overall pick by category:** OpenCode V2 for ecosystem breadth, Claude Code for reasoning/governance, KS Agent for self-hosted local-first control with enforced delegator isolation.
+
+---
+
+## 4) Honesty lens: what can you verify?
 
 All three can hallucinate or claim success prematurely. The practical difference is **evidence you can inspect**.
 
