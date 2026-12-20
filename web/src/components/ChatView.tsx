@@ -1506,6 +1506,7 @@ export function ChatView({
   const [summaryStopConfirm, setSummaryStopConfirm] = useState(false)
   const [agentModePageOpen, setAgentModePageOpen] = useState(false)
   const [subagentPageCallId, setSubagentPageCallId] = useState<string | null>(null)
+  const [subagentSummaryOpen, setSubagentSummaryOpen] = useState(false)
   const bottomRef = useRef<HTMLDivElement | null>(null)
   const messagesRef = useRef<HTMLDivElement | null>(null)
   const stickToBottomRef = useRef(true)
@@ -1536,6 +1537,7 @@ export function ChatView({
     setSummaryStopConfirm(false)
     setAgentModePageOpen(false)
     setSubagentPageCallId(null)
+    setSubagentSummaryOpen(false)
     pendingPromptScrollRef.current = null
     lastLatestPromptRef.current = null
   }, [chat?.id])
@@ -1751,7 +1753,8 @@ export function ChatView({
       !summaryPageOpen &&
       !summaryStopConfirm &&
       !agentModePageOpen &&
-      !subagentPageCallId
+      !subagentPageCallId &&
+      !subagentSummaryOpen
     )
       return
     const onKeyDown = (event: KeyboardEvent) => {
@@ -1779,6 +1782,10 @@ export function ChatView({
         return
       }
       if (subagentPageCallId) {
+        if (subagentSummaryOpen) {
+          setSubagentSummaryOpen(false)
+          return
+        }
         setSubagentPageCallId(null)
         return
       }
@@ -1794,7 +1801,8 @@ export function ChatView({
     summaryPageOpen,
     summaryStopConfirm,
     agentModePageOpen,
-    subagentPageCallId
+    subagentPageCallId,
+    subagentSummaryOpen
   ])
 
   const persistedToolCallIds = useMemo(() => {
@@ -1908,6 +1916,16 @@ export function ChatView({
 
   const deleteBlocked = streaming || loading || summaryBusy
 
+  const openSubagentPage = (callId: string) => {
+    setSubagentPageCallId(callId)
+    setSubagentSummaryOpen(false)
+  }
+
+  const closeSubagentPage = () => {
+    setSubagentPageCallId(null)
+    setSubagentSummaryOpen(false)
+  }
+
   const selectPrompt = (id: string) => {
     const targetIndex = promptTabs.findIndex((tab) => tab.id === id)
     if (targetIndex >= 0 && activePromptIndex >= 0) {
@@ -1920,6 +1938,7 @@ export function ChatView({
     setSummaryPageOpen(false)
     setSummaryStopConfirm(false)
     setAgentModePageOpen(false)
+    setSubagentSummaryOpen(false)
     setPromptPageOpen(false)
     setActivePromptId(id)
     pendingPromptScrollRef.current = id
@@ -1933,6 +1952,7 @@ export function ChatView({
     setPromptPageOpen(false)
     setSummaryStopConfirm(false)
     setAgentModePageOpen(false)
+    setSubagentSummaryOpen(false)
     setSummaryPageOpen((open) => !open)
   }
 
@@ -1943,6 +1963,7 @@ export function ChatView({
     setPromptPageOpen(false)
     setSummaryPageOpen(false)
     setSummaryStopConfirm(false)
+    setSubagentSummaryOpen(false)
     setAgentModePageOpen((open) => !open)
   }
 
@@ -1983,6 +2004,7 @@ export function ChatView({
     setSummaryPageOpen(false)
     setSummaryStopConfirm(false)
     setAgentModePageOpen(false)
+    setSubagentSummaryOpen(false)
     setDeleteOrigin(origin)
     setDeleteTarget(tab)
   }
@@ -2149,7 +2171,7 @@ export function ChatView({
                       ? models.find((model) => model.id === record.modelId)?.name
                       : undefined
                   }
-                  onOpen={() => setSubagentPageCallId(call.id)}
+                  onOpen={() => openSubagentPage(call.id)}
                 />
               )
             }
@@ -2639,7 +2661,11 @@ export function ChatView({
               models={models}
               rootPath={rootPath}
               streaming={streaming}
-              onBack={() => setSubagentPageCallId(null)}
+              defaultContextWindow={contextWindow}
+              summaryOpen={subagentSummaryOpen}
+              onOpenSummary={() => setSubagentSummaryOpen(true)}
+              onBackSummary={() => setSubagentSummaryOpen(false)}
+              onBack={closeSubagentPage}
             />
           ) : (
             <>
@@ -2717,7 +2743,7 @@ export function ChatView({
                                   ? models.find((model) => model.id === record.modelId)?.name
                                   : undefined
                               }
-                              onOpen={() => setSubagentPageCallId(tool.id)}
+                              onOpen={() => openSubagentPage(tool.id)}
                             />
                           )
                         })}
