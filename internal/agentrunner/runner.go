@@ -714,7 +714,7 @@ func (m *Manager) executeTool(ctx context.Context, raw json.RawMessage) (any, er
 	case p.Name == "preview_app" || p.Name == "open_preview":
 		return m.previewTool(p, false)
 	case p.Name == "android_preview":
-		return m.androidTool(p)
+		return m.androidTool(ctx, p)
 	case strings.HasPrefix(p.Name, "mcp_"):
 		if result, ok := m.mcp.Call(p.Name, p.Args, p.ProjectID, setOf(disabled["mcp"])); ok {
 			return result, nil
@@ -887,6 +887,201 @@ func (m *Manager) previewTool(p toolParams, stop bool) (any, error) {
 			out += " URL: " + *status.URL
 		}
 		return model.ToolResult{OK: true, Output: out}, nil
+	}
+}
+
+func argInt(args map[string]any, key string) int {
+	switch v := args[key].(type) {
+	case float64:
+		return int(v)
+	case float32:
+		return int(v)
+	case int:
+		return v
+	case int64:
+		return int(v)
+	case json.Number:
+		n, _ := v.Int64()
+		return int(n)
+	case string:
+		var n int
+		if _, err := fmt.Sscanf(strings.TrimSpace(v), "%d", &n); err == nil {
+			return n
+		}
+	}
+	return 0
+}
+
+func androidResult(prefix string, st model.AndroidStatus, err error) model.ToolResult {
+	if err != nil {
+		out := err.Error()
+		if st.Note != "" && !strings.Contains(out, st.Note) {
+			out += "\nNote: " + st.Note
+		}
+		return model.ToolResult{OK: false, Output: out}
+	}
+	lines := []string{}
+	if prefix != "" {
+		lines = append(lines, prefix)
+	}
+	lines = append(lines, fmt.Sprintf("Status: %s (%s)", st.Status, st.Stage))
+	if st.AndroidProject {
+		mod := st.Module
+		if mod == "" {
+			mod = "root"
+		}
+		lines = append(lines, "Project: Android Gradle module "+mod)
+	} else {
+		lines = append(lines, "Project: no Android Gradle project detected (emulator only)")
+	}
+	if st.PackageName != "" {
+		lines = append(lines, "Package: "+st.PackageName)
+	}
+	if st.Activity != "" {
+		lines = append(lines, "Activity: "+st.Activity)
+	}
+	if st.APKPath != "" {
+		lines = append(lines, "APK: "+st.APKPath)
+	}
+	if st.Serial != "" {
+		lines = append(lines, fmt.Sprintf("Emulator: %s (AVD %s, %dx%d)", st.Serial, st.AVD, st.Width, st.Height))
+	}
+	lines = append(lines, fmt.Sprintf("Acceleration: %s (RAM %d MB)", st.Acceleration, st.RAMMB))
+	if st.StreamPath != "" {
+		lines = append(lines, "Stream path: "+st.StreamPath)
+	}
+	if st.Note != "" {
+		lines = append(lines, "Note: "+st.Note)
+	}
+	if out := strings.TrimSpace(st.Output); out != "" {
+		if len(out) > 1400 {
+			out = "..." + out[len(out)-1400:]
+		}
+		lines = append(lines, "Log tail:\n"+out)
+	}
+	return model.ToolResult{OK: true, Output: strings.Join(lines, "\n")}
+}
+
+func (m *Manager) androidTool(ctx context.Context, p toolParams) (any, error) {
+	project, err := m.store.GetProject(p.ProjectID)
+	if err != nil {
+		return model.ToolResult{OK: false, Output: err.Error()}, nil
+	}
+	if m.android == nil {
+		return model.ToolResult{OK: false, Output: "Android Preview is not available in this server."}, nil
+	}
+	action := strings.ToLower(strings.TrimSpace(str(p.Args["action"])))
+	if action == "" {
+		action = "auto"
+	}
+	opts := android.LaunchOptions{
+		Module:   str(p.Args["module"]),
+		APK:      str(p.Args["apk"]),
+		Package:  str(p.Args["package"]),
+		Activity: str(p.Args["activity"]),
+	}
+	if reuse, ok := p.Args["reuse"].(bool); ok {
+		opts.Reuse = reuse
+	}
+	switch action {
+	case "status":
+		st := m.android.Status(project.ID, project.Path)
+		st.Token = ""
+		if len(st.Output) > 4000 {
+			st.Output = "..." + st.Output[len(st.Output)-4000:]
+		}
+		if st.Error == nil && st.Status == "stopped" {
+			return model.ToolResult{OK: true, Output: androidResult("", st, nil).Output}, nil
+		}
+		data, _ := json.MarshalIndent(st, "", "  ")
+		return model.ToolResult{OK: true, Output: string(data)}, nil
+	case "stop":
+		m.android.Stop(project.ID)
+		return model.ToolResult{OK: true, Output: "Android Preview stopped; emulator resources were released."}, nil
+	case "start", "open":
+		st, err := m.android.Start(project.ID, project.Path, p.RunID)
+		return androidResult("Android emulator started.", st, err), nil
+	case "build":
+		st, err := m.android.Build(project.ID, project.Path, p.RunID, opts)
+		prefix := "APK built."
+		if st.APKPath != "" {
+			prefix = "APK built: " + st.APKPath
+		}
+		return androidResult(prefix, st, err), nil
+	case "install":
+		st, err := m.android.Install(project.ID, project.Path, p.RunID, opts)
+		return androidResult("Android app installed and launched.", st, err), nil
+	case "restart":
+		st, err := m.android.Restart(project.ID, project.Path, p.RunID, opts)
+		return androidResult("Android app restarted.", st, err), nil
+	case "screenshot":
+		token := m.android.Token(project.ID)
+		if token == "" {
+			return model.ToolResult{OK: false, Output: "Android Preview is not running. Call android_preview with action launch/start first."}, nil
+		}
+		path, err := m.android.Screenshot(ctx, project.ID, token)
+		if err != nil {
+			return model.ToolResult{OK: false, Output: "Screenshot failed: " + err.Error()}, nil
+		}
+		return model.ToolResult{OK: true, Output: "Screenshot saved: " + path}, nil
+	case "auto", "launch", "run":
+		if action == "auto" && opts.APK == "" && strings.TrimSpace(opts.Module) == "" {
+			if st := m.android.Status(project.ID, project.Path); !st.AndroidProject {
+				st, err := m.android.Start(project.ID, project.Path, p.RunID)
+				return androidResult("No Android Gradle project detected; started the Android emulator home screen.", st, err), nil
+			}
+		}
+		st, err := m.android.Launch(project.ID, project.Path, p.RunID, opts)
+		return androidResult("Android app built, installed and launched on the emulator.", st, err), nil
+	case "input", "tap", "swipe", "text", "key", "back", "home", "recents", "recent", "rotate":
+		token := m.android.Token(project.ID)
+		if token == "" {
+			return model.ToolResult{OK: false, Output: "Android Preview is not running. Call android_preview with action launch/start before sending input."}, nil
+		}
+		inputArgs := p.Args
+		in := android.Input{Type: action}
+		if action == "input" {
+			if nested, ok := p.Args["input"].(map[string]any); ok {
+				inputArgs = nested
+			}
+			in.Type = strings.ToLower(strings.TrimSpace(str(p.Args["type"])))
+			if in.Type == "" || in.Type == "input" {
+				if nestedType, ok := p.Args["input"].(string); ok {
+					in.Type = nestedType
+				}
+			}
+			if in.Type == "" {
+				in.Type = strings.ToLower(strings.TrimSpace(str(p.Args["kind"])))
+			}
+		}
+		in.Type = strings.ToLower(strings.TrimSpace(in.Type))
+		if in.Type == "recent" {
+			in.Type = "recents"
+		}
+		in.X = argInt(inputArgs, "x")
+		in.Y = argInt(inputArgs, "y")
+		in.X2 = argInt(inputArgs, "x2")
+		in.Y2 = argInt(inputArgs, "y2")
+		in.DurationMS = argInt(inputArgs, "durationMs")
+		if in.DurationMS == 0 {
+			in.DurationMS = argInt(inputArgs, "duration_ms")
+		}
+		in.Text = str(inputArgs["text"])
+		in.Key = str(inputArgs["key"])
+		if _, ok := inputArgs["rotation"]; ok {
+			rot := argInt(inputArgs, "rotation")
+			in.Rotation = &rot
+		}
+		if err := m.android.Input(project.ID, token, in); err != nil {
+			return model.ToolResult{OK: false, Output: err.Error()}, nil
+		}
+		if in.Type == "rotate" {
+			st := m.android.Status(project.ID, project.Path)
+			return androidResult("Rotated Android display.", st, nil), nil
+		}
+		return model.ToolResult{OK: true, Output: "Android input sent: " + in.Type}, nil
+	default:
+		return model.ToolResult{OK: false, Output: fmt.Sprintf("Unknown android_preview action %q. Use launch, start, build, install, restart, status, stop, screenshot, tap, swipe, text, key, back, home, recents or rotate.", action)}, nil
 	}
 }
 
