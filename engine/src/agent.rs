@@ -94,6 +94,8 @@ struct RunParams {
     retry: Value,
     #[serde(default = "default_max_steps")]
     max_steps: i64,
+    #[serde(default)]
+    subagent_max_steps: i64,
     #[serde(default = "default_context_chars")]
     max_context_chars: usize,
     #[serde(default = "default_history_messages")]
@@ -1242,15 +1244,16 @@ async fn run_delegate(
         json!({"role": "user", "content": task}),
     ];
     let settings = retry_settings(params);
-    let max_steps = std::env::var("KS_SUBAGENT_MAX_STEPS")
-        .ok()
-        .and_then(|value| value.parse::<i64>().ok())
-        .filter(|value| *value > 0)
-        .unwrap_or(80);
+    let max_steps = params.subagent_max_steps.max(0);
     let mut last_text = String::new();
     let mut completed_steps = 0i64;
+    let mut step = 0i64;
 
-    for step in 1..=max_steps {
+    loop {
+        if max_steps > 0 && step >= max_steps {
+            break;
+        }
+        step += 1;
         if aborted(cancel) {
             emit_subagent_done(
                 engine,

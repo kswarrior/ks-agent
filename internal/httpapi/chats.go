@@ -364,6 +364,7 @@ func (s *Server) postMessage(w http.ResponseWriter, r *http.Request) {
 		TestFailurePolicy:     strVal(body["testFailurePolicy"]),
 		PreviewMismatchPolicy: strVal(body["previewMismatchPolicy"]),
 		SubagentModels:        subagentModels,
+		SubagentMaxSteps:      nonNegativeIntVal(body["subagentMaxSteps"]),
 	})
 	if err != nil {
 		writeError(w, err)

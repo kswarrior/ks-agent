@@ -175,6 +175,7 @@ type StartOptions struct {
 	TestFailurePolicy     string
 	PreviewMismatchPolicy string
 	SubagentModels        map[string]SubagentModelSelection
+	SubagentMaxSteps      int
 }
 
 func isSubagentRole(role string) bool {
@@ -438,6 +439,10 @@ func (m *Manager) Start(opts StartOptions) (*model.Chat, error) {
 	mode := resolveAgentMode(opts.AgentMode, opts.ParallelSubagents, opts.Delegator)
 	testPolicy := normalizeFailurePolicy(opts.TestFailurePolicy)
 	previewPolicy := normalizeFailurePolicy(opts.PreviewMismatchPolicy)
+	subagentMaxSteps := opts.SubagentMaxSteps
+	if subagentMaxSteps < 0 {
+		subagentMaxSteps = 0
+	}
 	system := m.systemPrompt(opts.Project, disabled) + "\n\n" + runModePrompt(mode, testPolicy, previewPolicy)
 
 	ctx, cancel := context.WithCancel(context.Background())
@@ -458,7 +463,7 @@ func (m *Manager) Start(opts StartOptions) (*model.Chat, error) {
 		"system":             system, "messages": messages, "summary": summary,
 		"mcpTools": mcpTools, "disabled": disabledSets,
 		"agentMode": mode, "testFailurePolicy": testPolicy, "previewMismatchPolicy": previewPolicy,
-		"subagentModels": subagentParams,
+		"subagentModels": subagentParams, "subagentMaxSteps": subagentMaxSteps,
 	}
 	go func() {
 		callCtx, callCancel := context.WithTimeout(ctx, 24*time.Hour)

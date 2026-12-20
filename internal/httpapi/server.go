@@ -503,6 +503,29 @@ func boolVal(v any) bool {
 	return b
 }
 
+func intVal(v any) int {
+	switch n := v.(type) {
+	case float64:
+		return int(n)
+	case int:
+		return n
+	case int64:
+		return int(n)
+	case json.Number:
+		value, _ := n.Int64()
+		return int(value)
+	}
+	return 0
+}
+
+func nonNegativeIntVal(v any) int {
+	n := intVal(v)
+	if n < 0 {
+		return 0
+	}
+	return n
+}
+
 func safeName(v any) string {
 	text := strings.TrimSpace(strVal(v))
 	if text == "" || len(text) > 100 || strings.ContainsRune(text, 0) {
