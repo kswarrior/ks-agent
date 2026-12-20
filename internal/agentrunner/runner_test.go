@@ -207,6 +207,32 @@ func TestRunModePromptAndPolicyNormalization(t *testing.T) {
 	}
 }
 
+func TestBasePromptForModeUsesDelegatorPrompt(t *testing.T) {
+	for _, mode := range []string{"delegate", "delegate-parallel"} {
+		prompt := basePromptForMode(mode)
+		if prompt != delegatorPrompt {
+			t.Fatalf("basePromptForMode(%q) did not return delegatorPrompt", mode)
+		}
+		for _, want := range []string{
+			"must NOT inspect files",
+			"only available tools are delegate_task",
+			"Never output patches, code blocks",
+		} {
+			if !strings.Contains(prompt, want) {
+				t.Fatalf("delegator base prompt missing %q:\n%s", want, prompt)
+			}
+		}
+		if strings.Contains(prompt, "inspect the project (tree, find_files") {
+			t.Fatalf("delegator base prompt still contains coding workflow:\n%s", prompt)
+		}
+	}
+	for _, mode := range []string{"single", "multi", "parallel"} {
+		if basePromptForMode(mode) != primaryPrompt {
+			t.Fatalf("basePromptForMode(%q) should use primaryPrompt", mode)
+		}
+	}
+}
+
 func TestNormalizeSubagentMaxParallel(t *testing.T) {
 	cases := map[int]int{
 		0:  5,

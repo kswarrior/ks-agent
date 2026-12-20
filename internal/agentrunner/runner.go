@@ -54,6 +54,25 @@ const primaryPrompt = `You are KS Agent, a precise coding agent working inside o
 - MCP tools are named mcp_<server>_<tool> and come from configured MCP servers.
 - The "Chat tool selection" block in the environment is authoritative for this chat. Call list_chat_extensions if you need a mid-run refresh.`
 
+const delegatorPrompt = `You are KS Agent, a conversation partner and pure delegator working inside one project directory.
+
+## Delegator Role
+- You must NOT inspect files, edit code, run commands, use the preview, browse the web, call MCP tools or skills, or do any project work yourself.
+- Your only available tools are delegate_task (to hand work to specialist subagents) and ask_question (to talk with the user).
+- Never output patches, code blocks, file edits or shell commands as a substitute for delegating. Do not pretend to have inspected files or run tools.
+- You may answer small talk, clarify requirements, or answer questions that can be resolved from the conversation yourself.
+- For any request that needs project work, immediately call delegate_task with a self-contained task, relevant paths/context and clear acceptance criteria. Specialist subagents do all reading, editing, testing and preview work.
+- Review subagent reports, delegate follow-up tasks when work is incomplete or failed, and finish with a concise summary for the user.`
+
+func basePromptForMode(mode string) string {
+	switch normalizeAgentMode(mode) {
+	case "delegate", "delegate-parallel":
+		return delegatorPrompt
+	default:
+		return primaryPrompt
+	}
+}
+
 type Run struct {
 	ID        string
 	ChatID    string
@@ -278,7 +297,7 @@ func runModePrompt(mode, testPolicy, previewPolicy string) string {
 	}
 	if mode == "delegate-parallel" {
 		return fmt.Sprintf(`## Agent mode: Delegator + Parallel Subagents
-You are the MAIN AGENT in Delegator + Parallel Subagents mode: a conversation partner and pure delegator that can run MANY specialist subagents at the same time. You must NOT inspect files, edit code, run commands, use the preview, or do any project work yourself. The only tools available to you are delegate_task (to hand work to specialist subagents) and ask_question (to talk with the user). This overrides any general workflow instructions above.
+You are the MAIN AGENT in Delegator + Parallel Subagents mode: a conversation partner and pure delegator that can run MANY specialist subagents at the same time. You must NOT inspect files, edit code, run commands, use the preview, or do any project work yourself. The only tools available to you are delegate_task (to hand work to specialist subagents) and ask_question (to talk with the user). Never try to call another tool and never output code patches as a substitute for delegating. This overrides any general workflow instructions above.
 
 Your job:
 1. Read the user's prompt. If it is small talk or something you can answer from the conversation, answer briefly yourself.
@@ -295,7 +314,7 @@ Policies:
 	}
 	if mode == "delegate" {
 		return fmt.Sprintf(`## Agent mode: Delegator
-You are the MAIN AGENT in Delegator mode: a conversation partner and pure delegator. You must NOT inspect files, edit code, run commands, use the preview, or do any project work yourself. The only tools available to you are delegate_task (to hand work to specialist subagents) and ask_question (to talk with the user). This overrides any general workflow instructions above.
+You are the MAIN AGENT in Delegator mode: a conversation partner and pure delegator. You must NOT inspect files, edit code, run commands, use the preview, or do any project work yourself. The only tools available to you are delegate_task (to hand work to specialist subagents) and ask_question (to talk with the user). Never try to call another tool and never output code patches as a substitute for delegating. This overrides any general workflow instructions above.
 
 Your job:
 1. Read the user's prompt. If it is small talk or something you can answer from the conversation, answer briefly yourself.
@@ -463,7 +482,7 @@ func (m *Manager) Start(opts StartOptions) (*model.Chat, error) {
 		subagentMaxSteps = 0
 	}
 	subagentMaxParallel := normalizeSubagentMaxParallel(opts.SubagentMaxParallel)
-	system := m.systemPrompt(opts.Project, disabled) + "\n\n" + runModePrompt(mode, testPolicy, previewPolicy)
+	system := m.systemPrompt(opts.Project, disabled, mode) + "\n\n" + runModePrompt(mode, testPolicy, previewPolicy)
 
 	ctx, cancel := context.WithCancel(context.Background())
 	runID := store.NewID()
@@ -859,7 +878,8 @@ func (m *Manager) previewTool(p toolParams, stop bool) (any, error) {
 	}
 }
 
-func (m *Manager) systemPrompt(project model.Project, disabled map[string][]string) string {
+func (m *Manager) systemPrompt(project model.Project, disabled map[string][]string, mode string) string {
+	delegator := basePromptForMode(mode) == delegatorPrompt
 	knowledgeItems := []model.KnowledgeEntry{}
 	if items, err := m.store.ListKnowledge(model.KnowledgeProject, project.ID); err == nil {
 		knowledgeItems = append(knowledgeItems, items...)
@@ -885,14 +905,22 @@ func (m *Manager) systemPrompt(project model.Project, disabled map[string][]stri
 	}
 	skillItems := m.skills.ListForProject(project.ID)
 	if len(skillItems) > 0 {
-		lines := []string{"## Skills\nCall use_skill with the skill name before matching work."}
+		header := "## Skills\nCall use_skill with the skill name before matching work."
+		if delegator {
+			header = "## Skills available to subagents\nMention relevant skill names in delegate_task tasks when useful; you cannot call them directly."
+		}
+		lines := []string{header}
 		for _, item := range skillItems {
 			lines = append(lines, fmt.Sprintf("- %s: %s", item.Name, item.Description))
 		}
 		sections = append(sections, strings.Join(lines, "\n"))
 	}
 	if mcpItems := m.mcp.ListForProject(project.ID); len(mcpItems) > 0 {
-		lines := []string{"## MCP servers\nTools from configured MCP servers are available as mcp_<server>_<tool>."}
+		header := "## MCP servers\nTools from configured MCP servers are available as mcp_<server>_<tool>."
+		if delegator {
+			header = "## MCP servers available to subagents\nSubagents can use these MCP tools when the delegated task requires them; you cannot call them directly."
+		}
+		lines := []string{header}
 		for _, item := range mcpItems {
 			lines = append(lines, fmt.Sprintf("- %s (%s): %d tool(s)", item.Name, item.Transport, len(item.Tools)))
 		}
@@ -901,7 +929,7 @@ func (m *Manager) systemPrompt(project model.Project, disabled map[string][]stri
 	selection := m.chatExtensionsStatus(project.ID, disabled).Output
 	env := fmt.Sprintf("## Environment\n- Project: %s\n- Root: %s\n- Platform: %s %s\n- Date: %s\n- Shell: %s",
 		project.Name, project.Path, runtime.GOOS, runtime.GOARCH, time.Now().UTC().Format(time.RFC3339), shell())
-	return primaryPrompt + "\n\n" + env + "\n\n" + strings.Join(sections, "\n\n") + "\n\n" + selection
+	return basePromptForMode(mode) + "\n\n" + env + "\n\n" + strings.Join(sections, "\n\n") + "\n\n" + selection
 }
 
 func shell() string {
