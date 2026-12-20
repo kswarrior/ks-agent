@@ -2145,7 +2145,7 @@ export function ChatView({
           }
         >
           <PreviewIcon />
-          <span>Preview</span>
+          <span>My Agent Preview</span>
           <span
             className={`preview-dot${previewTone === 'idle' ? '' : ` ${previewTone}`}`}
             aria-hidden="true"

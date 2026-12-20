@@ -547,10 +547,10 @@ export function PreviewWindow({
 
   if (minimized) {
     return (
-      <div className="preview-mini" role="dialog" aria-label="Minimized app preview">
+      <div className="preview-mini" role="dialog" aria-label="Minimized My Agent Preview">
         <span className={`preview-dot ${tone}`} aria-hidden="true" />
         <button className="preview-mini-label" onClick={() => setMinimized(false)} title="Restore preview">
-          <strong>{project.name}</strong>
+          <strong>My Agent Preview</strong>
           <span>{statusLabel}</span>
         </button>
         <button
@@ -577,7 +577,7 @@ export function PreviewWindow({
           : { left: geometry.x, top: geometry.y, width: geometry.width, height: geometry.height }
       }
       role="dialog"
-      aria-label={`${project.name} app preview`}
+      aria-label={`My Agent Preview: ${project.name}`}
     >
       <div
         className="preview-titlebar"
@@ -592,7 +592,7 @@ export function PreviewWindow({
       >
         <div className="preview-title">
           <span className={`preview-dot ${tone}`} aria-hidden="true" />
-          <span className="preview-title-name">{project.name}</span>
+          <span className="preview-title-name">My Agent Preview</span>
         </div>
         <form className="preview-address" onSubmit={navigate}>
           <input

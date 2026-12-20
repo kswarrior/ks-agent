@@ -62,6 +62,18 @@ function updateLastStep(steps: RunStep[], update: (step: RunStep) => RunStep): R
   return next
 }
 
+function shouldOpenPreviewTool(name: string, argumentsText: string): boolean {
+  if (name === 'open_preview') return true
+  if (name !== 'preview_app') return false
+  try {
+    const parsed = JSON.parse(argumentsText || '{}') as { action?: unknown }
+    const action = typeof parsed.action === 'string' ? parsed.action : 'start'
+    return action !== 'status' && action !== 'stop'
+  } catch {
+    return true
+  }
+}
+
 function readActiveSelection(value: unknown): { projectId?: string; chatId?: string } {
   if (!value || typeof value !== 'object') return {}
   const record = value as Record<string, unknown>
@@ -185,6 +197,11 @@ export default function App() {
   }, [])
 
   const handleEvent = useCallback((event: AgentEvent) => {
+    const openPreview = () => {
+      setPreviewAutoStart(false)
+      setPreviewOpen(true)
+      setPreviewFocusSeq((seq) => seq + 1)
+    }
     const updateSubagent = (
       current: LiveState | null,
       id: string,
@@ -267,6 +284,7 @@ export default function App() {
         return { ...current, [event.id]: { ...record, content: record.content + event.text } }
       })
     } else if (event.type === 'subagent_tool_start') {
+      if (shouldOpenPreviewTool(event.call.name, event.call.arguments)) openPreview()
       setLive((current) =>
         updateSubagent(current, event.id, (subagent) => {
           if (subagent.tools.some((tool) => tool.id === event.call.id)) return subagent
@@ -304,6 +322,12 @@ export default function App() {
         }
       })
     } else if (event.type === 'subagent_tool_end') {
+      if (event.call.name === 'open_preview' || event.call.name === 'preview_app') {
+        setPreviewToolError(!event.result.ok)
+        if (event.result.ok && shouldOpenPreviewTool(event.call.name, event.call.arguments)) {
+          openPreview()
+        }
+      }
       setLive((current) =>
         updateSubagent(current, event.id, (subagent) => ({
           ...subagent,
@@ -444,22 +468,7 @@ export default function App() {
     } else if (event.type === 'tool_start') {
       setRetryStatus(null)
       setLive((current) => (current ? { ...current, thinking: false } : current))
-      if (event.call.name === 'open_preview') {
-        setPreviewAutoStart(false)
-        setPreviewOpen(true)
-      } else if (event.call.name === 'preview_app') {
-        let action = 'start'
-        try {
-          const parsed = JSON.parse(event.call.arguments || '{}') as { action?: unknown }
-          if (typeof parsed.action === 'string') action = parsed.action
-        } catch {
-          // default to start
-        }
-        if (action === 'start') {
-          setPreviewAutoStart(false)
-          setPreviewOpen(true)
-        }
-      }
+      if (shouldOpenPreviewTool(event.call.name, event.call.arguments)) openPreview()
       if (
         event.call.name !== 'update_plan' &&
         event.call.name !== 'set_task_report' &&
@@ -532,18 +541,8 @@ export default function App() {
 
       if (event.call.name === 'open_preview' || event.call.name === 'preview_app') {
         setPreviewToolError(!event.result.ok)
-        if (event.result.ok) {
-          let action = 'start'
-          try {
-            const parsed = JSON.parse(event.call.arguments || '{}') as { action?: unknown }
-            if (typeof parsed.action === 'string') action = parsed.action
-          } catch {
-            // default to start
-          }
-          if (event.call.name === 'open_preview' || action === 'start') {
-            setPreviewAutoStart(false)
-            setPreviewOpen(true)
-          }
+        if (event.result.ok && shouldOpenPreviewTool(event.call.name, event.call.arguments)) {
+          openPreview()
         }
       }
 
