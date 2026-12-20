@@ -729,6 +729,7 @@ export default function App() {
         const now = Date.now()
         return current.map((step) => (step.status === 'running' ? finishStep(step, 'error', now) : step))
       })
+      settleRunningSubagents('Subagent failed')
     } else if (event.type === 'done') {
       setRetryStatus(null)
       setSummaryBusy(false)
@@ -738,6 +739,7 @@ export default function App() {
         const now = Date.now()
         return current.map((step) => (step.status === 'running' ? finishStep(step, 'done', now) : step))
       })
+      settleRunningSubagents(event.aborted ? 'Cancelled' : 'Subagent did not finish')
       if (event.aborted) setError('Stopped by user.')
     }
   }, [])
@@ -771,15 +773,22 @@ export default function App() {
       setRetryStatus(null)
 
       try {
-        const [list, savedSummary, savedQuestions] = await Promise.all([
+        const [list, savedSummary, savedQuestions, savedSubagents] = await Promise.all([
           api.listMessages(chatId),
           api.getChatSummary(chatId).catch(() => null),
-          api.listQuestions(chatId).catch(() => [])
+          api.listQuestions(chatId).catch(() => []),
+          api.listSubagentRecords(chatId).catch(() => [])
         ])
         if (subscription.cancelled) return
         setMessages(list)
         setChatSummary(savedSummary)
         setQuestions(savedQuestions)
+        const persistedSubagents = subagentRecordsById(savedSubagents)
+        if (preserveLive) {
+          setSubagentRecords((current) => ({ ...persistedSubagents, ...current }))
+        } else {
+          setSubagentRecords(persistedSubagents)
+        }
         setMessagesLoading(false)
         let active = true
         try {
@@ -818,13 +827,18 @@ export default function App() {
           setSummaryBusy(false)
           setMessagesLoading(false)
           try {
-            const [list, savedSummary] = await Promise.all([
+            const [list, savedSummary, savedSubagents] = await Promise.all([
               api.listMessages(chatId),
-              api.getChatSummary(chatId).catch(() => null)
+              api.getChatSummary(chatId).catch(() => null),
+              api.listSubagentRecords(chatId).catch(() => [])
             ])
             if (!subscription.cancelled && activeChatIdRef.current === chatId) {
               setMessages(list)
               setChatSummary(savedSummary)
+              setSubagentRecords((current) => ({
+                ...current,
+                ...subagentRecordsById(savedSubagents)
+              }))
             }
           } catch {
             // the final state can be reloaded manually
