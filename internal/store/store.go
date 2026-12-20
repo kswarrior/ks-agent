@@ -357,6 +357,7 @@ func (s *Store) DeleteProject(id string) error {
 		`DELETE FROM messages WHERE chat_id IN (SELECT id FROM chats WHERE project_id = ?)`,
 		`DELETE FROM questions WHERE chat_id IN (SELECT id FROM chats WHERE project_id = ?)`,
 		`DELETE FROM chat_summaries WHERE chat_id IN (SELECT id FROM chats WHERE project_id = ?)`,
+		`DELETE FROM subagent_records WHERE chat_id IN (SELECT id FROM chats WHERE project_id = ?)`,
 		`DELETE FROM chat_disabled_extensions WHERE chat_id IN (SELECT id FROM chats WHERE project_id = ?)`,
 		`DELETE FROM chats WHERE project_id = ?`,
 		`DELETE FROM backups WHERE project_id = ?`,
@@ -466,6 +467,7 @@ func (s *Store) DeleteChat(id string) error {
 		`DELETE FROM messages WHERE chat_id = ?`,
 		`DELETE FROM questions WHERE chat_id = ?`,
 		`DELETE FROM chat_summaries WHERE chat_id = ?`,
+		`DELETE FROM subagent_records WHERE chat_id = ?`,
 		`DELETE FROM chat_disabled_extensions WHERE chat_id = ?`,
 		`DELETE FROM chats WHERE id = ?`,
 	} {
@@ -558,6 +560,40 @@ func (s *Store) DeletePromptMessages(chatID, userMessageID string) (int, error) 
 	if err := tx.QueryRow(`SELECT MIN(rowid) FROM messages WHERE chat_id = ? AND role = 'user' AND rowid > ?`, chatID, startRow).Scan(&endRow); err != nil {
 		return 0, err
 	}
+	query := `SELECT tool_calls FROM messages WHERE chat_id = ? AND rowid >= ? AND role = 'assistant'`
+	args := []any{chatID, startRow}
+	if endRow.Valid {
+		query = `SELECT tool_calls FROM messages WHERE chat_id = ? AND rowid >= ? AND rowid < ? AND role = 'assistant'`
+		args = []any{chatID, startRow, endRow.Int64}
+	}
+	rows, err := tx.Query(query, args...)
+	if err != nil {
+		return 0, err
+	}
+	parentCallIDs := map[string]bool{}
+	for rows.Next() {
+		var raw sql.NullString
+		if err := rows.Scan(&raw); err != nil {
+			rows.Close()
+			return 0, err
+		}
+		if !raw.Valid || raw.String == "" {
+			continue
+		}
+		var calls []model.ToolCall
+		if json.Unmarshal([]byte(raw.String), &calls) == nil {
+			for _, call := range calls {
+				if call.ID != "" {
+					parentCallIDs[call.ID] = true
+				}
+			}
+		}
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return 0, err
+	}
+	rows.Close()
 	var res sql.Result
 	if endRow.Valid {
 		res, err = tx.Exec(`DELETE FROM messages WHERE chat_id = ? AND rowid >= ? AND rowid < ?`, chatID, startRow, endRow.Int64)
@@ -566,6 +602,11 @@ func (s *Store) DeletePromptMessages(chatID, userMessageID string) (int, error) 
 	}
 	if err != nil {
 		return 0, err
+	}
+	for callID := range parentCallIDs {
+		if _, err := tx.Exec(`DELETE FROM subagent_records WHERE chat_id = ? AND parent_call_id = ?`, chatID, callID); err != nil {
+			return 0, err
+		}
 	}
 	if _, err := tx.Exec(`DELETE FROM chat_summaries WHERE chat_id = ?`, chatID); err != nil {
 		return 0, err
