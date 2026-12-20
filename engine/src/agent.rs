@@ -3,6 +3,7 @@ use crate::llm::{self, ProviderError};
 use crate::tools::{self, RunContext, ToolResult};
 use crate::util;
 use crate::Engine;
+use futures_util::StreamExt;
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::collections::HashMap;
@@ -96,6 +97,8 @@ struct RunParams {
     max_steps: i64,
     #[serde(default)]
     subagent_max_steps: i64,
+    #[serde(default = "default_subagent_max_parallel")]
+    subagent_max_parallel: i64,
     #[serde(default = "default_context_chars")]
     max_context_chars: usize,
     #[serde(default = "default_history_messages")]
@@ -120,6 +123,10 @@ struct RunParams {
 
 fn default_max_steps() -> i64 {
     30
+}
+
+fn default_subagent_max_parallel() -> i64 {
+    5
 }
 
 fn default_context_chars() -> usize {
@@ -682,7 +689,7 @@ pub async fn run(
                             }),
                         );
                     }
-                    let jobs = delegate_calls.into_iter().map(|call| {
+                    let jobs = delegate_calls.into_iter().map(|call: &ToolCall| {
                         let args = tools::parse_arguments(&call.function.arguments);
                         let call_id = call.id.clone();
                         let engine_ref = &engine;
@@ -701,7 +708,12 @@ pub async fn run(
                             (call_id, result, util::now_millis().saturating_sub(started))
                         }
                     });
-                    for (call_id, result, duration) in futures_util::future::join_all(jobs).await {
+                    let max_parallel = params.subagent_max_parallel.max(1) as usize;
+                    let results: Vec<(String, ToolResult, i64)> = futures_util::stream::iter(jobs)
+                        .buffer_unordered(max_parallel)
+                        .collect()
+                        .await;
+                    for (call_id, result, duration) in results {
                         parallel_results.insert(call_id, (result, duration));
                     }
                 }

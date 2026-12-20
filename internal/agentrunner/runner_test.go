@@ -207,6 +207,21 @@ func TestRunModePromptAndPolicyNormalization(t *testing.T) {
 	}
 }
 
+func TestNormalizeSubagentMaxParallel(t *testing.T) {
+	cases := map[int]int{
+		0:  5,
+		-2: 5,
+		1:  1,
+		5:  5,
+		12: 12,
+	}
+	for input, want := range cases {
+		if got := normalizeSubagentMaxParallel(input); got != want {
+			t.Errorf("normalizeSubagentMaxParallel(%d) = %d, want %d", input, got, want)
+		}
+	}
+}
+
 func TestTitleFromPromptMatchesNode(t *testing.T) {
 	cases := map[string]string{
 		"Please fix the login bug.":                                                                             "Fix the login bug",

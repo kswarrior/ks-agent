@@ -176,6 +176,16 @@ type StartOptions struct {
 	PreviewMismatchPolicy string
 	SubagentModels        map[string]SubagentModelSelection
 	SubagentMaxSteps      int
+	SubagentMaxParallel   int
+}
+
+const defaultSubagentMaxParallel = 5
+
+func normalizeSubagentMaxParallel(value int) int {
+	if value < 1 {
+		return defaultSubagentMaxParallel
+	}
+	return value
 }
 
 func isSubagentRole(role string) bool {
@@ -443,6 +453,7 @@ func (m *Manager) Start(opts StartOptions) (*model.Chat, error) {
 	if subagentMaxSteps < 0 {
 		subagentMaxSteps = 0
 	}
+	subagentMaxParallel := normalizeSubagentMaxParallel(opts.SubagentMaxParallel)
 	system := m.systemPrompt(opts.Project, disabled) + "\n\n" + runModePrompt(mode, testPolicy, previewPolicy)
 
 	ctx, cancel := context.WithCancel(context.Background())
@@ -464,6 +475,7 @@ func (m *Manager) Start(opts StartOptions) (*model.Chat, error) {
 		"mcpTools": mcpTools, "disabled": disabledSets,
 		"agentMode": mode, "testFailurePolicy": testPolicy, "previewMismatchPolicy": previewPolicy,
 		"subagentModels": subagentParams, "subagentMaxSteps": subagentMaxSteps,
+		"subagentMaxParallel": subagentMaxParallel,
 	}
 	go func() {
 		callCtx, callCancel := context.WithTimeout(ctx, 24*time.Hour)
