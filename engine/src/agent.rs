@@ -1098,6 +1098,7 @@ fn subagent_prompt(role: &str, params: &RunParams) -> String {
          - Complete the delegated task and return a compact, evidence-based report to the main agent.\n\
          - Never read or write outside the project. Never invent file contents, paths or command output.\n\
          - You cannot ask the user questions or create more subagents; make reasonable decisions and report assumptions.\n\
+         - Batch related reads or independent tool calls into the same assistant turn whenever safe to conserve steps.\n\
          - Keep the final report focused: status, findings or files changed, commands run, and exact errors if any.",
         params.project_path
     );
@@ -1245,7 +1246,7 @@ async fn run_delegate(
         .ok()
         .and_then(|value| value.parse::<i64>().ok())
         .filter(|value| *value > 0)
-        .unwrap_or(12);
+        .unwrap_or(80);
     let mut last_text = String::new();
     let mut completed_steps = 0i64;
 
