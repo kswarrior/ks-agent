@@ -565,7 +565,7 @@ func GetBranches(root string) ([]Branch, error) {
 	if !IsRepo(root) {
 		return branches, nil
 	}
-	out, err := mustRun(root, defaultTimeout, "branch", "--format=%(HEAD)%x1f%(refname:short)")
+	out, err := mustRun(root, defaultTimeout, "branch", "--format=%(HEAD)%09%(refname:short)")
 	if err != nil {
 		return nil, err
 	}
@@ -573,7 +573,7 @@ func GetBranches(root string) ([]Branch, error) {
 		if line == "" {
 			continue
 		}
-		parts := strings.SplitN(line, "\x1f", 2)
+		parts := strings.SplitN(line, "\t", 2)
 		if len(parts) != 2 || parts[1] == "" {
 			continue
 		}

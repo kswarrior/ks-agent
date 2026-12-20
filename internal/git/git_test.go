@@ -95,8 +95,8 @@ func TestStatusStageCommitAndHistory(t *testing.T) {
 		if file.Staged {
 			staged++
 		}
-		if file.Path == "hello.txt" && file.Untracked {
-			t.Fatal("unstaged new file should not be untracked")
+		if file.Path == "hello.txt" && !file.Untracked {
+			t.Fatal("unstaged new file should be untracked again")
 		}
 	}
 	if staged != 1 {

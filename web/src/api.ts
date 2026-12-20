@@ -12,6 +12,10 @@ import type {
   ExtensionKind,
   FileContent,
   FileListing,
+  GitBranch,
+  GitCommit,
+  GitDiff,
+  GitStatus,
   KnowledgeEntry,
   KnowledgeJob,
   LspServerDetail,
@@ -432,3 +436,30 @@ export const deleteLspServer = (name: string) =>
   req<LspServerInfo[]>(`/api/lsp/${encodeURIComponent(name)}`, { method: 'DELETE' })
 export const installLspServer = (name: string) =>
   req<LspServerInfo[]>(`/api/lsp/${encodeURIComponent(name)}/install`, { method: 'POST' })
+
+export const getProjectGitStatus = (projectId: string) =>
+  req<GitStatus>(`/api/projects/${projectId}/git/status`)
+export const initProjectGit = (projectId: string) =>
+  req<{ ok: true }>(`/api/projects/${projectId}/git/init`, { method: 'POST' })
+export const getProjectGitDiff = (projectId: string, path: string, staged: boolean) =>
+  req<GitDiff>(
+    `/api/projects/${projectId}/git/diff?path=${encodeURIComponent(path)}${staged ? '&staged=1' : ''}`
+  )
+export const stageProjectGitPaths = (projectId: string, paths: string[]) =>
+  req<{ ok: true }>(`/api/projects/${projectId}/git/stage`, json('POST', { paths }))
+export const unstageProjectGitPaths = (projectId: string, paths: string[]) =>
+  req<{ ok: true }>(`/api/projects/${projectId}/git/unstage`, json('POST', { paths }))
+export const discardProjectGitPaths = (projectId: string, paths: string[]) =>
+  req<{ ok: true }>(`/api/projects/${projectId}/git/discard`, json('POST', { paths }))
+export const commitProjectGit = (projectId: string, message: string) =>
+  req<{ ok: true; hash: string }>(`/api/projects/${projectId}/git/commit`, json('POST', { message }))
+export const getProjectGitLog = (projectId: string, limit = 20) =>
+  req<GitCommit[]>(`/api/projects/${projectId}/git/log?limit=${limit}`)
+export const getProjectGitBranches = (projectId: string) =>
+  req<GitBranch[]>(`/api/projects/${projectId}/git/branches`)
+export const checkoutProjectGitBranch = (projectId: string, branch: string, create = false) =>
+  req<{ ok: true }>(`/api/projects/${projectId}/git/checkout`, json('POST', { branch, create }))
+export const pushProjectGit = (projectId: string) =>
+  req<{ ok: true; output: string }>(`/api/projects/${projectId}/git/push`, { method: 'POST' })
+export const pullProjectGit = (projectId: string) =>
+  req<{ ok: true; output: string }>(`/api/projects/${projectId}/git/pull`, { method: 'POST' })

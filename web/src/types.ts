@@ -508,3 +508,48 @@ export interface RunStep {
   startedAt: number
   durationMs?: number
 }
+
+export interface GitFileStatus {
+  path: string
+  oldPath?: string
+  index: string
+  worktree: string
+  staged: boolean
+  untracked: boolean
+  conflict: boolean
+}
+
+export interface GitStatus {
+  available: boolean
+  isRepo: boolean
+  branch: string
+  detached: boolean
+  upstream?: string
+  ahead: number
+  behind: number
+  hasCommits: boolean
+  remote?: string
+  files: GitFileStatus[]
+}
+
+export interface GitDiff {
+  path: string
+  staged: boolean
+  untracked: boolean
+  text: string
+  truncated: boolean
+}
+
+export interface GitCommit {
+  hash: string
+  shortHash: string
+  subject: string
+  author: string
+  date: string
+  refs: string
+}
+
+export interface GitBranch {
+  name: string
+  current: boolean
+}
