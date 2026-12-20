@@ -111,6 +111,8 @@ export function AndroidPreviewWindow({
   const touchState = useRef<{ pointerId: number; x: number; y: number; at: number } | null>(null)
   const screenUrlRef = useRef<string | null>(null)
   const frameSeq = useRef(0)
+  const viewRef = useRef<HTMLDivElement | null>(null)
+  const [viewSize, setViewSize] = useState<{ width: number; height: number } | null>(null)
 
   const loadStatus = useCallback(async () => {
     try {
@@ -327,8 +329,6 @@ export function AndroidPreviewWindow({
     }
   }
 
-  const screenInteractive = status?.status === 'running' && !!status.token && !!screenUrl
-
   const onScreenPointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
     if (!screenInteractive) return
     event.preventDefault()
@@ -386,6 +386,31 @@ export function AndroidPreviewWindow({
     onSend(content)
   }
 
+  const screenInteractive = status?.status === 'running' && !!status.token && !!screenUrl
+  const deviceWidth = screenSize?.width || status?.width || 720
+  const deviceHeight = screenSize?.height || status?.height || 1280
+
+  useEffect(() => {
+    if (!screenInteractive) return
+    const element = viewRef.current
+    if (!element) return
+    const observer = new ResizeObserver((entries) => {
+      const rect = entries[0]?.contentRect
+      if (rect) setViewSize({ width: rect.width, height: rect.height })
+    })
+    observer.observe(element)
+    return () => observer.disconnect()
+  }, [screenInteractive])
+
+  const fitSize = (() => {
+    if (!viewSize || viewSize.width < 8 || viewSize.height < 8) return null
+    const scale = Math.min(viewSize.width / deviceWidth, viewSize.height / deviceHeight)
+    return {
+      width: Math.max(1, Math.floor(deviceWidth * scale)),
+      height: Math.max(1, Math.floor(deviceHeight * scale))
+    }
+  })()
+
   const tone =
     status?.status === 'running'
       ? 'ok'
@@ -403,8 +428,6 @@ export function AndroidPreviewWindow({
         ? 'Stopped'
         : status?.stage || 'Working…'
   const visibleError = requestError || pollError || status?.error || null
-  const deviceWidth = screenSize?.width || status?.width || 720
-  const deviceHeight = screenSize?.height || status?.height || 1280
 
   const windowClass = `preview-window android-window${maximized ? ' maximized' : ''}${fullscreen ? ' fullscreen' : ''}`
   const windowStyle =
@@ -521,11 +544,11 @@ export function AndroidPreviewWindow({
 
       {visibleError && <div className="preview-error">{visibleError}</div>}
 
-      <div className="android-view">
+      <div className="android-view" ref={viewRef}>
         {screenInteractive ? (
           <div
             className="android-screen"
-            style={{ aspectRatio: `${deviceWidth} / ${deviceHeight}` }}
+            style={fitSize ? { width: fitSize.width, height: fitSize.height } : undefined}
             onPointerDown={onScreenPointerDown}
             onPointerUp={onScreenPointerUp}
             onPointerCancel={() => {
