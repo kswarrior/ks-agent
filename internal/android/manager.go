@@ -446,29 +446,33 @@ func (m *Manager) MarkUIAttached(projectID string) {
 
 func (m *Manager) Start(projectID, projectPath, runID string) (model.AndroidStatus, error) {
 	return m.withSessionOp(projectID, projectPath, runID, func(s *session, ctx context.Context) error {
-		s.mu.Lock()
-		s.errText = ""
-		if s.status != "running" {
-			s.status = "starting"
-			s.stage = "starting emulator"
-		}
-		s.mu.Unlock()
 		logf := func(line string) { m.sessionLog(s, line) }
-		if err := m.ensureEmulator(ctx, s, logf); err != nil {
-			return err
-		}
-		now := time.Now().UnixMilli()
-		s.mu.Lock()
-		s.status = "running"
-		s.stage = "emulator ready"
-		s.errText = ""
-		if s.readyAt == nil {
-			s.readyAt = &now
-		}
-		s.mu.Unlock()
-		logf("Android emulator ready.")
-		return nil
+		return m.startEmulator(s, ctx, logf)
 	})
+}
+
+func (m *Manager) startEmulator(s *session, ctx context.Context, logf func(string)) error {
+	s.mu.Lock()
+	s.errText = ""
+	if s.status != "running" {
+		s.status = "starting"
+		s.stage = "starting emulator"
+	}
+	s.mu.Unlock()
+	if err := m.ensureEmulator(ctx, s, logf); err != nil {
+		return err
+	}
+	now := time.Now().UnixMilli()
+	s.mu.Lock()
+	s.status = "running"
+	s.stage = "emulator ready"
+	s.errText = ""
+	if s.readyAt == nil {
+		s.readyAt = &now
+	}
+	s.mu.Unlock()
+	logf("Android emulator ready.")
+	return nil
 }
 
 func validateLaunchOptions(opts *LaunchOptions) error {
@@ -502,6 +506,13 @@ func (m *Manager) Launch(projectID, projectPath, runID string, opts LaunchOption
 	})
 }
 
+func hasExplicitLaunchTarget(opts LaunchOptions) bool {
+	return strings.TrimSpace(opts.APK) != "" ||
+		strings.TrimSpace(opts.Module) != "" ||
+		strings.TrimSpace(opts.Package) != "" ||
+		strings.TrimSpace(opts.Activity) != ""
+}
+
 func (m *Manager) launchSession(s *session, ctx context.Context, projectPath string, opts LaunchOptions) error {
 	m.mu.Lock()
 	cached, hasCache := m.artifacts[s.projectID]
@@ -528,6 +539,16 @@ func (m *Manager) launchSession(s *session, ctx context.Context, projectPath str
 			art.Activity = opts.Activity
 		}
 		logf("Reusing last built APK: " + art.APKPath)
+	} else if !hasExplicitLaunchTarget(opts) && !detectProject(projectPath).IsAndroid {
+		logf("No Android Gradle project detected; starting the Android emulator home screen.")
+		s.mu.Lock()
+		s.packageName = ""
+		s.activity = ""
+		s.apkPath = ""
+		s.module = ""
+		s.androidProject = false
+		s.mu.Unlock()
+		return m.startEmulator(s, ctx, logf)
 	} else {
 		m.setStage(s, "building", "building APK")
 		var err error
