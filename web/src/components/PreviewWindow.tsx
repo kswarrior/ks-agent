@@ -135,7 +135,7 @@ function buildElementPrompt(prompt: string, element: unknown): string {
   if (serialized.length > 16000) serialized = `${serialized.slice(0, 15990)}\n… (truncated)`
   serialized = serialized.replace(/<\/selected_preview_element/gi, '<\\/selected_preview_element')
   return [
-    'The user selected an element in the live preview and asked for a change. Use the exact element and location below to find and update the relevant source code.',
+    'The user selected an element in the live preview and asked for a change. Update the relevant source code using the exact element and location below.',
     '',
     '<selected_preview_element>',
     serialized,

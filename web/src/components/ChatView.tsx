@@ -199,11 +199,17 @@ function delegateStatus(
   return 'error'
 }
 
-function recheckPrompt(task: string): string {
+function recheckPrompt(task: string, delegator = false): string {
+  if (delegator) {
+    return `Recheck this completed task: ${task}\n\nDelegate this verification to the appropriate specialist subagent(s). Have them inspect the current project, run the relevant typecheck/build/tests, verify the feature or app still works, and fix any issues found. Then report what was checked and the result. Do not redo work that is already complete.`
+  }
   return `Recheck this completed task: ${task}\n\nInspect the current project, run the relevant typecheck/build/tests, and verify the feature or app still works. Fix any issues you find, then report what you checked and the result. Do not redo work that is already complete.`
 }
 
-function previewPrompt(task: string): string {
+function previewPrompt(task: string, delegator = false): string {
+  if (delegator) {
+    return `Open the live preview for the web app from this task: ${task}\n\nDelegate this preview task to a preview subagent. It should use preview_app or open_preview with the port the app runs on, start the dev server first if needed, and make sure the preview window is open. If this task was not a web app, report that instead of starting a server.`
+  }
   return `Open the live preview for the web app from this task: ${task}\n\nUse the preview_app or open_preview tool with the port the app runs on. If the dev server is not running, start it first, then make sure the preview window is open. If this task was not a web app, say so instead of starting a server.`
 }
 
@@ -2176,12 +2182,12 @@ export function ChatView({
 
   const recheckRun = (task: string) => {
     if (loading) return
-    send(recheckPrompt(task))
+    send(recheckPrompt(task, effectiveRunMode.delegator))
   }
 
   const previewRun = (task: string) => {
     if (loading) return
-    send(previewPrompt(task))
+    send(previewPrompt(task, effectiveRunMode.delegator))
   }
 
   const latestReport = runReports.find((entry) => entry.isLatest)
