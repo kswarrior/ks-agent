@@ -12,6 +12,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -720,12 +721,15 @@ func javaHomeForBuild() string {
 }
 
 type streamLogWriter struct {
+	mu   sync.Mutex
 	logf func(string)
 	buf  []byte
 	tail *tailBuffer
 }
 
 func (w *streamLogWriter) Write(p []byte) (int, error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
 	n := len(p)
 	w.buf = append(w.buf, p...)
 	for {
@@ -749,6 +753,8 @@ func (w *streamLogWriter) Write(p []byte) (int, error) {
 }
 
 func (w *streamLogWriter) Flush() {
+	w.mu.Lock()
+	defer w.mu.Unlock()
 	line := strings.TrimRight(string(w.buf), "\r\n")
 	w.buf = nil
 	if strings.TrimSpace(line) == "" {
@@ -801,9 +807,7 @@ func (m *Manager) buildAPK(ctx context.Context, projectPath string, opts LaunchO
 			return artifact{}, err
 		}
 		logf("Using prebuilt APK: " + apkPath)
-		art := artifact{APKPath: apkPath, PackageName: pkg, Activity: activity, Module: module, UpdatedAt: time.Now()}
-		m.storeArtifact(projectPath, art)
-		return art, nil
+		return artifact{APKPath: apkPath, PackageName: pkg, Activity: activity, Module: module, UpdatedAt: time.Now()}, nil
 	}
 	if !pi.IsAndroid {
 		return artifact{}, apperr.BadRequest("No Android Gradle project detected in this project. Add a Gradle Android project or pass an explicit \"apk\" path.")
@@ -890,9 +894,7 @@ func (m *Manager) buildAPK(ctx context.Context, projectPath string, opts LaunchO
 		return artifact{}, err
 	}
 	logf("Built APK: " + apkPath)
-	art := artifact{APKPath: apkPath, PackageName: pkg, Activity: activity, Module: module, UpdatedAt: time.Now()}
-	m.storeArtifact(projectPath, art)
-	return art, nil
+	return artifact{APKPath: apkPath, PackageName: pkg, Activity: activity, Module: module, UpdatedAt: time.Now()}, nil
 }
 
 func findBuiltAPK(moduleDir string) (string, error) {
