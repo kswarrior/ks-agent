@@ -438,7 +438,14 @@ export function GitPanel({ project }: { project: Project }) {
       {loading && !status ? (
         <div className="files-empty">Loading git status…</div>
       ) : !status ? (
-        <div className="files-empty">{error ?? 'Git status unavailable'}</div>
+        <div className="git-empty">
+          <GitBranchIcon className="git-empty-icon" />
+          <strong>Git status unavailable</strong>
+          {error && <div className="error-banner small">{error}</div>}
+          <button className="btn ghost small" onClick={() => void fetchGit(true)} disabled={busy}>
+            Retry
+          </button>
+        </div>
       ) : !status.available ? (
         <div className="git-empty">
           <GitBranchIcon className="git-empty-icon" />
