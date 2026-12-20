@@ -970,113 +970,6 @@ function summaryTime(value: number): string {
   })
 }
 
-function SummaryCard({
-  summary,
-  disabled,
-  onSave,
-  onDelete
-}: {
-  summary: ChatSummary
-  disabled: boolean
-  onSave: (text: string) => Promise<void>
-  onDelete: () => void
-}) {
-  const [editing, setEditing] = useState(false)
-  const [draft, setDraft] = useState(summary.summary)
-  const [saving, setSaving] = useState(false)
-  const [error, setError] = useState<string | null>(null)
-
-  useEffect(() => {
-    if (!editing) setDraft(summary.summary)
-  }, [summary.summary, editing])
-
-  useEffect(() => {
-    if (!disabled || !editing) return
-    setDraft(summary.summary)
-    setError(null)
-    setEditing(false)
-  }, [disabled, editing, summary.summary])
-
-  const cancel = () => {
-    setDraft(summary.summary)
-    setError(null)
-    setEditing(false)
-  }
-
-  const save = () => {
-    const text = draft.trim()
-    if (!text) {
-      setError('Summary cannot be empty.')
-      return
-    }
-    setSaving(true)
-    setError(null)
-    void onSave(text)
-      .then(() => setEditing(false))
-      .catch((caught) => setError(caught instanceof Error ? caught.message : String(caught)))
-      .finally(() => setSaving(false))
-  }
-
-  return (
-    <details className="chat-summary" open>
-      <summary>
-        <span className="chat-summary-badge">Summary</span>
-        <span className="chat-summary-title">Conversation summary</span>
-        <span className="chat-summary-meta">
-          Older messages compacted · updated {summaryTime(summary.updatedAt)}
-        </span>
-      </summary>
-      <div className="chat-summary-body">
-        {error && <div className="error-banner small">{error}</div>}
-        {editing ? (
-          <>
-            <textarea
-              className="chat-summary-editor"
-              value={draft}
-              onChange={(event) => setDraft(event.target.value)}
-              rows={14}
-              spellCheck={false}
-              aria-label="Conversation summary"
-            />
-            <div className="chat-summary-actions">
-              <button type="button" className="btn ghost small" onClick={cancel} disabled={saving}>
-                Cancel
-              </button>
-              <button
-                type="button"
-                className="btn primary small"
-                onClick={save}
-                disabled={saving || !draft.trim()}
-              >
-                {saving ? 'Saving…' : 'Save summary'}
-              </button>
-            </div>
-          </>
-        ) : (
-          <>
-            <div className="chat-summary-text">
-              <Markdown text={summary.summary} />
-            </div>
-            <div className="chat-summary-actions">
-              <button
-                type="button"
-                className="btn ghost small"
-                onClick={() => setEditing(true)}
-                disabled={disabled}
-              >
-                Edit
-              </button>
-              <button type="button" className="btn danger small" onClick={onDelete} disabled={disabled}>
-                Remove
-              </button>
-            </div>
-          </>
-        )}
-      </div>
-    </details>
-  )
-}
-
 function SummarySubpage({
   summary,
   summaryBusy,
@@ -2558,15 +2451,6 @@ export function ChatView({
               <MessageSkeleton />
             ) : (
               <>
-            {summary && (
-              <SummaryCard
-                summary={summary}
-                disabled={streaming || summaryBusy}
-                onSave={onSaveSummary}
-                onDelete={onDeleteSummary}
-              />
-            )}
-
             {summaryBusy && (
               <div className="chat-summary-working" role="status">
                 <span className="chat-summary-badge">Summary</span>
