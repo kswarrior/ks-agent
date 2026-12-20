@@ -558,8 +558,10 @@ function DelegateCard({
   const status = delegateStatus(record, output, Boolean(running))
   const statusLabel =
     status === 'running'
-      ? record && record.maxSteps > 0
-        ? `step ${record.steps}/${record.maxSteps}`
+      ? record && record.steps > 0
+        ? record.maxSteps > 0
+          ? `step ${record.steps}/${record.maxSteps}`
+          : `step ${record.steps}`
         : 'working'
       : ''
   const durationLabel = record?.durationMs ? formatDuration(record.durationMs) : ''
