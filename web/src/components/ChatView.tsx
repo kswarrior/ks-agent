@@ -1071,6 +1071,25 @@ function PreviewIcon() {
   )
 }
 
+function AndroidIcon() {
+  return (
+    <svg
+      className="preview-icon"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <rect x="7" y="2.5" width="10" height="19" rx="2" />
+      <path d="M10.5 5h3" />
+      <circle cx="12" cy="18.6" r="0.7" fill="currentColor" />
+    </svg>
+  )
+}
+
 function ChevronLeftIcon() {
   return (
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -1562,7 +1581,10 @@ export function ChatView({
   onToggleRightSidebar,
   previewOpen,
   previewTone,
-  onOpenPreview
+  onOpenPreview,
+  androidOpen,
+  androidTone,
+  onOpenAndroid
 }: {
   project: Project | null
   chat: Chat | null
@@ -1600,6 +1622,9 @@ export function ChatView({
   previewOpen: boolean
   previewTone: 'idle' | 'ok' | 'starting' | 'error'
   onOpenPreview: () => void
+  androidOpen: boolean
+  androidTone: 'idle' | 'ok' | 'starting' | 'error'
+  onOpenAndroid: () => void
 }) {
   const [draft, setDraft] = useState('')
   const [runMode, setRunMode] = useState<RunModeOptions>(loadRunModeOptions)
@@ -2351,6 +2376,28 @@ export function ChatView({
           <span>My Agent Preview</span>
           <span
             className={`preview-dot${previewTone === 'idle' ? '' : ` ${previewTone}`}`}
+            aria-hidden="true"
+          />
+        </button>
+        <button
+          className={`preview-launch android-launch${androidOpen ? ' active' : ''}`}
+          onClick={onOpenAndroid}
+          aria-label={`Open Android preview (${androidTone})`}
+          aria-pressed={androidOpen}
+          title={
+            androidTone === 'ok'
+              ? 'Android emulator is running'
+              : androidTone === 'starting'
+                ? 'Android preview is starting'
+                : androidTone === 'error'
+                  ? 'Android preview failed — open for details'
+                  : 'No Android preview running'
+          }
+        >
+          <AndroidIcon />
+          <span>Android Preview</span>
+          <span
+            className={`preview-dot${androidTone === 'idle' ? '' : ` ${androidTone}`}`}
             aria-hidden="true"
           />
         </button>
