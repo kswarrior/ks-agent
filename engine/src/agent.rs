@@ -1191,6 +1191,249 @@ fn emit_subagent_done(
     );
 }
 
+fn effective_subagent_context_window(params: &RunParams, model: &ModelConfig) -> usize {
+    if model.context_window > 0 {
+        model.context_window as usize
+    } else if params.model.context_window > 0 {
+        params.model.context_window as usize
+    } else {
+        (params.max_context_chars / CONTEXT_CHARS_PER_TOKEN).max(1)
+    }
+}
+
+fn local_subagent_message(
+    subagent_id: &str,
+    seq: &mut u64,
+    role: &str,
+    content: impl Into<String>,
+) -> Message {
+    *seq += 1;
+    let mut message = Message::new(role, content);
+    message.id = format!("{}_m{}", subagent_id, *seq);
+    message
+}
+
+fn subagent_context_tokens(
+    system: &Value,
+    history: &[Message],
+    summary: Option<&ChatSummary>,
+) -> usize {
+    let applied = if context::summary_applies(history, summary) {
+        summary
+    } else {
+        None
+    };
+    let remaining = context::with_tool_results(&context::history_after_summary(history, applied));
+    let groups = context::group_history(&remaining);
+    let active_system = context::system_with_summary(system, applied);
+    let chars = context::context_chars(&active_system, &groups);
+    chars.div_ceil(CONTEXT_CHARS_PER_TOKEN)
+}
+
+fn emit_subagent_context(
+    engine: &Engine,
+    params: &RunParams,
+    id: &str,
+    role: &str,
+    context_tokens: usize,
+    context_window: usize,
+) {
+    engine.emit(
+        &params.run_id,
+        json!({
+            "type": "subagent_context",
+            "id": id,
+            "role": role,
+            "contextTokens": context_tokens,
+            "contextWindow": context_window
+        }),
+    );
+}
+
+async fn prepare_subagent_context(
+    engine: &Engine,
+    params: &RunParams,
+    subagent_id: &str,
+    role: &str,
+    provider: &ProviderConfig,
+    model: &ModelConfig,
+    history: &[Message],
+    summary: &mut Option<ChatSummary>,
+    system: &Value,
+    context_window: usize,
+    budget: usize,
+    cancel: &mut watch::Receiver<bool>,
+) -> Result<Vec<Value>, Failure> {
+    let applied = if context::summary_applies(history, summary.as_ref()) {
+        summary.clone()
+    } else {
+        None
+    };
+    let remaining =
+        context::with_tool_results(&context::history_after_summary(history, applied.as_ref()));
+    let groups = context::group_history(&remaining);
+    let active_system = context::system_with_summary(system, applied.as_ref());
+    let current_chars = context::context_chars(&active_system, &groups);
+    let trigger_chars = (budget as f64 * SUMMARY_TRIGGER_RATIO) as usize;
+    if groups.len() < 2 || current_chars <= trigger_chars {
+        return Ok(context::trim_history(
+            &active_system,
+            &remaining,
+            budget,
+            params.max_history_messages,
+        ));
+    }
+
+    let target_chars = (budget as f64 * SUMMARY_TARGET_RATIO) as usize;
+    let mut selected: Vec<Vec<Message>> = Vec::new();
+    let mut remaining_chars = current_chars.saturating_sub(
+        active_system
+            .get("content")
+            .and_then(Value::as_str)
+            .map(str::len)
+            .unwrap_or(0),
+    );
+    for group in &groups {
+        if selected.len() >= groups.len() - 1 || remaining_chars <= target_chars {
+            break;
+        }
+        selected.push(group.clone());
+        remaining_chars = remaining_chars.saturating_sub(context::group_chars(group));
+    }
+    if selected.is_empty() {
+        return Ok(context::trim_history(
+            &active_system,
+            &remaining,
+            budget,
+            params.max_history_messages,
+        ));
+    }
+
+    let selected_messages: Vec<Message> = selected.iter().flatten().cloned().collect();
+    let covered_message_id = selected_messages
+        .last()
+        .map(|message| message.id.clone())
+        .unwrap_or_default();
+    let covered_count = history
+        .iter()
+        .position(|message| message.id == covered_message_id)
+        .map(|index| index + 1)
+        .unwrap_or(selected_messages.len());
+    let total_messages = history.len();
+    let estimated_tokens = current_chars.div_ceil(CONTEXT_CHARS_PER_TOKEN);
+    engine.emit(
+        &params.run_id,
+        json!({
+            "type": "subagent_summary_start",
+            "id": subagent_id,
+            "role": role,
+            "estimatedTokens": estimated_tokens,
+            "contextWindow": context_window
+        }),
+    );
+    let transcript_budget = ((budget as f64) * 0.6) as usize;
+    let transcript_budget = transcript_budget.clamp(20_000, 120_000);
+    let transcript = context::summarize_transcript(&selected_messages, transcript_budget, 8000);
+    let previous = summary
+        .as_ref()
+        .map(|value| value.summary.trim().to_string())
+        .unwrap_or_else(|| "(none)".to_string());
+    let user = format!(
+        "## Previous summary\n{previous}\n\n## New transcript to merge\n{}\n\nUpdate the summary using the required format. Keep facts from the previous summary that remain relevant, update the work state, and add facts from the new transcript.",
+        if transcript.is_empty() {
+            "(empty)"
+        } else {
+            &transcript
+        }
+    );
+    let messages = vec![
+        json!({"role": "system", "content": SUMMARY_SYSTEM_PROMPT}),
+        json!({"role": "user", "content": user}),
+    ];
+    match llm::stream_completion(llm::StreamOptions {
+        base_url: &provider.base_url,
+        api_key: &provider.api_key,
+        model: &model.model_id,
+        messages,
+        tools: None,
+        temperature: Some(0.2),
+        max_tokens: Some(SUMMARY_MAX_TOKENS),
+        idle_timeout_ms: 600_000,
+        cancel,
+        on_content: None,
+        on_reasoning: None,
+        output_started: None,
+    })
+    .await
+    {
+        Ok(result) => {
+            let text = result.content.trim().to_string();
+            if text.is_empty() {
+                engine.emit(
+                    &params.run_id,
+                    json!({
+                        "type": "subagent_summary_error",
+                        "id": subagent_id,
+                        "role": role,
+                        "message": "Summary response was empty"
+                    }),
+                );
+            } else {
+                let saved = ChatSummary {
+                    chat_id: params.chat_id.clone(),
+                    summary: text,
+                    covered_message_id,
+                    updated_at: util::now_millis(),
+                };
+                *summary = Some(saved.clone());
+                engine.emit(
+                    &params.run_id,
+                    json!({
+                        "type": "subagent_summary",
+                        "id": subagent_id,
+                        "role": role,
+                        "summary": {
+                            "summary": saved.summary,
+                            "coveredMessages": covered_count,
+                            "totalMessages": total_messages,
+                            "updatedAt": saved.updated_at
+                        }
+                    }),
+                );
+            }
+        }
+        Err(error) => {
+            if error.aborted || aborted(cancel) {
+                return Err(Failure::Abort);
+            }
+            engine.emit(
+                &params.run_id,
+                json!({
+                    "type": "subagent_summary_error",
+                    "id": subagent_id,
+                    "role": role,
+                    "message": error.message
+                }),
+            );
+        }
+    }
+
+    let applied_now = if context::summary_applies(history, summary.as_ref()) {
+        summary.clone()
+    } else {
+        None
+    };
+    let remaining_now =
+        context::with_tool_results(&context::history_after_summary(history, applied_now.as_ref()));
+    let active_system_now = context::system_with_summary(system, applied_now.as_ref());
+    Ok(context::trim_history(
+        &active_system_now,
+        &remaining_now,
+        budget,
+        params.max_history_messages,
+    ))
+}
+
 async fn run_delegate(
     engine: &Engine,
     params: &RunParams,
