@@ -27,7 +27,8 @@ import type {
   RetrySettings,
   RunModeOptions,
   SkillDetail,
-  SkillInfo
+  SkillInfo,
+  SubagentRecord
 } from './types'
 
 async function req<T>(url: string, options?: RequestInit): Promise<T> {
@@ -184,6 +185,9 @@ export const generateChatSummary = (
 export const deleteChatSummary = (chatId: string) =>
   req<{ ok: true }>(`/api/chats/${chatId}/summary`, { method: 'DELETE' })
 export const stopChat = (chatId: string) => req<{ ok: true }>(`/api/chats/${chatId}/stop`, { method: 'POST' })
+
+export const listSubagentRecords = (chatId: string) =>
+  req<SubagentRecord[]>(`/api/chats/${chatId}/subagents`)
 
 export const listQuestions = (chatId: string) => req<Question[]>(`/api/chats/${chatId}/questions`)
 export const answerQuestion = (chatId: string, questionId: string, answer: string) =>

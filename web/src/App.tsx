@@ -74,6 +74,18 @@ function shouldOpenPreviewTool(name: string, argumentsText: string): boolean {
   }
 }
 
+function subagentRecordsById(records: SubagentRecord[]): Record<string, SubagentRecord> {
+  const map: Record<string, SubagentRecord> = {}
+  for (const record of records) {
+    if (!record?.id) continue
+    map[record.id] = {
+      ...record,
+      tools: Array.isArray(record.tools) ? record.tools : []
+    }
+  }
+  return map
+}
+
 function readActiveSelection(value: unknown): { projectId?: string; chatId?: string } {
   if (!value || typeof value !== 'object') return {}
   const record = value as Record<string, unknown>
@@ -215,6 +227,49 @@ export default function App() {
           subagent.id === id ? update(subagent) : subagent
         )
       }
+    }
+    const settleRunningSubagents = (summary: string) => {
+      setSubagentRecords((current) => {
+        let changed = false
+        const next: Record<string, SubagentRecord> = {}
+        for (const [id, record] of Object.entries(current)) {
+          if (record.status !== 'running') {
+            next[id] = record
+            continue
+          }
+          changed = true
+          next[id] = {
+            ...record,
+            status: 'error',
+            summary: record.summary.trim() ? record.summary : summary,
+            summaryBusy: false,
+            tools: record.tools.map((tool) =>
+              tool.status === 'running' ? { ...tool, status: 'error' as const } : tool
+            )
+          }
+        }
+        return changed ? next : current
+      })
+      setLive((current) =>
+        current
+          ? {
+              ...current,
+              subagents: (current.subagents ?? []).map((subagent) =>
+                subagent.status !== 'running'
+                  ? subagent
+                  : {
+                      ...subagent,
+                      status: 'error',
+                      summary: subagent.summary.trim() ? subagent.summary : summary,
+                      summaryBusy: false,
+                      tools: subagent.tools.map((tool) =>
+                        tool.status === 'running' ? { ...tool, status: 'error' as const } : tool
+                      )
+                    }
+              )
+            }
+          : current
+      )
     }
 
     if (event.type === 'subagent_start') {

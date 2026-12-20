@@ -330,6 +330,26 @@ func (s *Server) listMessages(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, messages)
 }
 
+func (s *Server) listSubagents(w http.ResponseWriter, r *http.Request) {
+	chat, err := s.store.GetChat(r.PathValue("id"))
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	if !s.runner.Active(chat.ID) {
+		_ = s.store.FailRunningSubagents(chat.ID, "", "Stopped")
+	}
+	records, err := s.store.ListSubagentRecords(chat.ID)
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	if records == nil {
+		records = []model.SubagentRecord{}
+	}
+	writeJSON(w, 200, records)
+}
+
 func (s *Server) postMessage(w http.ResponseWriter, r *http.Request) {
 	chat, err := s.store.GetChat(r.PathValue("id"))
 	if err != nil {
