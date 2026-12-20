@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"ks-agent/internal/agentrunner"
+	"ks-agent/internal/android"
 	"ks-agent/internal/apperr"
 	"ks-agent/internal/backup"
 	"ks-agent/internal/config"
@@ -33,6 +34,7 @@ type Server struct {
 	mcp       *mcp.Manager
 	lsp       *lsp.Manager
 	preview   *preview.Manager
+	android   *android.Manager
 	backup    *backup.Service
 	knowledge *knowledge.Service
 	runner    *agentrunner.Manager
@@ -40,8 +42,8 @@ type Server struct {
 	mux       *http.ServeMux
 }
 
-func New(cfg *config.Config, st *store.Store, sk *skills.Registry, mc *mcp.Manager, ls *lsp.Manager, pv *preview.Manager, bk *backup.Service, kn *knowledge.Service, run *agentrunner.Manager, term *terminal.Manager) *Server {
-	s := &Server{cfg: cfg, store: st, skills: sk, mcp: mc, lsp: ls, preview: pv, backup: bk, knowledge: kn, runner: run, terminal: term, mux: http.NewServeMux()}
+func New(cfg *config.Config, st *store.Store, sk *skills.Registry, mc *mcp.Manager, ls *lsp.Manager, pv *preview.Manager, and *android.Manager, bk *backup.Service, kn *knowledge.Service, run *agentrunner.Manager, term *terminal.Manager) *Server {
+	s := &Server{cfg: cfg, store: st, skills: sk, mcp: mc, lsp: ls, preview: pv, android: and, backup: bk, knowledge: kn, runner: run, terminal: term, mux: http.NewServeMux()}
 	s.routes()
 	return s
 }
@@ -70,6 +72,17 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET /api/projects/{id}/preview", s.previewStatus)
 	s.mux.HandleFunc("POST /api/projects/{id}/preview/start", s.previewStart)
 	s.mux.HandleFunc("POST /api/projects/{id}/preview/stop", s.previewStop)
+
+	s.mux.HandleFunc("GET /api/projects/{id}/android", s.androidStatus)
+	s.mux.HandleFunc("POST /api/projects/{id}/android/start", s.androidStart)
+	s.mux.HandleFunc("POST /api/projects/{id}/android/launch", s.androidLaunch)
+	s.mux.HandleFunc("POST /api/projects/{id}/android/build", s.androidBuild)
+	s.mux.HandleFunc("POST /api/projects/{id}/android/install", s.androidInstall)
+	s.mux.HandleFunc("POST /api/projects/{id}/android/stop", s.androidStop)
+	s.mux.HandleFunc("POST /api/projects/{id}/android/restart", s.androidRestart)
+	s.mux.HandleFunc("POST /api/projects/{id}/android/input", s.androidInput)
+	s.mux.HandleFunc("GET /api/projects/{id}/android/frame", s.androidFrame)
+	s.mux.HandleFunc("GET /api/projects/{id}/android/stream", s.androidStream)
 
 	s.mux.HandleFunc("GET /api/projects/{id}/files", s.listFiles)
 	s.mux.HandleFunc("POST /api/projects/{id}/files", s.createFile)
@@ -464,6 +477,9 @@ func (s *Server) deleteProject(w http.ResponseWriter, r *http.Request) {
 	deleteFolder := r.URL.Query().Get("deleteFolder") == "true"
 	s.terminal.KillProject(project.ID)
 	s.preview.Stop(project.ID)
+	if s.android != nil {
+		s.android.Stop(project.ID)
+	}
 	if err := s.store.DeleteProject(project.ID); err != nil {
 		writeError(w, err)
 		return

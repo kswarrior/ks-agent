@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"ks-agent/internal/agentrunner"
+	"ks-agent/internal/android"
 	"ks-agent/internal/backup"
 	"ks-agent/internal/config"
 	"ks-agent/internal/httpapi"
@@ -41,12 +42,13 @@ func main() {
 	go mc.Ready("")
 	ls := lsp.New(cfg)
 	pv := preview.New(cfg)
+	and := android.New(cfg)
 	bk := &backup.Service{Store: st}
 	kn := knowledge.New(st)
-	run := agentrunner.New(cfg, st, sk, mc, ls, pv, kn)
+	run := agentrunner.New(cfg, st, sk, mc, ls, pv, and, kn)
 	term := terminal.New()
 
-	handler := httpapi.New(cfg, st, sk, mc, ls, pv, bk, kn, run, term)
+	handler := httpapi.New(cfg, st, sk, mc, ls, pv, and, bk, kn, run, term)
 	server := &http.Server{
 		Addr:              cfg.Addr(),
 		Handler:           handler,
@@ -70,6 +72,7 @@ func main() {
 	_ = server.Shutdown(shutdownCtx)
 	term.CloseAll()
 	run.Close()
+	and.Close()
 	log.Print("ks-agent stopped")
 }
 

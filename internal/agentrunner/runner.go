@@ -14,6 +14,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"ks-agent/internal/android"
 	"ks-agent/internal/apperr"
 	"ks-agent/internal/config"
 	"ks-agent/internal/engine"
@@ -39,10 +40,11 @@ const primaryPrompt = `You are KS Agent, a precise coding agent working inside o
 3. Make focused edits. Preserve existing style and conventions. Use apply_patch for multi-hunk changes, append_file for additions, and copy_file/create_dir for structure.
 4. Run builds/tests with run_shell and fix real failures. Use lsp_diagnostics on edited source files when a language server is configured.
 5. For web apps, start the dev server with preview_app instead of a blocking run_shell command. It auto-detects the framework/port and opens the live preview window; use preview_app status to read the URL or logs.
-6. Use the native git_* tools for status, diff, log, branches and commits instead of shell git.
-7. Use webfetch to read public web pages (docs, changelogs, release notes, APIs) when the user asks for online information.
-8. Finish with a short summary of what changed and how it was verified.
-9. When you need clarification, a decision, or user preferences mid-task, call ask_question. It shows an interactive card to the user and pauses until they answer. Never put questions in your reply text when you can use ask_question.
+6. For Android apps, use android_preview to build the debug APK, start/reuse the real Android emulator, install and launch the app, and stream the live screen into the Android Preview window. Use its input actions (tap, swipe, text, key, back, home, recents, rotate) to interact; call action "stop" to release the emulator when finished.
+7. Use the native git_* tools for status, diff, log, branches and commits instead of shell git.
+8. Use webfetch to read public web pages (docs, changelogs, release notes, APIs) when the user asks for online information.
+9. Finish with a short summary of what changed and how it was verified.
+10. When you need clarification, a decision, or user preferences mid-task, call ask_question. It shows an interactive card to the user and pauses until they answer. Never put questions in your reply text when you can use ask_question.
 
 ## Rules
 - Do not invent file contents or paths. Verify with tools.
@@ -93,6 +95,7 @@ type Manager struct {
 	mcp       *mcp.Manager
 	lsp       *lsp.Manager
 	preview   *preview.Manager
+	android   *android.Manager
 	knowledge *knowledge.Service
 
 	mu           sync.Mutex
@@ -105,9 +108,9 @@ type Manager struct {
 	subagents  map[string]*model.SubagentRecord
 }
 
-func New(cfg *config.Config, st *store.Store, sk *skills.Registry, mc *mcp.Manager, ls *lsp.Manager, pv *preview.Manager, kn *knowledge.Service) *Manager {
+func New(cfg *config.Config, st *store.Store, sk *skills.Registry, mc *mcp.Manager, ls *lsp.Manager, pv *preview.Manager, and *android.Manager, kn *knowledge.Service) *Manager {
 	m := &Manager{
-		cfg: cfg, store: st, skills: sk, mcp: mc, lsp: ls, preview: pv, knowledge: kn,
+		cfg: cfg, store: st, skills: sk, mcp: mc, lsp: ls, preview: pv, android: and, knowledge: kn,
 		runs: map[string]*Run{}, chatRuns: map[string]string{}, questions: map[string]chan string{}, questionRuns: map[string]string{},
 		subagents: map[string]*model.SubagentRecord{},
 	}
@@ -120,6 +123,9 @@ func New(cfg *config.Config, st *store.Store, sk *skills.Registry, mc *mcp.Manag
 func (m *Manager) Close() {
 	m.client.Stop()
 	m.preview.StopAll()
+	if m.android != nil {
+		m.android.Close()
+	}
 }
 
 func (m *Manager) Active(chatID string) bool {
@@ -556,7 +562,11 @@ func (m *Manager) finishRun(runID string) {
 	run.Done = true
 	run.DeletedAt = time.Now().Add(5 * time.Minute)
 	chatID := run.ChatID
+	projectID := run.ProjectID
 	m.mu.Unlock()
+	if m.android != nil {
+		m.android.ReleaseForRun(projectID, runID)
+	}
 	go func() {
 		time.Sleep(5 * time.Minute)
 		m.mu.Lock()
@@ -703,6 +713,8 @@ func (m *Manager) executeTool(ctx context.Context, raw json.RawMessage) (any, er
 		return m.lsp.CallTool(p.Name, p.Args, p.ProjectPath, p.ProjectID, disabled["lsp"]), nil
 	case p.Name == "preview_app" || p.Name == "open_preview":
 		return m.previewTool(p, false)
+	case p.Name == "android_preview":
+		return m.androidTool(p)
 	case strings.HasPrefix(p.Name, "mcp_"):
 		if result, ok := m.mcp.Call(p.Name, p.Args, p.ProjectID, setOf(disabled["mcp"])); ok {
 			return result, nil
