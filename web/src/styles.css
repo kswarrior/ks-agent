@@ -2891,6 +2891,25 @@ code {
   max-width: 45%;
 }
 
+.agent-mode-steps-input {
+  flex: none;
+  width: 120px;
+  height: 36px;
+  padding: 0 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: 8px;
+  background: var(--bg-soft);
+  color: var(--text);
+  font: inherit;
+  font-size: 12.5px;
+  text-align: right;
+  outline: none;
+}
+
+.agent-mode-steps-input:focus {
+  border-color: var(--accent);
+}
+
 .agent-mode-page .agent-mode-dropdown .select-trigger {
   height: 36px;
 }
@@ -3407,7 +3426,8 @@ code {
     align-items: stretch;
   }
 
-  .agent-mode-dropdown {
+  .agent-mode-dropdown,
+  .agent-mode-steps-input {
     width: 100%;
     max-width: none;
   }

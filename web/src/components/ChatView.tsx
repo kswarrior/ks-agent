@@ -52,7 +52,8 @@ const DEFAULT_RUN_MODE: RunModeOptions = {
   testFailurePolicy: 'autofix',
   previewMismatchPolicy: 'autofix',
   singleAgentModelId: '',
-  subagentModels: { ...DEFAULT_SUBAGENT_MODELS }
+  subagentModels: { ...DEFAULT_SUBAGENT_MODELS },
+  subagentMaxSteps: 0
 }
 
 function loadRunModeOptions(): RunModeOptions {
@@ -62,6 +63,10 @@ function loadRunModeOptions(): RunModeOptions {
     const storedDelegator = window.localStorage.getItem('ks.delegator')
     const testPolicy = window.localStorage.getItem('ks.testFailurePolicy')
     const previewPolicy = window.localStorage.getItem('ks.previewMismatchPolicy')
+    const parsedSubagentMaxSteps = Number.parseInt(
+      window.localStorage.getItem('ks.subagentMaxSteps') ?? '',
+      10
+    )
     const subagentModels = { ...DEFAULT_SUBAGENT_MODELS }
     for (const role of SUBAGENT_ROLES) {
       subagentModels[role] = window.localStorage.getItem(`ks.subagentModel.${role}`) ?? ''
@@ -86,7 +91,11 @@ function loadRunModeOptions(): RunModeOptions {
       testFailurePolicy: testPolicy === 'report' ? 'report' : 'autofix',
       previewMismatchPolicy: previewPolicy === 'report' ? 'report' : 'autofix',
       singleAgentModelId: window.localStorage.getItem('ks.singleAgentModel') ?? '',
-      subagentModels
+      subagentModels,
+      subagentMaxSteps:
+        Number.isFinite(parsedSubagentMaxSteps) && parsedSubagentMaxSteps > 0
+          ? parsedSubagentMaxSteps
+          : 0
     }
   } catch {
     return { ...DEFAULT_RUN_MODE, subagentModels: { ...DEFAULT_SUBAGENT_MODELS } }
@@ -1760,12 +1769,17 @@ export function ChatView({
       }
     }
     const multi = runMode.mode === 'multi'
+    const subagentMaxSteps =
+      Number.isFinite(runMode.subagentMaxSteps) && runMode.subagentMaxSteps > 0
+        ? Math.floor(runMode.subagentMaxSteps)
+        : 0
     return {
       ...runMode,
       parallelSubagents: multi ? runMode.parallelSubagents : false,
       delegator: multi ? runMode.delegator : false,
       singleAgentModelId,
-      subagentModels
+      subagentModels,
+      subagentMaxSteps
     }
   }, [runMode, models])
 
@@ -1930,6 +1944,10 @@ export function ChatView({
       window.localStorage.setItem('ks.testFailurePolicy', normalized.testFailurePolicy)
       window.localStorage.setItem('ks.previewMismatchPolicy', normalized.previewMismatchPolicy)
       window.localStorage.setItem('ks.singleAgentModel', normalized.singleAgentModelId ?? '')
+      window.localStorage.setItem(
+        'ks.subagentMaxSteps',
+        String(normalized.subagentMaxSteps ?? 0)
+      )
       for (const role of SUBAGENT_ROLES) {
         window.localStorage.setItem(
           `ks.subagentModel.${role}`,

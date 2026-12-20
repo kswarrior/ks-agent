@@ -293,6 +293,7 @@ export interface RunModeOptions {
   previewMismatchPolicy: FailurePolicy
   singleAgentModelId: string
   subagentModels: SubagentModelAssignments
+  subagentMaxSteps: number
 }
 
 export type PreviewState = 'stopped' | 'starting' | 'running' | 'error'

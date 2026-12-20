@@ -182,6 +182,8 @@ export function AgentModeSubpage({
     onChange({ ...value, testFailurePolicy })
   const setPreviewPolicy = (previewMismatchPolicy: FailurePolicy) =>
     onChange({ ...value, previewMismatchPolicy })
+  const setSubagentMaxSteps = (subagentMaxSteps: number) =>
+    onChange({ ...value, subagentMaxSteps })
   const setSingleAgentModel = (id: string) => onChange({ ...value, singleAgentModelId: id })
   const setSubagentModel = (role: SubagentRole, id: string) =>
     onChange({
@@ -192,6 +194,10 @@ export function AgentModeSubpage({
   const baseMulti = value.mode === 'multi'
   const parallel = baseMulti && value.parallelSubagents
   const delegator = baseMulti && value.delegator
+  const subagentMaxSteps =
+    Number.isFinite(value.subagentMaxSteps) && value.subagentMaxSteps > 0
+      ? Math.floor(value.subagentMaxSteps)
+      : 0
   const singleMode = baseSingle
   const teamMode = baseMulti
 
@@ -279,6 +285,25 @@ export function AgentModeSubpage({
                   ? 'Both toggles are on: the main agent only chats and delegates, and can run many subagents together.'
                   : 'Parallel Subagents and Delegator are independent toggles and can be enabled together.'}
               </p>
+              <div className="agent-mode-base-row agent-mode-steps-row">
+                <div className="agent-mode-base-meta">
+                  <strong>Subagent max steps</strong>
+                  <span>Maximum steps per subagent. Set 0 for unlimited.</span>
+                </div>
+                <input
+                  type="number"
+                  className="agent-mode-steps-input"
+                  min={0}
+                  step={1}
+                  value={subagentMaxSteps}
+                  onChange={(event) => {
+                    const next = Number.parseInt(event.target.value, 10)
+                    setSubagentMaxSteps(Number.isFinite(next) && next > 0 ? next : 0)
+                  }}
+                  aria-label="Subagent max steps"
+                  title="Set 0 for unlimited"
+                />
+              </div>
             </>
           )}
         </div>
