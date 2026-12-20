@@ -328,6 +328,56 @@ export interface PreviewStatus {
   readyAt: number | null
 }
 
+export type AndroidState =
+  | 'stopped'
+  | 'starting'
+  | 'building'
+  | 'installing'
+  | 'launching'
+  | 'running'
+  | 'error'
+
+export interface AndroidStatus {
+  projectId: string
+  status: AndroidState
+  stage: string
+  token?: string
+  serial?: string
+  avd?: string
+  packageName?: string
+  activity?: string
+  apkPath?: string
+  module?: string
+  sdkRoot?: string
+  androidProject: boolean
+  width?: number
+  height?: number
+  rotation: number
+  kvm: boolean
+  acceleration: string
+  ramMb: number
+  pid?: number
+  startedAt: number | null
+  readyAt: number | null
+  output: string
+  error: string | null
+  streamPath?: string
+  uiAttached: boolean
+  note?: string
+}
+
+export interface AndroidInputPayload {
+  type: 'tap' | 'swipe' | 'text' | 'key' | 'back' | 'home' | 'recents' | 'rotate'
+  x?: number
+  y?: number
+  x2?: number
+  y2?: number
+  durationMs?: number
+  text?: string
+  key?: string
+  rotation?: number
+}
+
 export type AgentEvent =
   | { type: 'step'; step: number; maxSteps: number }
   | { type: 'assistant_start'; step: number }

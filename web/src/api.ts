@@ -1,5 +1,7 @@
 import type {
   AgentEvent,
+  AndroidInputPayload,
+  AndroidStatus,
   Backup,
   BackupRestoreResult,
   Chat,
@@ -83,6 +85,55 @@ export const startProjectPreview = (
 
 export const stopProjectPreview = (projectId: string) =>
   req<PreviewStatus>(`/api/projects/${projectId}/preview/stop`, { method: 'POST' })
+
+export const getProjectAndroid = (projectId: string) =>
+  req<AndroidStatus>(`/api/projects/${projectId}/android`)
+
+export const startProjectAndroid = (projectId: string) =>
+  req<AndroidStatus>(`/api/projects/${projectId}/android/start`, { method: 'POST' })
+
+export interface AndroidLaunchBody {
+  module?: string
+  apk?: string
+  package?: string
+  activity?: string
+  reuse?: boolean
+}
+
+export const launchProjectAndroid = (projectId: string, body: AndroidLaunchBody = {}) =>
+  req<AndroidStatus>(`/api/projects/${projectId}/android/launch`, json('POST', body))
+
+export const buildProjectAndroid = (projectId: string, body: AndroidLaunchBody = {}) =>
+  req<AndroidStatus>(`/api/projects/${projectId}/android/build`, json('POST', body))
+
+export const installProjectAndroid = (projectId: string, body: AndroidLaunchBody = {}) =>
+  req<AndroidStatus>(`/api/projects/${projectId}/android/install`, json('POST', body))
+
+export const restartProjectAndroid = (projectId: string, body: AndroidLaunchBody = {}) =>
+  req<AndroidStatus>(`/api/projects/${projectId}/android/restart`, json('POST', body))
+
+export const stopProjectAndroid = (projectId: string, token?: string) =>
+  req<AndroidStatus>(
+    `/api/projects/${projectId}/android/stop${token ? `?token=${encodeURIComponent(token)}` : ''}`,
+    { method: 'POST' }
+  )
+
+export const sendAndroidInput = async (
+  projectId: string,
+  token: string,
+  input: AndroidInputPayload
+): Promise<void> => {
+  const res = await fetch(`/api/projects/${projectId}/android/input`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'x-ks-android-token': token },
+    body: JSON.stringify(input)
+  })
+  const data = (await res.json().catch(() => null)) as { error?: string } | null
+  if (!res.ok) throw new Error(data?.error ?? `Request failed (${res.status})`)
+}
+
+export const androidFrameUrl = (projectId: string, token: string) =>
+  `/api/projects/${projectId}/android/frame?token=${encodeURIComponent(token)}`
 
 export const listProjectFiles = (projectId: string, path = '') =>
   req<FileListing>(`/api/projects/${projectId}/files?path=${encodeURIComponent(path)}`)
