@@ -369,6 +369,27 @@ export type AgentEvent =
       durationMs: number
     }
   | {
+      type: 'subagent_context'
+      id: string
+      role: string
+      contextTokens: number
+      contextWindow: number
+    }
+  | {
+      type: 'subagent_summary_start'
+      id: string
+      role: string
+      estimatedTokens: number
+      contextWindow: number
+    }
+  | {
+      type: 'subagent_summary'
+      id: string
+      role: string
+      summary: SubagentContextSummary
+    }
+  | { type: 'subagent_summary_error'; id: string; role: string; message: string }
+  | {
       type: 'subagent_done'
       id: string
       role: string
@@ -407,6 +428,13 @@ export interface LiveTool {
   durationMs?: number
 }
 
+export interface SubagentContextSummary {
+  summary: string
+  coveredMessages: number
+  totalMessages: number
+  updatedAt: number
+}
+
 export interface LiveSubagent {
   id: string
   role: string
@@ -418,6 +446,11 @@ export interface LiveSubagent {
   tools: LiveTool[]
   step: number
   maxSteps: number
+  contextTokens?: number
+  contextWindow?: number
+  contextSummary?: SubagentContextSummary | null
+  summaryBusy?: boolean
+  summaryError?: string | null
 }
 
 export interface SubagentRecordTool {
@@ -442,6 +475,11 @@ export interface SubagentRecord {
   maxSteps: number
   durationMs?: number
   tools: SubagentRecordTool[]
+  contextTokens?: number
+  contextWindow?: number
+  contextSummary?: SubagentContextSummary | null
+  summaryBusy?: boolean
+  summaryError?: string | null
 }
 
 export interface LiveState {

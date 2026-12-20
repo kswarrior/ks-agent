@@ -363,6 +363,96 @@ export default function App() {
           }
         }
       })
+    } else if (event.type === 'subagent_context') {
+      setLive((current) =>
+        current
+          ? updateSubagent(current, event.id, (subagent) => ({
+              ...subagent,
+              contextTokens: event.contextTokens,
+              contextWindow: event.contextWindow
+            }))
+          : current
+      )
+      setSubagentRecords((current) => {
+        const record = current[event.id]
+        if (!record) return current
+        return {
+          ...current,
+          [event.id]: {
+            ...record,
+            contextTokens: event.contextTokens,
+            contextWindow: event.contextWindow
+          }
+        }
+      })
+    } else if (event.type === 'subagent_summary_start') {
+      setLive((current) =>
+        current
+          ? updateSubagent(current, event.id, (subagent) => ({
+              ...subagent,
+              summaryBusy: true,
+              summaryError: null,
+              contextTokens: event.estimatedTokens,
+              contextWindow: event.contextWindow
+            }))
+          : current
+      )
+      setSubagentRecords((current) => {
+        const record = current[event.id]
+        if (!record) return current
+        return {
+          ...current,
+          [event.id]: {
+            ...record,
+            summaryBusy: true,
+            summaryError: null,
+            contextTokens: event.estimatedTokens,
+            contextWindow: event.contextWindow
+          }
+        }
+      })
+    } else if (event.type === 'subagent_summary') {
+      setLive((current) =>
+        current
+          ? updateSubagent(current, event.id, (subagent) => ({
+              ...subagent,
+              summaryBusy: false,
+              summaryError: null,
+              contextSummary: event.summary
+            }))
+          : current
+      )
+      setSubagentRecords((current) => {
+        const record = current[event.id]
+        if (!record) return current
+        return {
+          ...current,
+          [event.id]: {
+            ...record,
+            summaryBusy: false,
+            summaryError: null,
+            contextSummary: event.summary
+          }
+        }
+      })
+    } else if (event.type === 'subagent_summary_error') {
+      setLive((current) =>
+        current
+          ? updateSubagent(current, event.id, (subagent) => ({
+              ...subagent,
+              summaryBusy: false,
+              summaryError: event.message
+            }))
+          : current
+      )
+      setSubagentRecords((current) => {
+        const record = current[event.id]
+        if (!record) return current
+        return {
+          ...current,
+          [event.id]: { ...record, summaryBusy: false, summaryError: event.message }
+        }
+      })
     } else if (event.type === 'subagent_done') {
       setLive((current) =>
         updateSubagent(current, event.id, (subagent) => ({
@@ -370,6 +460,7 @@ export default function App() {
           status: event.ok ? 'done' : 'error',
           summary: event.summary,
           step: event.steps,
+          summaryBusy: false,
           tools: subagent.tools.map((tool) =>
             tool.status === 'running'
               ? { ...tool, status: event.ok ? 'ok' : 'error' }
@@ -388,6 +479,7 @@ export default function App() {
             summary: event.summary,
             steps: event.steps,
             durationMs: event.durationMs,
+            summaryBusy: false,
             tools: record.tools.map((tool) =>
               tool.status === 'running'
                 ? { ...tool, status: event.ok ? ('ok' as const) : ('error' as const) }
