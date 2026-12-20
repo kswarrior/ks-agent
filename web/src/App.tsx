@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import * as api from './api'
 import * as providerStore from './providerStore'
+import { AndroidPreviewWindow } from './components/AndroidPreviewWindow'
 import { ChatView } from './components/ChatView'
 import { ConfirmModal, Modal } from './components/Modal'
 import { ExtensionsModal } from './components/ExtensionsModal'
@@ -10,6 +11,7 @@ import { SettingsModal } from './components/SettingsModal'
 import { Sidebar } from './components/Sidebar'
 import type {
   AgentEvent,
+  AndroidStatus,
   Chat,
   ChatExtensionsState,
   ChatSummary,
@@ -68,6 +70,17 @@ function shouldOpenPreviewTool(name: string, argumentsText: string): boolean {
   try {
     const parsed = JSON.parse(argumentsText || '{}') as { action?: unknown }
     const action = typeof parsed.action === 'string' ? parsed.action : 'start'
+    return action !== 'status' && action !== 'stop'
+  } catch {
+    return true
+  }
+}
+
+function shouldOpenAndroidTool(name: string, argumentsText: string): boolean {
+  if (name !== 'android_preview') return false
+  try {
+    const parsed = JSON.parse(argumentsText || '{}') as { action?: unknown }
+    const action = typeof parsed.action === 'string' ? parsed.action : 'auto'
     return action !== 'status' && action !== 'stop'
   } catch {
     return true
@@ -133,6 +146,10 @@ export default function App() {
   const [previewFocusSeq, setPreviewFocusSeq] = useState(0)
   const [previewStatus, setPreviewStatus] = useState<PreviewStatus | null>(null)
   const [previewToolError, setPreviewToolError] = useState(false)
+  const [androidOpen, setAndroidOpen] = useState(false)
+  const [androidFocusSeq, setAndroidFocusSeq] = useState(0)
+  const [androidStatus, setAndroidStatus] = useState<AndroidStatus | null>(null)
+  const [androidToolError, setAndroidToolError] = useState(false)
   const [largeScreen, setLargeScreen] = useState(() => window.innerWidth > 860)
   useEffect(() => {
     const onResize = () => setLargeScreen(window.innerWidth > 860)
@@ -165,11 +182,14 @@ export default function App() {
     setPreviewOpen(false)
     setPreviewAutoStart(false)
     setPreviewToolError(false)
+    setAndroidOpen(false)
+    setAndroidToolError(false)
   }, [activeProjectId])
 
   useEffect(() => {
     if (!activeProjectId) {
       setPreviewStatus(null)
+      setAndroidStatus(null)
       return
     }
     let cancelled = false
@@ -183,11 +203,26 @@ export default function App() {
         // keep the last known state while the server is unavailable
       }
     }
+    const tickAndroid = async () => {
+      try {
+        const status = await api.getProjectAndroid(activeProjectId)
+        if (cancelled) return
+        setAndroidStatus(status)
+        if (status.status === 'running' || (status.status !== 'stopped' && status.status !== 'error')) {
+          setAndroidToolError(false)
+        }
+      } catch {
+        // keep the last known state while the server is unavailable
+      }
+    }
     void tick()
+    void tickAndroid()
     const timer = window.setInterval(tick, 2000)
+    const androidTimer = window.setInterval(tickAndroid, 2000)
     return () => {
       cancelled = true
       window.clearInterval(timer)
+      window.clearInterval(androidTimer)
     }
   }, [activeProjectId])
 
@@ -217,6 +252,10 @@ export default function App() {
       setPreviewAutoStart(false)
       setPreviewOpen(true)
       setPreviewFocusSeq((seq) => seq + 1)
+    }
+    const openAndroid = () => {
+      setAndroidOpen(true)
+      setAndroidFocusSeq((seq) => seq + 1)
     }
     const updateSubagent = (
       current: LiveState | null,
@@ -344,6 +383,7 @@ export default function App() {
       })
     } else if (event.type === 'subagent_tool_start') {
       if (shouldOpenPreviewTool(event.call.name, event.call.arguments)) openPreview()
+      if (shouldOpenAndroidTool(event.call.name, event.call.arguments)) openAndroid()
       setLive((current) =>
         updateSubagent(current, event.id, (subagent) => {
           if (subagent.tools.some((tool) => tool.id === event.call.id)) return subagent
@@ -385,6 +425,12 @@ export default function App() {
         setPreviewToolError(!event.result.ok)
         if (event.result.ok && shouldOpenPreviewTool(event.call.name, event.call.arguments)) {
           openPreview()
+        }
+      }
+      if (event.call.name === 'android_preview') {
+        setAndroidToolError(!event.result.ok)
+        if (event.result.ok && shouldOpenAndroidTool(event.call.name, event.call.arguments)) {
+          openAndroid()
         }
       }
       setLive((current) =>
@@ -620,6 +666,7 @@ export default function App() {
       setRetryStatus(null)
       setLive((current) => (current ? { ...current, thinking: false } : current))
       if (shouldOpenPreviewTool(event.call.name, event.call.arguments)) openPreview()
+      if (shouldOpenAndroidTool(event.call.name, event.call.arguments)) openAndroid()
       if (
         event.call.name !== 'update_plan' &&
         event.call.name !== 'set_task_report' &&
@@ -694,6 +741,13 @@ export default function App() {
         setPreviewToolError(!event.result.ok)
         if (event.result.ok && shouldOpenPreviewTool(event.call.name, event.call.arguments)) {
           openPreview()
+        }
+      }
+
+      if (event.call.name === 'android_preview') {
+        setAndroidToolError(!event.result.ok)
+        if (event.result.ok && shouldOpenAndroidTool(event.call.name, event.call.arguments)) {
+          openAndroid()
         }
       }
 
