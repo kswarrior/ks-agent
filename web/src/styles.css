@@ -3138,22 +3138,56 @@ code {
 
 /* ------------------------------------------------------- subagent cards */
 .subagent-card {
+  position: relative;
   padding: 9px 10px;
-  border: 1px solid var(--line-strong);
-  border-radius: 10px;
-  background: var(--bg-soft);
+  border: 0;
+  border-left: 2px solid var(--line-strong);
+  border-radius: 0;
+  background: transparent;
+  overflow: hidden;
 }
 
 .subagent-card.running {
-  border-color: rgba(185, 154, 90, 0.45);
+  border-left-color: transparent;
+}
+
+.subagent-card.running::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 2px;
+  background: linear-gradient(
+    180deg,
+    var(--amber) 0%,
+    #ffe4a8 50%,
+    var(--amber) 100%
+  );
+  background-size: 100% 220%;
+  box-shadow: 0 0 8px 1px rgba(240, 179, 91, 0.4);
+  animation: subagent-border-breathe 1.25s ease-in-out infinite;
+  pointer-events: none;
+}
+
+@keyframes subagent-border-breathe {
+  0%,
+  100% {
+    background-position: 50% 0%;
+    box-shadow: 0 0 4px 0 rgba(240, 179, 91, 0.25);
+  }
+  50% {
+    background-position: 50% 100%;
+    box-shadow: 0 0 12px 2px rgba(240, 179, 91, 0.65);
+  }
 }
 
 .subagent-card.done {
-  border-color: rgba(106, 158, 123, 0.4);
+  border-left-color: var(--green);
 }
 
 .subagent-card.error {
-  border-color: rgba(255, 107, 107, 0.4);
+  border-left-color: var(--red);
 }
 
 .subagent-head {
@@ -3202,7 +3236,18 @@ code {
 }
 
 .subagent-card.running .subagent-status {
-  color: var(--tool-running);
+  color: var(--amber);
+  animation: subagent-status-pulse 1.25s ease-in-out infinite;
+}
+
+@keyframes subagent-status-pulse {
+  0%,
+  100% {
+    opacity: 0.65;
+  }
+  50% {
+    opacity: 1;
+  }
 }
 
 .subagent-card.done .subagent-status {
@@ -3227,27 +3272,16 @@ code {
   cursor: pointer;
   transition:
     transform 160ms ease,
-    border-color 160ms ease,
-    background 160ms ease;
+    border-color 160ms ease;
 }
 
 .delegate-card:hover {
   transform: translateY(-1px);
-  background: var(--bg-hover);
 }
 
 .delegate-card:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
-}
-
-.delegate-card.done {
-  border-color: rgba(86, 214, 139, 0.55);
-  background: rgba(86, 214, 139, 0.07);
-}
-
-.delegate-card.done:hover {
-  background: rgba(86, 214, 139, 0.12);
 }
 
 .delegate-card.done .subagent-status {
@@ -4849,6 +4883,8 @@ code {
   .skeleton,
   .tool-card.running::before,
   .tool-status.is-running,
+  .subagent-card.running::before,
+  .subagent-card.running .subagent-status,
   .thinking,
   .thinking-dots span,
   .step-live-dot::after,
