@@ -28,13 +28,13 @@ type Config struct {
 	PreviewBind     string
 	PreviewProxy    string
 
-	AndroidSDK              string
-	AndroidAVDHome          string
-	AndroidRAMMB            int
-	AndroidCores            int
-	AndroidBootTimeoutSec   int
-	AndroidIdleTimeoutSec   int
-	AndroidBuildTimeoutSec  int
+	AndroidSDK               string
+	AndroidAVDHome           string
+	AndroidRAMMB             int
+	AndroidCores             int
+	AndroidBootTimeoutSec    int
+	AndroidIdleTimeoutSec    int
+	AndroidBuildTimeoutSec   int
 	AndroidInstallTimeoutSec int
 }
 

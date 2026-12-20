@@ -459,10 +459,10 @@ func softAccelerationNote() string {
 
 func envWithSDK(info sdkInfo, extra ...string) []string {
 	overrides := map[string]bool{
-		"ANDROID_HOME":              true,
-		"ANDROID_SDK_ROOT":          true,
-		"ANDROID_AVD_HOME":          true,
-		"ANDROID_I_WANT_MY_TCG":     true,
+		"ANDROID_HOME":                     true,
+		"ANDROID_SDK_ROOT":                 true,
+		"ANDROID_AVD_HOME":                 true,
+		"ANDROID_I_WANT_MY_TCG":            true,
 		"ANDROID_EMULATOR_USE_SYSTEM_LIBS": false,
 	}
 	var out []string
@@ -527,7 +527,7 @@ func ensureSDKAndAVD(ctx context.Context, cfg *config.Config, logf func(string))
 	}
 	targetImage := strings.TrimSpace(os.Getenv("KS_ANDROID_IMAGE"))
 	if targetImage == "" {
-		targetImage, _, _, _ = chooseSystemImage(info.Root)
+		targetImage, _, _ = chooseSystemImage(info.Root)
 		if targetImage == "" {
 			targetImage = "system-images;android-35;default;x86_64"
 		}
@@ -572,7 +572,7 @@ func ensureSDKAndAVD(ctx context.Context, cfg *config.Config, logf func(string))
 						"system-images;android-35;default;x86_64",
 						"system-images;android-34;default;x86_64",
 						"system-images;android-35;google_apis;x86_64",
-						"system-images;34;default;x86_64",
+						"system-images;android-34;default;x86_64",
 					}
 					for _, fallback := range fallbacks {
 						if fallback == targetImage {
@@ -806,21 +806,21 @@ func ensureAVD(ctx context.Context, cfg *config.Config, info *sdkInfo, logf func
 		cores = 2
 	}
 	updates := map[string]string{
-		"hw.lcd.width":                   "720",
-		"hw.lcd.height":                  "1280",
-		"hw.lcd.density":                 "320",
-		"hw.ramSize":                     strconv.Itoa(ramMB),
-		"hw.cpu.ncore":                   strconv.Itoa(cores),
-		"hw.gpu.enabled":                 "yes",
-		"hw.gpu.mode":                    "swiftshader_indirect",
-		"hw.keyboard":                    "yes",
-		"hw.camera.back":                 "none",
-		"hw.camera.front":                "none",
-		"showDeviceFrame":                "no",
-		"disk.dataPartition.size":        "4G",
-		"fastboot.forceColdBoot":         "yes",
-		"fastboot.forceFastBoot":         "no",
-		"playstore.enabled":              "no",
+		"hw.lcd.width":            "720",
+		"hw.lcd.height":           "1280",
+		"hw.lcd.density":          "320",
+		"hw.ramSize":              strconv.Itoa(ramMB),
+		"hw.cpu.ncore":            strconv.Itoa(cores),
+		"hw.gpu.enabled":          "yes",
+		"hw.gpu.mode":             "swiftshader_indirect",
+		"hw.keyboard":             "yes",
+		"hw.camera.back":          "none",
+		"hw.camera.front":         "none",
+		"showDeviceFrame":         "no",
+		"disk.dataPartition.size": "4G",
+		"fastboot.forceColdBoot":  "yes",
+		"fastboot.forceFastBoot":  "no",
+		"playstore.enabled":       "no",
 	}
 	if imageDir != "" {
 		rel, err := filepath.Rel(info.Root, imageDir)

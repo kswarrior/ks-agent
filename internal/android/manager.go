@@ -25,7 +25,7 @@ import (
 	"ks-agent/internal/model"
 )
 
-const sessionOutputLimit = 24 * 1024 * 1024
+const sessionOutputLimit = 24 * 1024
 
 type session struct {
 	mu sync.Mutex
@@ -68,16 +68,16 @@ type session struct {
 }
 
 type emulator struct {
-	cmd     *exec.Cmd
-	pid     int
-	owned   bool
-	avd     string
-	sdkRoot string
-	info    sdkInfo
-	kvm     bool
+	cmd          *exec.Cmd
+	pid          int
+	owned        bool
+	avd          string
+	sdkRoot      string
+	info         sdkInfo
+	kvm          bool
 	acceleration string
-	ramMB   int
-	startedAt time.Time
+	ramMB        int
+	startedAt    time.Time
 
 	done     chan struct{}
 	stopDone chan struct{}
@@ -95,22 +95,22 @@ type emulator struct {
 type Manager struct {
 	cfg *config.Config
 
-	mu          sync.Mutex
-	sessions    map[string]*session
-	artifacts   map[string]artifact
-	emu         *emulator
-	reaperOn    bool
-	closed      bool
+	mu        sync.Mutex
+	sessions  map[string]*session
+	artifacts map[string]artifact
+	emu       *emulator
+	reaperOn  bool
+	closed    bool
 
 	bootSem  chan struct{}
 	frameSem chan struct{}
 
-	cacheMu    sync.Mutex
-	frameData  []byte
-	frameW     int
-	frameH     int
+	cacheMu     sync.Mutex
+	frameData   []byte
+	frameW      int
+	frameH      int
 	frameSerial string
-	frameTime  time.Time
+	frameTime   time.Time
 }
 
 func New(cfg *config.Config) *Manager {
@@ -757,18 +757,6 @@ func (m *Manager) Close() {
 }
 
 func (m *Manager) ReleaseForRun(projectID, runID string) {
-	m.mu.Lock()
-	s := m.sessions[projectID]
-	m.mu.Unlock()
-	if s == nil {
-		return
-	}
-	s.mu.Lock()
-	sessionRun := s.runID
-	s.mu.Unlock()
-	if sessionRun != "" && runID != "" && sessionRun != runID {
-		return
-	}
 	m.Stop(projectID)
 }
 
@@ -1108,9 +1096,7 @@ func (m *Manager) attachSessionToEmu(s *session, emu *emulator) {
 	s.kvm = kvm
 	s.acceleration = accel
 	s.ramMB = ram
-	if pid > 0 {
-		s.pid = pid
-	}
+	s.pid = pid
 	if avd != "" {
 		s.avd = avd
 	}
@@ -1507,10 +1493,11 @@ func (m *Manager) Screenshot(ctx context.Context, projectID, token string) (stri
 	if err != nil {
 		return "", err
 	}
-	dir := filepath.Join(absPathClean(m.cfg.ConfigDir), "android", "screenshots")
-	if dir == filepath.Join("", "android", "screenshots") || m.cfg.ConfigDir == "" {
-		dir = filepath.Join(os.TempDir(), "ks-agent-android-screenshots")
+	base := strings.TrimSpace(m.cfg.ConfigDir)
+	if base == "" {
+		base = filepath.Join(os.TempDir(), "ks-agent")
 	}
+	dir := filepath.Join(absPathClean(base), "android", "screenshots")
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return "", apperr.BadRequest("cannot create screenshot directory: %v", err)
 	}
@@ -1548,46 +1535,46 @@ type Input struct {
 }
 
 var keyAllowlist = map[string]string{
-	"back":       "KEYCODE_BACK",
-	"home":       "KEYCODE_HOME",
-	"recents":    "KEYCODE_APP_SWITCH",
-	"recent":     "KEYCODE_APP_SWITCH",
-	"app_switch": "KEYCODE_APP_SWITCH",
-	"appswitch":  "KEYCODE_APP_SWITCH",
-	"enter":      "KEYCODE_ENTER",
-	"del":        "KEYCODE_DEL",
-	"delete":     "KEYCODE_DEL",
-	"backspace":  "KEYCODE_DEL",
-	"tab":        "KEYCODE_TAB",
-	"escape":     "KEYCODE_ESCAPE",
-	"esc":        "KEYCODE_ESCAPE",
-	"space":      "KEYCODE_SPACE",
-	"up":         "KEYCODE_DPAD_UP",
-	"down":       "KEYCODE_DPAD_DOWN",
-	"left":       "KEYCODE_DPAD_LEFT",
-	"right":      "KEYCODE_DPAD_RIGHT",
-	"power":      "KEYCODE_POWER",
-	"menu":       "KEYCODE_MENU",
-	"volume_up":  "KEYCODE_VOLUME_UP",
-	"volumeup":   "KEYCODE_VOLUME_UP",
-	"volume_down": "KEYCODE_VOLUME_DOWN",
-	"volumedown": "KEYCODE_VOLUME_DOWN",
-	"mute":       "KEYCODE_VOLUME_MUTE",
-	"page_up":    "KEYCODE_PAGE_UP",
-	"page_down":  "KEYCODE_PAGE_DOWN",
-	"move_home":  "KEYCODE_MOVE_HOME",
-	"move_end":   "KEYCODE_MOVE_END",
-	"keycode_back": "KEYCODE_BACK",
-	"keycode_home": "KEYCODE_HOME",
+	"back":               "KEYCODE_BACK",
+	"home":               "KEYCODE_HOME",
+	"recents":            "KEYCODE_APP_SWITCH",
+	"recent":             "KEYCODE_APP_SWITCH",
+	"app_switch":         "KEYCODE_APP_SWITCH",
+	"appswitch":          "KEYCODE_APP_SWITCH",
+	"enter":              "KEYCODE_ENTER",
+	"del":                "KEYCODE_DEL",
+	"delete":             "KEYCODE_DEL",
+	"backspace":          "KEYCODE_DEL",
+	"tab":                "KEYCODE_TAB",
+	"escape":             "KEYCODE_ESCAPE",
+	"esc":                "KEYCODE_ESCAPE",
+	"space":              "KEYCODE_SPACE",
+	"up":                 "KEYCODE_DPAD_UP",
+	"down":               "KEYCODE_DPAD_DOWN",
+	"left":               "KEYCODE_DPAD_LEFT",
+	"right":              "KEYCODE_DPAD_RIGHT",
+	"power":              "KEYCODE_POWER",
+	"menu":               "KEYCODE_MENU",
+	"volume_up":          "KEYCODE_VOLUME_UP",
+	"volumeup":           "KEYCODE_VOLUME_UP",
+	"volume_down":        "KEYCODE_VOLUME_DOWN",
+	"volumedown":         "KEYCODE_VOLUME_DOWN",
+	"mute":               "KEYCODE_VOLUME_MUTE",
+	"page_up":            "KEYCODE_PAGE_UP",
+	"page_down":          "KEYCODE_PAGE_DOWN",
+	"move_home":          "KEYCODE_MOVE_HOME",
+	"move_end":           "KEYCODE_MOVE_END",
+	"keycode_back":       "KEYCODE_BACK",
+	"keycode_home":       "KEYCODE_HOME",
 	"keycode_app_switch": "KEYCODE_APP_SWITCH",
-	"keycode_enter": "KEYCODE_ENTER",
-	"keycode_del": "KEYCODE_DEL",
-	"keycode_tab": "KEYCODE_TAB",
-	"keycode_escape": "KEYCODE_ESCAPE",
-	"keycode_space": "KEYCODE_SPACE",
-	"keycode_dpad_up": "KEYCODE_DPAD_UP",
-	"keycode_dpad_down": "KEYCODE_DPAD_DOWN",
-	"keycode_dpad_left": "KEYCODE_DPAD_LEFT",
+	"keycode_enter":      "KEYCODE_ENTER",
+	"keycode_del":        "KEYCODE_DEL",
+	"keycode_tab":        "KEYCODE_TAB",
+	"keycode_escape":     "KEYCODE_ESCAPE",
+	"keycode_space":      "KEYCODE_SPACE",
+	"keycode_dpad_up":    "KEYCODE_DPAD_UP",
+	"keycode_dpad_down":  "KEYCODE_DPAD_DOWN",
+	"keycode_dpad_left":  "KEYCODE_DPAD_LEFT",
 	"keycode_dpad_right": "KEYCODE_DPAD_RIGHT",
 }
 
@@ -1609,9 +1596,6 @@ func (s *session) bounds() (int, int) {
 	}
 	if h <= 0 {
 		h = 1280
-	}
-	if s.rotation%2 != 0 {
-		return h, w
 	}
 	return w, h
 }
@@ -1704,7 +1688,7 @@ func (m *Manager) Input(projectID, token string, in Input) error {
 		if next < 0 || next > 3 {
 			return apperr.BadRequest("rotation must be between 0 and 3")
 		}
-		remote = fmt.Sprintf("settings put system accelerometer_rotation 0; settings put system user_rotation %d; wm user-rotation lock %d", next, next)
+		remote = fmt.Sprintf("settings put system accelerometer_rotation 0; settings put system user_rotation %d; wm user-rotation lock %d >/dev/null 2>&1 || true", next, next)
 		out, err := runADBTimeout(sCtx, 20*time.Second, info, "-s", serial, "shell", remote)
 		if err != nil {
 			if sCtx.Err() != nil {
@@ -1713,8 +1697,10 @@ func (m *Manager) Input(projectID, token string, in Input) error {
 			return apperr.BadRequest("failed to rotate Android display: %v%s", err, formatTail(out, 500))
 		}
 		s.mu.Lock()
+		if (rotation % 2) != (next % 2) {
+			s.width, s.height = s.height, s.width
+		}
 		s.rotation = next
-		s.width, s.height = s.boundsLockedSwap(next)
 		s.lastActive = time.Now()
 		s.mu.Unlock()
 		return nil
@@ -1731,24 +1717,4 @@ func (m *Manager) Input(projectID, token string, in Input) error {
 	s.lastActive = time.Now()
 	s.mu.Unlock()
 	return nil
-}
-
-// boundsLockedSwap keeps width/height aligned with the new rotation state while
-// the caller holds s.mu. The stored width/height are physical portrait dims.
-func (s *session) boundsLockedSwap(newRotation int) (int, int) {
-	// When the rotation parity changes relative to the stored dimensions, swap
-	// the stored dimensions so bounds() continues to return the visible size.
-	oldPortrait := s.rotation%2 == 0
-	newPortrait := newRotation%2 == 0
-	w, h := s.width, s.height
-	if w <= 0 {
-		w = 720
-	}
-	if h <= 0 {
-		h = 1280
-	}
-	if oldPortrait != newPortrait {
-		return h, w
-	}
-	return w, h
 }

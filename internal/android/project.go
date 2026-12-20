@@ -49,6 +49,11 @@ var excludedAndroidDirs = map[string]bool{
 	".next": true, ".nuxt": true, ".venv": true, "venv": true,
 }
 
+func fileExists(path string) bool {
+	st, err := os.Stat(path)
+	return err == nil && !st.IsDir()
+}
+
 func absPathClean(value string) string {
 	value = strings.TrimSpace(value)
 	if value == "" {
