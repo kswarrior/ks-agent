@@ -3477,7 +3477,9 @@ code {
 
 .subagent-page-task {
   margin: 0;
+  max-height: 420px;
   padding: 10px 12px;
+  overflow-y: auto;
   border: 1px solid var(--line);
   border-radius: 10px;
   background: var(--bg-soft);
@@ -3500,6 +3502,49 @@ code {
   border: 1px solid var(--line);
   border-radius: 10px;
   background: var(--bg-soft);
+}
+
+.subagent-page-section .tool-output-head {
+  margin: 0;
+}
+
+.subagent-section-copy {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex: none;
+  padding: 3px 7px;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 10.5px;
+  line-height: 1.4;
+  cursor: pointer;
+  transition:
+    color 0.15s ease,
+    background 0.15s ease,
+    border-color 0.15s ease;
+}
+
+.subagent-section-copy:hover:not(:disabled) {
+  border-color: var(--line);
+  background: var(--bg-hover);
+  color: var(--text);
+}
+
+.subagent-section-copy.copied {
+  color: var(--green);
+}
+
+.subagent-section-copy:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.subagent-section-copy svg {
+  width: 13px;
+  height: 13px;
 }
 
 @media (max-width: 900px) {

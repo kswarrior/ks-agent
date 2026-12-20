@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent } from 'react'
 import * as api from '../api'
+import { copyText } from '../clipboard'
 import type {
   Chat,
   ChatExtensionsState,
@@ -643,6 +644,57 @@ function DelegateCard({
   )
 }
 
+function SubagentCopyIcon() {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <rect x="9" y="9" width="11" height="11" rx="2" />
+      <path d="M5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1" />
+    </svg>
+  )
+}
+
+function SubagentCheckIcon() {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="m5 12 4 4L19 6" />
+    </svg>
+  )
+}
+
+function SubagentCopyButton({ text, label }: { text: string; label: string }) {
+  const [copied, setCopied] = useState(false)
+  const timer = useRef<number | null>(null)
+  useEffect(() => {
+    return () => {
+      if (timer.current !== null) window.clearTimeout(timer.current)
+    }
+  }, [])
+  const copy = async () => {
+    if (!text) return
+    try {
+      await copyText(text)
+      setCopied(true)
+      if (timer.current !== null) window.clearTimeout(timer.current)
+      timer.current = window.setTimeout(() => setCopied(false), 1600)
+    } catch {
+      setCopied(false)
+    }
+  }
+  return (
+    <button
+      type="button"
+      className={`subagent-section-copy ${copied ? 'copied' : ''}`}
+      onClick={() => void copy()}
+      disabled={!text}
+      aria-label={copied ? 'Copied to clipboard' : label}
+      title={copied ? 'Copied' : label}
+    >
+      {copied ? <SubagentCheckIcon /> : <SubagentCopyIcon />}
+      <span>{copied ? 'Copied' : 'Copy'}</span>
+    </button>
+  )
+}
+
 function SubagentSummaryPage({
   role,
   status,
@@ -868,7 +920,10 @@ function SubagentPage({
         </div>
 
         <div className="subagent-page-section">
-          <div className="tool-label">task</div>
+          <div className="tool-output-head">
+            <div className="tool-label">task</div>
+            <SubagentCopyButton text={task} label="Copy task" />
+          </div>
           <pre className="subagent-page-task">{task || '(empty)'}</pre>
         </div>
 
@@ -895,7 +950,10 @@ function SubagentPage({
         )}
 
         <div className="subagent-page-section">
-          <div className="tool-label">final report</div>
+          <div className="tool-output-head">
+            <div className="tool-label">final report</div>
+            <SubagentCopyButton text={report} label="Copy final report" />
+          </div>
           {report ? (
             <div className="tool-markdown subagent-page-report">
               <Markdown text={report} />
