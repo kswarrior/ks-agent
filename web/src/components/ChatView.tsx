@@ -552,9 +552,15 @@ function DelegateCard({
       ? record && record.maxSteps > 0
         ? `step ${record.steps}/${record.maxSteps}`
         : 'working'
-      : status === 'done'
-        ? 'complete'
-        : 'failed'
+      : ''
+  const durationLabel = record?.durationMs ? formatDuration(record.durationMs) : ''
+  const stepsLabel =
+    record && record.steps > 0 ? `${record.steps} ${record.steps === 1 ? 'step' : 'steps'}` : ''
+  const metaItems = [
+    modelLabel ? { key: 'model', label: modelLabel, title: modelLabel } : null,
+    durationLabel ? { key: 'duration', label: durationLabel, title: 'Time taken' } : null,
+    stepsLabel ? { key: 'steps', label: stepsLabel, title: 'Steps' } : null
+  ].filter((item): item is { key: string; label: string; title: string } => item !== null)
   return (
     <div
       className={`subagent-card ${status} delegate-card`}
@@ -571,18 +577,22 @@ function DelegateCard({
     >
       <div className="subagent-head">
         <span className={`subagent-role ${role}`}>{subagentRoleLabel(role)}</span>
-        <span className="subagent-task" title={task}>
-          {task}
-        </span>
-        {modelLabel && (
-          <span className="subagent-model" title={modelLabel}>
-            {modelLabel}
-          </span>
-        )}
         {status === 'running' && (
           <span className="subagent-status">{statusLabel}</span>
         )}
       </div>
+      <div className="subagent-task" title={task}>
+        {task}
+      </div>
+      {metaItems.length > 0 && (
+        <div className="subagent-meta">
+          {metaItems.map((item) => (
+            <span className="subagent-meta-item" key={item.key} title={item.title}>
+              {item.label}
+            </span>
+          ))}
+        </div>
+      )}
       {status === 'running' && record?.content.trim() && (
         <div className="subagent-body">
           <Markdown text={record.content} />

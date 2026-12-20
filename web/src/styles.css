@@ -3193,6 +3193,7 @@ code {
 .subagent-head {
   display: flex;
   align-items: center;
+  justify-content: space-between;
   gap: 8px;
   min-width: 0;
 }
@@ -3207,8 +3208,8 @@ code {
 }
 
 .subagent-task {
-  flex: 1;
   min-width: 0;
+  margin-top: 6px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -3216,17 +3217,31 @@ code {
   font-size: 12px;
 }
 
-.subagent-model {
-  flex: none;
-  max-width: 120px;
+.subagent-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 5px;
+  color: var(--muted);
+  font-size: 10.5px;
+}
+
+.subagent-meta-item {
+  display: inline-flex;
+  align-items: center;
+  min-width: 0;
+  max-width: 220px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  padding: 1px 6px;
-  border: 1px solid var(--line);
-  border-radius: 5px;
-  color: var(--muted);
-  font-size: 10px;
+}
+
+.subagent-meta-item + .subagent-meta-item::before {
+  content: '|';
+  flex: none;
+  margin-right: 6px;
+  opacity: 0.45;
 }
 
 .subagent-status {
