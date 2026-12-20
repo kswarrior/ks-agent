@@ -148,7 +148,11 @@ export default function App() {
   const [deleteSummaryTarget, setDeleteSummaryTarget] = useState(false)
 
   const activeChatIdRef = useRef<string | null>(null)
+  const runModeRef = useRef<RunModeOptions | null>(null)
   const chatExtensionsSeq = useRef(0)
+  const rememberRunMode = useCallback((mode: RunModeOptions) => {
+    runModeRef.current = mode
+  }, [])
   const subscriptionRef = useRef<{ chatId: string; controller: AbortController; cancelled: boolean } | null>(null)
   const savedSelectionRef = useRef<{ projectId?: string; chatId?: string } | null>(null)
   const uiReadyRef = useRef(false)
@@ -1065,8 +1069,9 @@ export default function App() {
     }
   }
 
-  const send = async (content: string, runMode?: RunModeOptions) => {
+  const send = async (content: string, requestedRunMode?: RunModeOptions) => {
     if (!activeChat || !modelId || streaming) return
+    const runMode = requestedRunMode ?? runModeRef.current ?? undefined
     let overrides: api.BrowserRunOverrides | null = null
     let subagentModels: Record<string, api.SubagentModelPayload> | null = null
     let runModelId = modelId
@@ -1334,6 +1339,7 @@ export default function App() {
         failure={failure}
         retryStatus={retryStatus}
         onModelChange={setModelId}
+        onRunModeChange={rememberRunMode}
         onToggleChatExtension={toggleChatExtension}
         onSaveSummary={saveSummary}
         onGenerateSummary={generateSummary}
@@ -1376,7 +1382,7 @@ export default function App() {
             setPreviewOpen(false)
             setPreviewAutoStart(false)
           }}
-          onSend={send}
+          onSend={(content) => void send(content)}
         />
       )}
 

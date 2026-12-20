@@ -533,7 +533,7 @@ export function PreviewWindow({
   const askAiToStart = () => {
     if (!chatId || !modelId || streaming) return
     onSend(
-      'Start the web app for a live preview. Use the preview_app tool so the preview window shows it. Detect the dev command, folder and port first if needed.'
+      'Start the web app for a live preview and show it in the preview window. Detect the dev command, folder and port first if needed. In Delegator mode, delegate this to a preview subagent.'
     )
   }
 

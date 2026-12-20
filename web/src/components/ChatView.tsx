@@ -120,6 +120,45 @@ function loadRunModeOptions(): RunModeOptions {
   }
 }
 
+function normalizeRunModeOptions(runMode: RunModeOptions, models: ModelEntry[]): RunModeOptions {
+  const subagentModels = { ...DEFAULT_SUBAGENT_MODELS, ...runMode.subagentModels }
+  let singleAgentModelId = runMode.singleAgentModelId ?? ''
+  if (models.length > 0) {
+    const known = new Set(models.map((model) => model.id))
+    for (const role of SUBAGENT_ROLES) {
+      if (subagentModels[role] && !known.has(subagentModels[role])) {
+        subagentModels[role] = ''
+      }
+    }
+    if (singleAgentModelId && !known.has(singleAgentModelId)) {
+      singleAgentModelId = ''
+    }
+  }
+  const multi = runMode.mode === 'multi'
+  const mainMaxSteps =
+    Number.isFinite(runMode.mainMaxSteps) && runMode.mainMaxSteps > 0
+      ? Math.floor(runMode.mainMaxSteps)
+      : 0
+  const subagentMaxSteps =
+    Number.isFinite(runMode.subagentMaxSteps) && runMode.subagentMaxSteps > 0
+      ? Math.floor(runMode.subagentMaxSteps)
+      : 0
+  const subagentMaxParallel =
+    Number.isFinite(runMode.subagentMaxParallel) && runMode.subagentMaxParallel > 0
+      ? Math.floor(runMode.subagentMaxParallel)
+      : 5
+  return {
+    ...runMode,
+    parallelSubagents: multi ? runMode.parallelSubagents : false,
+    delegator: multi ? runMode.delegator : false,
+    singleAgentModelId,
+    subagentModels,
+    mainMaxSteps,
+    subagentMaxSteps,
+    subagentMaxParallel
+  }
+}
+
 function subagentRoleLabel(role: string): string {
   switch (role) {
     case 'explore':
@@ -1502,6 +1541,7 @@ export function ChatView({
   failure,
   retryStatus,
   onModelChange,
+  onRunModeChange,
   onToggleChatExtension,
   onSaveSummary,
   onGenerateSummary,
@@ -1538,6 +1578,7 @@ export function ChatView({
   failure: FailureInfo | null
   retryStatus: RetryStatus | null
   onModelChange: (id: string) => void
+  onRunModeChange: (mode: RunModeOptions) => void
   onToggleChatExtension: (kind: ExtensionKind, name: string, enabled: boolean) => Promise<void>
   onSaveSummary: (text: string) => Promise<void>
   onGenerateSummary: (options?: { stopRun?: boolean }) => Promise<void>
@@ -1913,44 +1954,14 @@ export function ChatView({
     }
   }, [subagentPageCallId, messages, toolResults, recordsByParentCallId, live])
 
-  const effectiveRunMode = useMemo(() => {
-    const subagentModels = { ...DEFAULT_SUBAGENT_MODELS, ...runMode.subagentModels }
-    let singleAgentModelId = runMode.singleAgentModelId ?? ''
-    if (models.length > 0) {
-      const known = new Set(models.map((model) => model.id))
-      for (const role of SUBAGENT_ROLES) {
-        if (subagentModels[role] && !known.has(subagentModels[role])) {
-          subagentModels[role] = ''
-        }
-      }
-      if (singleAgentModelId && !known.has(singleAgentModelId)) {
-        singleAgentModelId = ''
-      }
-    }
-    const multi = runMode.mode === 'multi'
-    const mainMaxSteps =
-      Number.isFinite(runMode.mainMaxSteps) && runMode.mainMaxSteps > 0
-        ? Math.floor(runMode.mainMaxSteps)
-        : 0
-    const subagentMaxSteps =
-      Number.isFinite(runMode.subagentMaxSteps) && runMode.subagentMaxSteps > 0
-        ? Math.floor(runMode.subagentMaxSteps)
-        : 0
-    const subagentMaxParallel =
-      Number.isFinite(runMode.subagentMaxParallel) && runMode.subagentMaxParallel > 0
-        ? Math.floor(runMode.subagentMaxParallel)
-        : 5
-    return {
-      ...runMode,
-      parallelSubagents: multi ? runMode.parallelSubagents : false,
-      delegator: multi ? runMode.delegator : false,
-      singleAgentModelId,
-      subagentModels,
-      mainMaxSteps,
-      subagentMaxSteps,
-      subagentMaxParallel
-    }
-  }, [runMode, models])
+  const effectiveRunMode = useMemo(
+    () => normalizeRunModeOptions(runMode, models),
+    [runMode, models]
+  )
+
+  useEffect(() => {
+    onRunModeChange(effectiveRunMode)
+  }, [effectiveRunMode, onRunModeChange])
 
   const contextWindow = models.find((model) => model.id === modelId)?.contextWindow ?? DEFAULT_CONTEXT_WINDOW
   const contextTokens = useMemo(
@@ -2115,11 +2126,9 @@ export function ChatView({
   }
 
   const changeRunMode = (next: RunModeOptions) => {
-    const normalized =
-      next.mode === 'multi'
-        ? next
-        : { ...next, parallelSubagents: false, delegator: false }
+    const normalized = normalizeRunModeOptions(next, models)
     setRunMode(normalized)
+    onRunModeChange(normalized)
     try {
       window.localStorage.setItem('ks.agentMode', normalized.mode)
       window.localStorage.setItem('ks.parallelSubagents', String(normalized.parallelSubagents))
