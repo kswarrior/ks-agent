@@ -259,6 +259,7 @@ function buildRunReportEntry({
   const mutatingTool = calls.some((call) => MUTATING_TOOL_NAMES.has(call.function.name))
   const gitWork = calls.some((call) => GIT_WORK_TOOL_NAMES.has(call.function.name))
   const usedPreview = calls.some((call) => PREVIEW_TOOL_NAMES.has(call.function.name))
+  const usedAndroid = calls.some((call) => ANDROID_TOOL_NAMES.has(call.function.name))
   const shellCommands = calls
     .filter((call) => call.function.name === 'run_shell')
     .map((call) => argsString(parseToolArgs(call.function.arguments), 'command'))
@@ -291,7 +292,9 @@ function buildRunReportEntry({
         (override?.recheck ?? (changes.length > 0 || mutatingTool || gitWork || ranShellWork)),
       canPreview:
         kind === 'task' &&
-        (override?.preview ?? (usedPreview || startedDevServer || hasPreviewableChanges))
+        (override?.preview ??
+          ((usedPreview || startedDevServer || hasPreviewableChanges) &&
+            !(usedAndroid && !usedPreview && !startedDevServer && !hasPreviewableChanges)))
     },
     finalMessageId: finalMessage.id,
     userMessageId: taskMessage.id,
