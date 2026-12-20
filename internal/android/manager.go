@@ -997,6 +997,7 @@ func (m *Manager) ensureEmulator(ctx context.Context, s *session, logf func(stri
 	if err := m.checkSessionAlive(s); err != nil {
 		return err
 	}
+	m.setStage(s, "starting", "starting Android emulator")
 	s.mu.Lock()
 	s.sdkRoot = info.Root
 	s.avd = info.AVDName
@@ -1092,6 +1093,7 @@ func (m *Manager) ensureEmulator(ctx context.Context, s *session, logf func(stri
 	}
 	s.mu.Unlock()
 	logf(fmt.Sprintf("Starting Android emulator %s (%d MB RAM, %d cores, %s)", info.AVDName, ramMB, cores, accelLabel))
+	m.setStage(s, "starting", "booting Android emulator")
 	serial, err := m.waitForBoot(ctx, s, emu, info, before, logf)
 	if err != nil {
 		m.removeEmu(emu)
@@ -1211,6 +1213,7 @@ func (m *Manager) waitForBoot(ctx context.Context, s *session, emu *emulator, in
 				s.mu.Lock()
 				s.serial = serial
 				s.mu.Unlock()
+				m.setStage(s, "starting", "waiting for Android boot")
 				logf("Waiting for Android emulator " + serial + " to finish booting")
 			}
 		}
@@ -1229,7 +1232,9 @@ func (m *Manager) waitForBoot(ctx context.Context, s *session, emu *emulator, in
 		}
 		if time.Since(lastProgress) >= 30*time.Second {
 			lastProgress = time.Now()
-			logf(fmt.Sprintf("Still booting Android emulator (%ds elapsed)...", int(time.Since(started).Seconds())))
+			elapsed := int(time.Since(started).Seconds())
+			logf(fmt.Sprintf("Still booting Android emulator (%ds elapsed)...", elapsed))
+			m.setStage(s, "starting", fmt.Sprintf("booting Android emulator (%ds elapsed)", elapsed))
 		}
 		select {
 		case <-ctx.Done():
