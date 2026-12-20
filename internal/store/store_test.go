@@ -124,6 +124,103 @@ func TestDeletePromptMessagesRemovesOnlyThatTurnAndSummary(t *testing.T) {
 	}
 }
 
+func TestSubagentRecordsPersistToolsAndFinalizeRunning(t *testing.T) {
+	st := testStore(t)
+	project, err := st.CreateProject("demo", filepath.Join(st.cfg.Root, "demo"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	chat, err := st.CreateChat(project.ID, "New chat", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	completed := model.SubagentRecord{
+		ID:           "sub_done",
+		ChatID:       chat.ID,
+		RunID:        "run_1",
+		ParentCallID: "call_done",
+		Role:         "execute",
+		Task:         "fix the bug",
+		ModelID:      "model_1",
+		Status:       "done",
+		Summary:      "fixed",
+		Steps:        2,
+		MaxSteps:     5,
+		DurationMS:   1200,
+		Tools: []model.SubagentRecordTool{{
+			ID:         "tool_1",
+			Name:       "read_file",
+			Arguments:  `{"path":"a.go"}`,
+			Status:     "ok",
+			Output:     "package main",
+			DurationMS: 12,
+		}},
+		ContextTokens: 1000,
+		ContextWindow: 200000,
+		ContextSummary: &model.SubagentContextSummary{
+			Summary: "handoff", CoveredMessages: 2, TotalMessages: 4, UpdatedAt: 99,
+		},
+	}
+	if err := st.UpsertSubagentRecord(completed); err != nil {
+		t.Fatalf("upsert completed: %v", err)
+	}
+	stopped := model.SubagentRecord{
+		ID:           "sub_stopped",
+		ChatID:       chat.ID,
+		RunID:        "run_2",
+		ParentCallID: "call_stopped",
+		Role:         "explore",
+		Task:         "search",
+		Status:       "running",
+		Tools: []model.SubagentRecordTool{{
+			ID: "tool_2", Name: "grep", Arguments: `{"pattern":"x"}`, Status: "running",
+		}},
+		SummaryBusy: true,
+	}
+	if err := st.UpsertSubagentRecord(stopped); err != nil {
+		t.Fatalf("upsert stopped: %v", err)
+	}
+	records, err := st.ListSubagentRecords(chat.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(records) != 2 {
+		t.Fatalf("records = %d, want 2", len(records))
+	}
+	if records[0].ID != "sub_done" || len(records[0].Tools) != 1 || records[0].Tools[0].Output != "package main" {
+		t.Fatalf("completed record not persisted: %#v", records[0])
+	}
+	if records[0].ContextSummary == nil || records[0].ContextSummary.Summary != "handoff" {
+		t.Fatalf("context summary not persisted: %#v", records[0].ContextSummary)
+	}
+	if err := st.FailRunningSubagents(chat.ID, "run_2", "Cancelled"); err != nil {
+		t.Fatal(err)
+	}
+	records, err = st.ListSubagentRecords(chat.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if records[0].Status != "done" || records[0].Summary != "fixed" {
+		t.Fatalf("finished record was modified: %#v", records[0])
+	}
+	if records[1].Status != "error" || records[1].Summary != "Cancelled" {
+		t.Fatalf("stopped record not finalized: %#v", records[1])
+	}
+	if records[1].Tools[0].Status != "error" || records[1].SummaryBusy {
+		t.Fatalf("stopped tool not finalized: %#v", records[1])
+	}
+	if err := st.DeleteChat(chat.ID); err != nil {
+		t.Fatal(err)
+	}
+	records, err = st.ListSubagentRecords(chat.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(records) != 0 {
+		t.Fatalf("subagent records survived chat delete: %#v", records)
+	}
+}
+
 func strPtr(value string) *string { return &value }
 
 func TestProvidersModelsAndKnowledge(t *testing.T) {
