@@ -774,12 +774,17 @@ function SubagentPage({
   const report = record?.summary.trim() || delegateReportText(output)
   const tools = record?.tools ?? []
   const steps = record?.steps ?? 0
+  const modelContextWindow = modelId
+    ? models.find((model) => model.id === modelId)?.contextWindow
+    : undefined
   const contextWindow =
     record?.contextWindow && record.contextWindow > 0
       ? record.contextWindow
-      : (modelId ? models.find((model) => model.id === modelId)?.contextWindow : undefined) ??
-        defaultContextWindow ??
-        DEFAULT_CONTEXT_WINDOW
+      : modelContextWindow && modelContextWindow > 0
+        ? modelContextWindow
+        : defaultContextWindow > 0
+          ? defaultContextWindow
+          : DEFAULT_CONTEXT_WINDOW
   const contextTokens =
     typeof record?.contextTokens === 'number' && record.contextTokens > 0
       ? record.contextTokens
