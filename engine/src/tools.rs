@@ -240,6 +240,28 @@ pub fn defs() -> Vec<Value> {
         }),
         &["port"],
     ));
+    out.push(tool(
+        "android_preview",
+        "Build the project's Android app with Gradle (assembleDebug), start or reuse the real Android emulator, install and launch the APK, and stream the live device screen into the Android Preview window. Default action auto launches an Android Gradle project or starts the emulator home screen when no Android project is detected. Use start/open (emulator only), build (APK only), install, restart, status, stop (releases emulator RAM), screenshot, or input actions tap/swipe/text/key/back/home/recents/rotate. Coordinates are screen pixels.",
+        json!({
+            "action":{"type":"string","enum":["auto","launch","run","start","open","build","install","restart","status","stop","screenshot","input","tap","swipe","text","key","back","home","recents","rotate"]},
+            "module":{"type":"string"},
+            "apk":{"type":"string"},
+            "package":{"type":"string"},
+            "activity":{"type":"string"},
+            "reuse":{"type":"boolean"},
+            "type":{"type":"string"},
+            "x":{"type":"integer"},
+            "y":{"type":"integer"},
+            "x2":{"type":"integer"},
+            "y2":{"type":"integer"},
+            "durationMs":{"type":"integer"},
+            "text":{"type":"string"},
+            "key":{"type":"string"},
+            "rotation":{"type":"integer"}
+        }),
+        &[],
+    ));
     out.push(tool("update_plan", "Create or replace plan.md with a short checklist of high-level phases.", json!({
         "title":{"type":"string"},"steps":{"type":"array","items":{"type":"object","properties":{
             "text":{"type":"string"},"done":{"type":"boolean"}},"required":["text"]}}
@@ -377,6 +399,7 @@ pub async fn execute(
             | "lsp_diagnostics"
             | "preview_app"
             | "open_preview"
+            | "android_preview"
     ) || name.starts_with("mcp_");
     if delegated {
         return remote_tool(engine, ctx, name, args, cancel).await;

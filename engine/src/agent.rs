@@ -984,6 +984,7 @@ fn role_allows_tool(role: &str, name: &str) -> bool {
                     | "git_pull"
                     | "webfetch"
                     | "websearch"
+                    | "android_preview"
             ) || name.starts_with("mcp_")
         }
         "debug" => {
@@ -1008,6 +1009,7 @@ fn role_allows_tool(role: &str, name: &str) -> bool {
                     | "open_preview"
                     | "webfetch"
                     | "websearch"
+                    | "android_preview"
             ) || name.starts_with("mcp_")
         }
         "test" => {
@@ -1023,6 +1025,7 @@ fn role_allows_tool(role: &str, name: &str) -> bool {
                     | "preview_app"
                     | "webfetch"
                     | "websearch"
+                    | "android_preview"
             ) || name.starts_with("mcp_")
         }
         "preview" => {
@@ -1038,6 +1041,7 @@ fn role_allows_tool(role: &str, name: &str) -> bool {
                     | "open_preview"
                     | "webfetch"
                     | "websearch"
+                    | "android_preview"
             ) || name.starts_with("mcp_")
         }
         "general" => {
@@ -1066,6 +1070,7 @@ fn role_allows_tool(role: &str, name: &str) -> bool {
                     | "websearch"
                     | "preview_app"
                     | "open_preview"
+                    | "android_preview"
             ) || name.starts_with("mcp_")
         }
         _ => false,
@@ -1118,6 +1123,7 @@ fn subagent_prompt(role: &str, params: &RunParams) -> String {
          - Never read or write outside the project. Never invent file contents, paths or command output.\n\
          - You cannot ask the user questions or create more subagents; make reasonable decisions and report assumptions.\n\
          - Batch related reads or independent tool calls into the same assistant turn whenever safe to conserve steps.\n\
+         - For Android apps, use android_preview to build the debug APK, start/reuse the real emulator, install/launch the app, inspect the live screen and interact (tap/swipe/text/key/back/home/recents/rotate); stop it when done to release emulator RAM.\n\
          - Keep the final report focused: status, findings or files changed, commands run, and exact errors if any.",
         params.project_path
     );
@@ -1158,7 +1164,7 @@ fn subagent_prompt(role: &str, params: &RunParams) -> String {
             format!(
                 "ROLE: PREVIEW & MATCH (live app verification).\n\
                  Verify that the running web app matches the user's requested behavior and requirements.\n\
-                 Workflow: start or inspect the preview with preview_app (start/status) or open_preview if the app is already running; read the preview URL and logs; use curl or webfetch against the preview URL to check pages, routes, status codes, rendered content and server errors; compare against the task requirements.\n\
+                 Workflow: start or inspect the preview with preview_app (start/status) or open_preview if the app is already running; read the preview URL and logs; use curl or webfetch against the preview URL to check pages, routes, status codes, rendered content and server errors; compare against the task requirements. For Android projects, start/build/install/launch with android_preview, inspect status/screenshot and interact with tap/swipe/text/key/back/home/recents/rotate actions to verify the UI and flows; stop the preview when done.\n\
                  {policy_text}\n\
                  Finish with: status (matches / fixed / mismatch), preview URL, checks performed, and any remaining mismatch."
             )
