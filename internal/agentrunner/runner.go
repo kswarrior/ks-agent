@@ -1025,14 +1025,12 @@ func (m *Manager) androidTool(ctx context.Context, p toolParams) (any, error) {
 		}
 		return model.ToolResult{OK: true, Output: "Screenshot saved: " + path}, nil
 	case "auto", "launch", "run":
-		if action == "auto" && opts.APK == "" && strings.TrimSpace(opts.Module) == "" {
-			if st := m.android.Status(project.ID, project.Path); !st.AndroidProject {
-				st, err := m.android.Start(project.ID, project.Path, p.RunID)
-				return androidResult("No Android Gradle project detected; started the Android emulator home screen.", st, err), nil
-			}
-		}
 		st, err := m.android.Launch(project.ID, project.Path, p.RunID, opts)
-		return androidResult("Android app built, installed and launched on the emulator.", st, err), nil
+		prefix := "Android app built, installed and launched on the emulator."
+		if err == nil && st.PackageName == "" && !st.AndroidProject {
+			prefix = "No Android Gradle project detected; started the Android emulator home screen."
+		}
+		return androidResult(prefix, st, err), nil
 	case "input", "tap", "swipe", "text", "key", "back", "home", "recents", "recent", "rotate":
 		token := m.android.Token(project.ID)
 		if token == "" {

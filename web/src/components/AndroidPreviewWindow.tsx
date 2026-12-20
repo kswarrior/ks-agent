@@ -536,8 +536,12 @@ export function AndroidPreviewWindow({
             Stop
           </button>
         ) : (
-          <button className="preview-link-btn" onClick={launch} disabled={busy}>
-            {busy ? 'Working…' : 'Relaunch'}
+          <button
+            className="preview-link-btn"
+            onClick={status?.androidProject ? launch : startEmulator}
+            disabled={busy}
+          >
+            {busy ? 'Working…' : status?.androidProject ? 'Relaunch' : 'Start emulator'}
           </button>
         )}
       </div>
@@ -563,7 +567,7 @@ export function AndroidPreviewWindow({
           </div>
         ) : (
           <div className="preview-setup android-setup">
-            {status && status.status !== 'stopped' ? (
+            {status && status.status !== 'stopped' && status.status !== 'error' ? (
               <div className="preview-starting">
                 <span className="preview-spinner" aria-hidden="true" />
                 <strong>{status.stage || 'Starting Android emulator…'}</strong>
@@ -588,7 +592,11 @@ export function AndroidPreviewWindow({
                 </div>
                 {status?.note && <p className="preview-note">{status.note}</p>}
                 <div className="preview-setup-actions">
-                  <button className="btn primary" onClick={launch} disabled={busy}>
+                  <button
+                    className="btn primary"
+                    onClick={status?.androidProject ? launch : startEmulator}
+                    disabled={busy}
+                  >
                     {busy ? 'Working…' : status?.androidProject ? 'Build & launch app' : 'Start emulator'}
                   </button>
                   {status?.androidProject && (
@@ -601,7 +609,9 @@ export function AndroidPreviewWindow({
                     onClick={() => {
                       if (!chatId || !modelId || streaming) return
                       onSend(
-                        'Build and launch the Android app for this project in the Android Preview window using the android_preview tool, then verify it on the live emulator screen.'
+                        status?.androidProject
+                          ? 'Build and launch the Android app for this project in the Android Preview window using the android_preview tool, then verify it on the live emulator screen.'
+                          : 'Start the Android emulator for this project in the Android Preview window using the android_preview tool with action "start", then verify the live emulator home screen.'
                       )
                     }}
                     disabled={!chatId || !modelId || streaming}

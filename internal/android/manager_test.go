@@ -2,7 +2,9 @@ package android
 
 import (
 	"bytes"
+	"context"
 	"encoding/binary"
+	"errors"
 	"image"
 	"image/color"
 	"image/png"
@@ -348,6 +350,57 @@ func TestSanitizeFilePart(t *testing.T) {
 	}
 	if got := sanitizeFilePart("///"); got != "project" {
 		t.Fatalf("sanitize = %q", got)
+	}
+}
+
+func TestHasExplicitLaunchTarget(t *testing.T) {
+	if hasExplicitLaunchTarget(LaunchOptions{}) {
+		t.Fatal("empty launch options should not be explicit")
+	}
+	if hasExplicitLaunchTarget(LaunchOptions{Reuse: true}) {
+		t.Fatal("reuse alone should not be explicit")
+	}
+	for _, opts := range []LaunchOptions{
+		{APK: "app.apk"},
+		{Module: "app"},
+		{Package: "com.example.app"},
+		{Activity: ".MainActivity"},
+	} {
+		if !hasExplicitLaunchTarget(opts) {
+			t.Fatalf("options %+v should be explicit", opts)
+		}
+	}
+}
+
+func TestLaunchSessionNonAndroidStartsEmulatorHome(t *testing.T) {
+	m := New(&config.Config{})
+	t.Cleanup(m.Close)
+	projectDir := t.TempDir()
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	s := &session{
+		projectID:      "proj",
+		projectPath:    projectDir,
+		status:         "stopped",
+		stage:          "idle",
+		androidProject: true,
+		ctx:            ctx,
+		cancel:         cancel,
+	}
+	err := m.launchSession(s, context.Background(), projectDir, LaunchOptions{})
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("expected canceled emulator start, got %v", err)
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.stage != "starting emulator" {
+		t.Fatalf("stage = %q, want starting emulator", s.stage)
+	}
+	if s.androidProject {
+		t.Fatal("androidProject should be false for a plain folder")
+	}
+	if strings.Contains(s.output.String(), "building APK") {
+		t.Fatalf("unexpected build attempt: %s", s.output.String())
 	}
 }
 
