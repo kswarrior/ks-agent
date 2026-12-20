@@ -3160,30 +3160,30 @@ code {
   position: relative;
   padding: 9px 10px;
   border: 0;
-  border-left: 2px solid var(--line-strong);
-  border-radius: 0;
+  border-bottom: 2px solid var(--line-strong);
+  border-radius: 0 0 25px 25px;
   background: transparent;
   overflow: hidden;
 }
 
 .subagent-card.running {
-  border-left-color: transparent;
+  border-bottom-color: transparent;
 }
 
 .subagent-card.running::before {
   content: '';
   position: absolute;
-  top: 0;
+  right: 0;
   bottom: 0;
   left: 0;
-  width: 2px;
+  height: 2px;
   background: linear-gradient(
-    180deg,
+    90deg,
     var(--amber) 0%,
     #ffe4a8 50%,
     var(--amber) 100%
   );
-  background-size: 100% 220%;
+  background-size: 220% 100%;
   box-shadow: 0 0 8px 1px rgba(240, 179, 91, 0.4);
   animation: subagent-border-breathe 1.25s ease-in-out infinite;
   pointer-events: none;
@@ -3192,21 +3192,21 @@ code {
 @keyframes subagent-border-breathe {
   0%,
   100% {
-    background-position: 50% 0%;
+    background-position: 0% 50%;
     box-shadow: 0 0 4px 0 rgba(240, 179, 91, 0.25);
   }
   50% {
-    background-position: 50% 100%;
+    background-position: 100% 50%;
     box-shadow: 0 0 12px 2px rgba(240, 179, 91, 0.65);
   }
 }
 
 .subagent-card.done {
-  border-left-color: var(--green);
+  border-bottom-color: var(--green);
 }
 
 .subagent-card.error {
-  border-left-color: var(--red);
+  border-bottom-color: var(--red);
 }
 
 .subagent-head {
