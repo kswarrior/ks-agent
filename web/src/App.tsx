@@ -911,16 +911,13 @@ export default function App() {
     let subagentModels: Record<string, api.SubagentModelPayload> | null = null
     let runModelId = modelId
     try {
-      const effectiveSingle =
-        runMode?.mode === 'single' && !runMode.parallelSubagents && !runMode.delegator
+      const effectiveSingle = runMode?.mode === 'single'
       if (effectiveSingle && runMode) {
         const single = runMode.singleAgentModelId?.trim()
         if (single && models.some((model) => model.id === single)) runModelId = single
       }
       overrides = providerStore.browserRunConfig(runModelId)
-      const usesSubagents =
-        !!runMode &&
-        (runMode.mode !== 'single' || runMode.parallelSubagents || runMode.delegator)
+      const usesSubagents = runMode?.mode === 'multi'
       if (usesSubagents && runMode.subagentModels) {
         const payload: Record<string, api.SubagentModelPayload> = {}
         const known = new Set(models.map((model) => model.id))

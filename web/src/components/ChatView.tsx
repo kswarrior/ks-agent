@@ -77,6 +77,8 @@ function loadRunModeOptions(): RunModeOptions {
       mode = 'multi'
       delegator = true
     }
+    // Parallel Subagents and Delegator are Multi-Agent options only.
+    if (parallelSubagents || delegator) mode = 'multi'
     return {
       mode,
       parallelSubagents,
@@ -1755,7 +1757,14 @@ export function ChatView({
         singleAgentModelId = ''
       }
     }
-    return { ...runMode, singleAgentModelId, subagentModels }
+    const multi = runMode.mode === 'multi'
+    return {
+      ...runMode,
+      parallelSubagents: multi ? runMode.parallelSubagents : false,
+      delegator: multi ? runMode.delegator : false,
+      singleAgentModelId,
+      subagentModels
+    }
   }, [runMode, models])
 
   const contextWindow = models.find((model) => model.id === modelId)?.contextWindow ?? DEFAULT_CONTEXT_WINDOW
@@ -1907,18 +1916,22 @@ export function ChatView({
   }
 
   const changeRunMode = (next: RunModeOptions) => {
-    setRunMode(next)
+    const normalized =
+      next.mode === 'multi'
+        ? next
+        : { ...next, parallelSubagents: false, delegator: false }
+    setRunMode(normalized)
     try {
-      window.localStorage.setItem('ks.agentMode', next.mode)
-      window.localStorage.setItem('ks.parallelSubagents', String(next.parallelSubagents))
-      window.localStorage.setItem('ks.delegator', String(next.delegator))
-      window.localStorage.setItem('ks.testFailurePolicy', next.testFailurePolicy)
-      window.localStorage.setItem('ks.previewMismatchPolicy', next.previewMismatchPolicy)
-      window.localStorage.setItem('ks.singleAgentModel', next.singleAgentModelId ?? '')
+      window.localStorage.setItem('ks.agentMode', normalized.mode)
+      window.localStorage.setItem('ks.parallelSubagents', String(normalized.parallelSubagents))
+      window.localStorage.setItem('ks.delegator', String(normalized.delegator))
+      window.localStorage.setItem('ks.testFailurePolicy', normalized.testFailurePolicy)
+      window.localStorage.setItem('ks.previewMismatchPolicy', normalized.previewMismatchPolicy)
+      window.localStorage.setItem('ks.singleAgentModel', normalized.singleAgentModelId ?? '')
       for (const role of SUBAGENT_ROLES) {
         window.localStorage.setItem(
           `ks.subagentModel.${role}`,
-          next.subagentModels?.[role] ?? ''
+          normalized.subagentModels?.[role] ?? ''
         )
       }
     } catch {
