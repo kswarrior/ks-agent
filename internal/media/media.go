@@ -173,7 +173,7 @@ func StripMarkers(text string) string {
 	if !stripped {
 		return text
 	}
-	return strings.TrimRight(strings.Join(kept, "\n"), "\n")
+	return strings.TrimRight(strings.Join(kept, "\n"), "\r\n")
 }
 
 // Handle dispatches one media tool call. root is the project root.

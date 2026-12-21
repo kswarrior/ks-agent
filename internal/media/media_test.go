@@ -142,16 +142,15 @@ func TestHandleOpenImageEmitsMarkerAndAnalyzeHonorsVisionCapability(t *testing.T
 }
 
 func TestVisionModelRequiresAudioForAudioAnalysis(t *testing.T) {
-	visionOnly := VisionModel{Name: "VisionOnly", ModelID: "v", Vision: true, Audio: false}
+	noop := func(context.Context, string, []map[string]any) (string, error) { return "ok", nil }
+	visionOnly := VisionModel{Name: "VisionOnly", ModelID: "v", Vision: true, Audio: false, Caller: noop}
 	if err := visionOnly.requireVision(); err != nil {
 		t.Fatalf("requireVision: %v", err)
 	}
 	if err := visionOnly.requireAudio(); err == nil || !strings.Contains(err.Error(), "does not have audio input") {
 		t.Fatalf("requireAudio error = %v", err)
 	}
-	full := VisionModel{Name: "Omni", ModelID: "omni", Vision: true, Audio: true, Caller: func(context.Context, string, []map[string]any) (string, error) {
-		return "", nil
-	}}
+	full := VisionModel{Name: "Omni", ModelID: "omni", Vision: true, Audio: true, Caller: noop}
 	if err := full.requireVision(); err != nil {
 		t.Fatalf("full requireVision: %v", err)
 	}
