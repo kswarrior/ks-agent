@@ -989,18 +989,17 @@ func (m *Manager) toolWaitForDownload(ctx context.Context, args map[string]any, 
 	downloadID := argString(args, "download_id")
 	urlContains := strings.ToLower(argString(args, "url_contains"))
 	filename := argString(args, "filename")
-	timeout := normalizeTimeout(args, "timeout_ms", 45000, 300000)
-	started := time.Now()
-	deadline := started.Add(timeout)
-	for {
-		if ctx.Err() != nil {
-			return nil, ctx.Err()
-		}
+	hasFilter := downloadID != "" || urlContains != "" || filename != ""
+	scan := func(skipBefore bool) *Download {
 		m.mu.Lock()
+		defer m.mu.Unlock()
 		var item *Download
 		for _, id := range m.downloadOrder {
 			d := m.downloads[id]
-			if d == nil || before[id] {
+			if d == nil {
+				continue
+			}
+			if skipBefore && before[id] {
 				continue
 			}
 			if downloadID != "" && d.ID != downloadID {
@@ -1018,20 +1017,38 @@ func (m *Manager) toolWaitForDownload(ctx context.Context, args map[string]any, 
 				break
 			}
 		}
-		m.mu.Unlock()
-		if item != nil {
-			return map[string]any{
-				"matched":    item.State == "completed",
-				"downloaded": item.State == "completed",
-				"id":         item.ID,
-				"url":        redactSecrets(item.URL),
-				"filename":   item.SuggestedFilename,
-				"path":       item.Path,
-				"state":      item.State,
-				"size":       item.ReceivedBytes,
-				"waitedMs":   time.Since(started).Milliseconds(),
-				"error":      item.Error,
-			}, nil
+		return item
+	}
+	report := func(item *Download, started time.Time) map[string]any {
+		return map[string]any{
+			"matched":    item.State == "completed",
+			"downloaded": item.State == "completed",
+			"id":         item.ID,
+			"url":        redactSecrets(item.URL),
+			"filename":   item.SuggestedFilename,
+			"path":       item.Path,
+			"state":      item.State,
+			"size":       item.ReceivedBytes,
+			"waitedMs":   time.Since(started).Milliseconds(),
+			"error":      item.Error,
+		}
+	}
+	timeout := normalizeTimeout(args, "timeout_ms", 45000, 300000)
+	started := time.Now()
+	// When a specific filter is given, an already-completed matching download
+	// satisfies the wait immediately.
+	if hasFilter {
+		if item := scan(false); item != nil {
+			return report(item, started), nil
+		}
+	}
+	deadline := started.Add(timeout)
+	for {
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		if item := scan(true); item != nil {
+			return report(item, started), nil
 		}
 		if time.Now().After(deadline) {
 			return map[string]any{
