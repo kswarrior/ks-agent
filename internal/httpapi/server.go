@@ -93,6 +93,7 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("PUT /api/projects/{id}/files/content", s.writeFile)
 	s.mux.HandleFunc("GET /api/projects/{id}/files/download", s.downloadFile)
 	s.mux.HandleFunc("POST /api/projects/{id}/files/upload", s.uploadFiles)
+	s.mux.HandleFunc("GET /api/projects/{id}/media", s.mediaFile)
 
 	s.mux.HandleFunc("GET /api/projects/{id}/git/status", s.gitStatus)
 	s.mux.HandleFunc("POST /api/projects/{id}/git/init", s.gitInit)
