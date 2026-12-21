@@ -369,7 +369,7 @@ func TestExtendedFilesVisual(t *testing.T) {
 	if int(toFloat(list["total"])) < 1 {
 		t.Fatalf("get_downloads empty: %#v", list)
 	}
-	waited := callTool(t, m, opts, "browser_wait_for_download", map[string]any{"filename": "ext-report.txt", "timeout_ms": 5000})
+	waited := callTool(t, m, opts, "browser_wait_for_download", map[string]any{"url_contains": "report.txt", "timeout_ms": 5000})
 	if waited["matched"] != true {
 		t.Fatalf("wait_for_download failed: %#v", waited)
 	}
