@@ -900,6 +900,24 @@ export function SettingsModal({
       setView('provider-picker')
       return
     }
+    if (view === 'add-model' || view === 'edit-model') {
+      setView(modelFormReturnView)
+      return
+    }
+    if (view === 'discover-models') {
+      setView(
+        discoverReturnView === 'edit-provider' && editingProviderId ? 'edit-provider' : 'list'
+      )
+      return
+    }
+    if (view === 'edit-provider') {
+      setEditingProviderId(null)
+      setClearProviderKey(false)
+      setModelsEndpoint('')
+      setDiscoveryAdapter('auto')
+      setProviderModelQuery('')
+      setManualModelId('')
+    }
     setView('list')
   }
 
