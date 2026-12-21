@@ -703,6 +703,42 @@ func (m *Manager) inspectField(ctx context.Context, t *tab, spec map[string]any)
 	return &info, nil
 }
 
+// inspectFormField inspects a field for browser_fill_form, allowing
+// checkboxes, radios and <select> elements in addition to text fields.
+func (m *Manager) inspectFormField(ctx context.Context, t *tab, spec map[string]any) (*fieldInspection, error) {
+	var info fieldInspection
+	if err := m.evalScript(ctx, t, map[string]any{"target": spec}, jsInspectField, &info); err != nil {
+		return nil, err
+	}
+	supported := info.Editable
+	if !supported && info.Field != nil {
+		tag, _ := info.Field["tag"].(string)
+		typ, _ := info.Field["type"].(string)
+		if tag == "select" || (tag == "input" && (typ == "checkbox" || typ == "radio")) {
+			supported = true
+		}
+	}
+	if !supported {
+		return nil, errors.New("target element is not a fillable form field (text input, textarea, contenteditable, select, checkbox, or radio)")
+	}
+	if info.Meta != nil {
+		if disabled, _ := info.Meta["disabled"].(bool); disabled {
+			return nil, errors.New("field is disabled")
+		}
+	}
+	if field := info.Field; field != nil {
+		if readOnly, _ := field["readOnly"].(bool); readOnly {
+			return nil, errors.New("field is read-only")
+		}
+		if tag, _ := field["tag"].(string); tag == "input" {
+			if typ, _ := field["type"].(string); typ == "file" {
+				return nil, errors.New("use browser_upload_file for file inputs")
+			}
+		}
+	}
+	return &info, nil
+}
+
 func fieldIsSensitive(info *fieldInspection) bool {
 	if info == nil {
 		return false
@@ -1208,7 +1244,7 @@ func (m *Manager) toolFillForm(ctx context.Context, args map[string]any, opts To
 	var sensitiveFields []string
 	for i, entry := range entries {
 		locator := locatorSpec(entry)
-		info, err := m.inspectField(ctx, t, locator)
+		info, err := m.inspectFormField(ctx, t, locator)
 		if err != nil {
 			return nil, fmt.Errorf("fields[%d]: %w", i, err)
 		}

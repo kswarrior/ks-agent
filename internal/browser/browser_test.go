@@ -735,7 +735,7 @@ func TestBrowserScreenshotsVisionTabsStorageAndSessions(t *testing.T) {
 	_ = cleared
 	callTool(t, m, opts, "browser_cookies_clear", map[string]any{})
 	restored := callTool(t, m, opts, "browser_session_restore", map[string]any{"name": "test-session"})
-	if restored["restored"] != true || int(toFloat(restored["cookiesSet"])) < 2 {
+	if restored["restored"] != true || int(toFloat(restored["cookiesRestored"])) < 2 {
 		t.Fatalf("session restore failed: %#v", restored)
 	}
 	if strings.Contains(fmt.Sprint(restored), "secret-cookie-value") {

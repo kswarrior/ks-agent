@@ -110,7 +110,10 @@ const __ks = (() => {
       try { list = Array.from(document.querySelectorAll(args.selector)); } catch (e) { throw new Error('Invalid selector: ' + args.selector); }
       const includeHidden = args.include_hidden === true || args.visible === false;
       const filtered = includeHidden ? list : list.filter(visible);
-      const pool = filtered.length ? filtered : (includeHidden ? list : []);
+      // An explicit CSS selector should still resolve hidden/zero-size elements
+      // (callers that require visibility, such as click, check meta.visible and
+      // report a precise error). Text/role locators remain visibility-filtered.
+      const pool = filtered.length ? filtered : list;
       const index = Number.isFinite(Number(args.index)) ? Number(args.index) : 0;
       el = pool[index] || null;
       if (!el) {
