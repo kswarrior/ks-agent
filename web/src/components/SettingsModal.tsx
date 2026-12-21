@@ -488,6 +488,7 @@ export function SettingsModal({
   const [selectedPresetId, setSelectedPresetId] = useState('custom')
   const [providerName, setProviderName] = useState('')
   const [baseUrl, setBaseUrl] = useState('')
+  const [modelsEndpoint, setModelsEndpoint] = useState('')
   const [apiKey, setApiKey] = useState('')
   const [clearProviderKey, setClearProviderKey] = useState(false)
   const [editingProviderId, setEditingProviderId] = useState<string | null>(null)
@@ -496,9 +497,16 @@ export function SettingsModal({
   const [modelId, setModelId] = useState('')
   const [modelContextWindow, setModelContextWindow] = useState(String(DEFAULT_CONTEXT_WINDOW))
   const [discoveryAdapter, setDiscoveryAdapter] = useState('auto')
+  const [providerModelQuery, setProviderModelQuery] = useState('')
   const [manualModelId, setManualModelId] = useState('')
   const [modelAdapter, setModelAdapter] = useState('auto')
   const [editingModelId, setEditingModelId] = useState<string | null>(null)
+  const [discoverProviderId, setDiscoverProviderId] = useState<string | null>(null)
+  const [discoverAdapter, setDiscoverAdapter] = useState('auto')
+  const [discoverModelSearch, setDiscoverModelSearch] = useState('')
+  const [discoverSelected, setDiscoverSelected] = useState<Set<string>>(() => new Set())
+  const [discoverNotice, setDiscoverNotice] = useState<string | null>(null)
+  const [discoverManualId, setDiscoverManualId] = useState('')
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [securityBusy, setSecurityBusy] = useState(false)
@@ -533,7 +541,8 @@ export function SettingsModal({
     baseUrl,
     apiKey,
     useStoredKey: Boolean(editingProviderId && !apiKey.trim() && !clearProviderKey),
-    adapter: discoveryAdapter
+    adapter: discoveryAdapter,
+    modelsEndpoint
   })
   const modelFormOpen = view === 'add-model' || view === 'edit-model'
   const modelFormProvider = providers.find((provider) => provider.id === providerId)
@@ -543,9 +552,31 @@ export function SettingsModal({
     baseUrl: modelFormProvider?.baseUrl ?? '',
     apiKey: '',
     useStoredKey: true,
-    adapter: modelAdapter
+    adapter: modelAdapter,
+    modelsEndpoint: modelFormProvider?.modelsEndpoint ?? ''
+  })
+  const discoverProvider = discoverProviderId
+    ? providers.find((provider) => provider.id === discoverProviderId) ?? null
+    : null
+  const discoverModelDiscovery = useProviderModelDiscovery({
+    enabled: view === 'discover-models' && Boolean(discoverProvider),
+    providerId: discoverProvider?.id ?? null,
+    baseUrl: discoverProvider?.baseUrl ?? '',
+    apiKey: '',
+    useStoredKey: true,
+    adapter: discoverAdapter,
+    modelsEndpoint: discoverProvider?.modelsEndpoint ?? ''
   })
   const providerDiscoveryState = providerDiscovery.state
+  const modelsEndpointValue = modelsEndpoint.trim()
+  const modelsEndpointValid = isValidModelsEndpoint(modelsEndpoint)
+  const providerModelQueryValue = providerModelQuery.trim().toLowerCase()
+  const filteredProviderDiscoveredModels = providerModelQueryValue
+    ? providerDiscoveryState.models.filter((model) => {
+        const haystack = `${model.id} ${model.name ?? ''}`.toLowerCase()
+        return haystack.includes(providerModelQueryValue)
+      })
+    : providerDiscoveryState.models
   const showManualModelField = isValidHttpUrl(baseUrl)
   const manualModelIdValue = manualModelId.trim()
   const manualModelIdTooLong = showManualModelField && manualModelIdValue.length > 500
@@ -566,6 +597,30 @@ export function SettingsModal({
     discoveredModelOptions.some((option) => option.value === modelId)
       ? modelId
       : ''
+
+  const discoverState = discoverModelDiscovery.state
+  const discoverModelList = discoverState.status === 'success' ? discoverState.models : []
+  const discoverAddedIds = new Set(
+    models
+      .filter((model) => model.providerId === discoverProvider?.id)
+      .map((model) => model.modelId)
+  )
+  const discoverSelectableModels = discoverModelList.filter((model) => !discoverAddedIds.has(model.id))
+  const discoverAddedCount = discoverModelList.filter((model) => discoverAddedIds.has(model.id)).length
+  const discoverSelectableIds = new Set(discoverSelectableModels.map((model) => model.id))
+  const effectiveDiscoverSelected = new Set(
+    [...discoverSelected].filter((modelIdValue) => discoverSelectableIds.has(modelIdValue))
+  )
+  const discoverQueryValue = discoverModelSearch.trim().toLowerCase()
+  const discoverFilteredModels = discoverQueryValue
+    ? discoverModelList.filter((model) => {
+        const haystack = `${model.id} ${model.name ?? ''}`.toLowerCase()
+        return haystack.includes(discoverQueryValue)
+      })
+    : discoverModelList
+  const discoverFilteredSelectable = discoverFilteredModels.filter(
+    (model) => !discoverAddedIds.has(model.id)
+  )
 
   useEffect(() => {
     if (!providers.some((provider) => provider.id === providerId)) {
