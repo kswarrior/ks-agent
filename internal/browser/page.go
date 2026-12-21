@@ -323,10 +323,7 @@ return {scrollIntoView:true, selector: __ks.selector(el), rect:{x:Math.round(aft
 		return metrics, nil
 	}
 	// Get viewport size and current metrics.
-	viewport, err := m.scrollMetrics(ctx, t)
-	if err != nil {
-		return nil, err
-	}
+	viewport := m.scrollMetrics(ctx, t)
 	innerHeight := int(toFloat(viewport["innerHeight"]))
 	innerWidth := int(toFloat(viewport["innerWidth"]))
 	if amount <= 0 {
