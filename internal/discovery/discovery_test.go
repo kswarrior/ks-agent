@@ -13,6 +13,9 @@ import (
 func TestDiscoverOpenAIFormat(t *testing.T) {
 	var gotPath, gotAuth, gotAccept, gotMethod, gotUserAgent string
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.RawQuery != "" || r.URL.Path != "/v1/models" {
+			t.Errorf("unexpected request URL: %s", r.URL.String())
+		}
 		gotPath = r.URL.Path
 		gotAuth = r.Header.Get("Authorization")
 		gotAccept = r.Header.Get("Accept")
@@ -94,6 +97,35 @@ func TestDiscoverBaseURLEndpointNormalization(t *testing.T) {
 	}
 }
 
+func TestDiscoverOllamaFallbackFromV1BaseURL(t *testing.T) {
+	var mu sync.Mutex
+	var paths []string
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		paths = append(paths, r.URL.Path)
+		mu.Unlock()
+		if r.URL.Path == "/api/tags" {
+			_, _ = w.Write([]byte(`{"models":[{"name":"llama3:latest"}]}`))
+			return
+		}
+		http.NotFound(w, r)
+	}))
+	defer upstream.Close()
+
+	result := Discover(context.Background(), Request{BaseURL: upstream.URL + "/v1"})
+	if result.Error != "" || !result.Supported || result.Adapter != "ollama" {
+		t.Fatalf("result = %#v", result)
+	}
+	if len(result.Models) != 1 || result.Models[0].ID != "llama3:latest" {
+		t.Fatalf("models = %#v", result.Models)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if len(paths) != 2 || paths[0] != "/v1/models" || paths[1] != "/api/tags" {
+		t.Fatalf("paths = %#v", paths)
+	}
+}
+
 func TestDiscoverOllamaNativeFallback(t *testing.T) {
 	var mu sync.Mutex
 	var paths []string
@@ -124,22 +156,35 @@ func TestDiscoverOllamaNativeFallback(t *testing.T) {
 }
 
 func TestDiscoverOllamaNativeExplicitBaseURL(t *testing.T) {
-	var gotPath string
-	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		gotPath = r.URL.Path
-		_, _ = w.Write([]byte(`{"models":["llama3","mistral"]}`))
-	}))
-	defer upstream.Close()
+	cases := []struct {
+		baseURL string
+		path    string
+	}{
+		{"", "/api/tags"},
+		{"/v1", "/api/tags"},
+		{"/v1/models", "/api/tags"},
+		{"/api/tags", "/api/tags"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.baseURL, func(t *testing.T) {
+			var gotPath string
+			upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				gotPath = r.URL.Path
+				_, _ = w.Write([]byte(`{"models":["llama3","mistral"]}`))
+			}))
+			defer upstream.Close()
 
-	result := Discover(context.Background(), Request{BaseURL: upstream.URL, Adapter: "ollama"})
-	if result.Error != "" || !result.Supported || result.Adapter != "ollama" {
-		t.Fatalf("result = %#v", result)
-	}
-	if gotPath != "/api/tags" {
-		t.Fatalf("path = %q", gotPath)
-	}
-	if len(result.Models) != 2 || result.Models[0].ID != "llama3" || result.Models[1].ID != "mistral" {
-		t.Fatalf("models = %#v", result.Models)
+			result := Discover(context.Background(), Request{BaseURL: upstream.URL + tc.baseURL, Adapter: "ollama"})
+			if result.Error != "" || !result.Supported || result.Adapter != "ollama" {
+				t.Fatalf("result = %#v", result)
+			}
+			if gotPath != tc.path {
+				t.Fatalf("path = %q, want %q", gotPath, tc.path)
+			}
+			if len(result.Models) != 2 || result.Models[0].ID != "llama3" || result.Models[1].ID != "mistral" {
+				t.Fatalf("models = %#v", result.Models)
+			}
+		})
 	}
 }
 

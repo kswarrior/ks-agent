@@ -309,7 +309,7 @@ func fetch(ctx context.Context, client *http.Client, endpoint string, headers ht
 		return fetchResult{networkErr: fmt.Errorf("Could not read provider response: %w", err)}
 	}
 	if len(body) > maxResponseBytes {
-		return fetchResult{status: response.StatusCode, body: []byte(`{"error":"provider models response is too large"}`)}
+		return fetchResult{networkErr: errors.New("Provider models response is too large.")}
 	}
 	return fetchResult{status: response.StatusCode, body: body}
 }
@@ -363,10 +363,22 @@ func ollamaEndpointURL(baseURL string) (string, error) {
 		return "", err
 	}
 	path := strings.TrimRight(parsed.Path, "/")
-	if strings.HasSuffix(strings.ToLower(path), "/v1") || strings.HasSuffix(strings.ToLower(path), "/models") {
-		return endpointURL(baseURL, "/models")
+	lowerPath := strings.ToLower(path)
+	if strings.HasSuffix(lowerPath, "/api/tags") {
+		return parsed.String(), nil
 	}
-	return endpointURL(baseURL, "/api/tags")
+	for _, suffix := range []string{"/chat/completions", "/models"} {
+		if strings.HasSuffix(lowerPath, suffix) {
+			path = path[:len(path)-len(suffix)]
+			lowerPath = strings.ToLower(path)
+		}
+	}
+	if strings.HasSuffix(lowerPath, "/v1") {
+		path = path[:len(path)-len("/v1")]
+	}
+	parsed.Path = strings.TrimRight(path, "/") + "/api/tags"
+	parsed.RawPath = ""
+	return parsed.String(), nil
 }
 
 func parseOpenAIResponse(body []byte) ([]Model, error) {
