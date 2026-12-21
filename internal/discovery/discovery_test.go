@@ -287,3 +287,89 @@ func TestDiscoverNetworkErrorDoesNotLeakKey(t *testing.T) {
 		t.Fatalf("result = %#v", result)
 	}
 }
+
+func TestDiscoverCustomModelsEndpoint(t *testing.T) {
+	var mu sync.Mutex
+	var requests []string
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		requests = append(requests, r.URL.RequestURI())
+		mu.Unlock()
+		if r.URL.Path == "/missing" {
+			http.NotFound(w, r)
+			return
+		}
+		if r.URL.Path == "/api/tags" {
+			_, _ = w.Write([]byte(`{"models":["fallback-should-not-run"]}`))
+			return
+		}
+		_, _ = w.Write([]byte(`{"data":[{"id":"custom-model"}]}`))
+	}))
+	defer upstream.Close()
+
+	cases := []struct {
+		name     string
+		baseURL  string
+		override string
+		path     string
+		query    string
+	}{
+		{"absolute path override", "/v1", "/custom/models", "/custom/models", ""},
+		{"relative path override", "/v1", "custom/list", "/v1/custom/list", ""},
+		{"full URL override", "/v1", upstream.URL + "/abs/models?version=2", "/abs/models", "version=2"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			mu.Lock()
+			requests = nil
+			mu.Unlock()
+			result := Discover(context.Background(), Request{
+				BaseURL:        upstream.URL + tc.baseURL,
+				ModelsEndpoint: tc.override,
+			})
+			if result.Error != "" || !result.Supported || result.Adapter != "openai" {
+				t.Fatalf("result = %#v", result)
+			}
+			if len(result.Models) != 1 || result.Models[0].ID != "custom-model" {
+				t.Fatalf("models = %#v", result.Models)
+			}
+			mu.Lock()
+			defer mu.Unlock()
+			want := tc.path
+			if tc.query != "" {
+				want += "?" + tc.query
+			}
+			if len(requests) != 1 || requests[0] != want {
+				t.Fatalf("requests = %#v, want %q", requests, want)
+			}
+		})
+	}
+
+	t.Run("override is not replaced by ollama fallback", func(t *testing.T) {
+		mu.Lock()
+		requests = nil
+		mu.Unlock()
+		result := Discover(context.Background(), Request{
+			BaseURL:        upstream.URL,
+			ModelsEndpoint: "/missing",
+		})
+		if result.Supported || result.UpstreamStatus != 404 {
+			t.Fatalf("result = %#v", result)
+		}
+		mu.Lock()
+		defer mu.Unlock()
+		if len(requests) != 1 || requests[0] != "/missing" {
+			t.Fatalf("requests = %#v", requests)
+		}
+	})
+
+	t.Run("invalid override", func(t *testing.T) {
+		result := Discover(context.Background(), Request{
+			BaseURL:        upstream.URL + "/v1",
+			ModelsEndpoint: "ftp://example.com/models",
+		})
+		if result.Error == "" || result.Models == nil {
+			t.Fatalf("result = %#v", result)
+		}
+	})
+}

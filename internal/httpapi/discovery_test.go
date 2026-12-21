@@ -143,3 +143,106 @@ func TestProviderModelDiscoveryAndSync(t *testing.T) {
 		t.Fatalf("models leaked api key: %s", raw)
 	}
 }
+
+func TestProviderModelsEndpointOverride(t *testing.T) {
+	var mu sync.Mutex
+	var paths []string
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		paths = append(paths, r.URL.Path)
+		mu.Unlock()
+		switch r.URL.Path {
+		case "/custom/models":
+			_, _ = w.Write([]byte(`{"data":[{"id":"custom-one"}]}`))
+		case "/alt/models":
+			_, _ = w.Write([]byte(`{"data":[{"id":"alt-one"}]}`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer upstream.Close()
+
+	h := testServer(t)
+	rec := request(t, h, "POST", "/api/providers", map[string]any{
+		"name":           "custom",
+		"baseUrl":        upstream.URL + "/v1",
+		"apiKey":         "saved-key",
+		"modelsEndpoint": "/custom/models",
+	})
+	if rec.Code != 201 {
+		t.Fatalf("create status = %d %s", rec.Code, rec.Body.String())
+	}
+	created := decode[map[string]any](t, rec)
+	if created["modelsEndpoint"] != "/custom/models" {
+		t.Fatalf("created = %#v", created)
+	}
+	if bytes.Contains(rec.Body.Bytes(), []byte("saved-key")) {
+		t.Fatalf("create response leaked api key: %s", rec.Body.String())
+	}
+	providerID, _ := created["id"].(string)
+
+	// Omitting modelsEndpoint uses the provider's saved override.
+	rec = request(t, h, "POST", "/api/providers/discover", map[string]any{
+		"providerId": providerID, "useStoredKey": true,
+	})
+	if rec.Code != 200 {
+		t.Fatalf("discover status = %d %s", rec.Code, rec.Body.String())
+	}
+	result := decode[map[string]any](t, rec)
+	models, _ := result["models"].([]any)
+	if result["supported"] != true || len(models) != 1 {
+		t.Fatalf("result = %#v", result)
+	}
+
+	// An explicit empty override clears the saved endpoint for that request.
+	rec = request(t, h, "POST", "/api/providers/discover", map[string]any{
+		"providerId": providerID, "useStoredKey": true, "modelsEndpoint": "",
+	})
+	result = decode[map[string]any](t, rec)
+	if result["supported"] != false || result["upstreamStatus"] != float64(404) {
+		t.Fatalf("empty override result = %#v", result)
+	}
+
+	// Editing the provider updates the saved override.
+	rec = request(t, h, "PATCH", "/api/providers/"+providerID, map[string]any{
+		"modelsEndpoint": upstream.URL + "/alt/models",
+	})
+	if rec.Code != 200 {
+		t.Fatalf("patch status = %d %s", rec.Code, rec.Body.String())
+	}
+	updated := decode[map[string]any](t, rec)
+	if updated["modelsEndpoint"] != upstream.URL+"/alt/models" {
+		t.Fatalf("updated = %#v", updated)
+	}
+	rec = request(t, h, "POST", "/api/providers/discover", map[string]any{
+		"providerId": providerID, "useStoredKey": true,
+	})
+	result = decode[map[string]any](t, rec)
+	models, _ = result["models"].([]any)
+	if result["supported"] != true || len(models) != 1 || models[0].(map[string]any)["id"] != "alt-one" {
+		t.Fatalf("updated discover result = %#v", result)
+	}
+
+	// Invalid endpoints are rejected consistently.
+	if rec := request(t, h, "POST", "/api/providers", map[string]any{
+		"name": "bad", "baseUrl": upstream.URL, "modelsEndpoint": "ftp://example.com/models",
+	}); rec.Code != 400 {
+		t.Fatalf("invalid create status = %d %s", rec.Code, rec.Body.String())
+	}
+	if rec := request(t, h, "PATCH", "/api/providers/"+providerID, map[string]any{
+		"modelsEndpoint": "ftp://example.com/models",
+	}); rec.Code != 400 {
+		t.Fatalf("invalid patch status = %d %s", rec.Code, rec.Body.String())
+	}
+	if rec := request(t, h, "POST", "/api/providers/discover", map[string]any{
+		"providerId": providerID, "useStoredKey": true, "modelsEndpoint": "ftp://example.com/models",
+	}); rec.Code != 400 {
+		t.Fatalf("invalid discover status = %d %s", rec.Code, rec.Body.String())
+	}
+
+	mu.Lock()
+	defer mu.Unlock()
+	if len(paths) != 3 || paths[0] != "/custom/models" || paths[1] != "/v1/models" || paths[2] != "/alt/models" {
+		t.Fatalf("paths = %#v", paths)
+	}
+}
