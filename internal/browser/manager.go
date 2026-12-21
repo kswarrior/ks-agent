@@ -221,6 +221,7 @@ type Manager struct {
 	zoom      float64
 
 	launchHeadless bool
+	noSandbox      bool
 	browserInfo    BrowserInfo
 
 	downloads      map[string]*Download

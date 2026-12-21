@@ -321,6 +321,70 @@ func (p *processLog) tail(n int) string {
 	return strings.Join(p.lines[len(p.lines)-n:], "\n")
 }
 
+type launchEarlyExitError struct {
+	waitErr error
+	log     *processLog
+}
+
+func (e *launchEarlyExitError) Error() string {
+	return fmt.Sprintf("Chromium exited before DevTools was ready: %v\n%s", e.waitErr, lastLines(e.log.diagnostic(), 12))
+}
+
+func (p *processLog) contains(substr string) bool {
+	if p == nil {
+		return false
+	}
+	needle := strings.ToLower(substr)
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	for _, line := range p.lines {
+		if strings.Contains(strings.ToLower(line), needle) {
+			return true
+		}
+	}
+	return false
+}
+
+// diagnostic returns the most relevant startup failure lines (fatal/sandbox
+// errors) plus the tail of the log so errors stay concise but actionable.
+func (p *processLog) diagnostic() string {
+	if p == nil {
+		return ""
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	var picked []string
+	for _, line := range p.lines {
+		lower := strings.ToLower(line)
+		if strings.Contains(lower, "fatal") || strings.Contains(lower, "sandbox") || strings.Contains(lower, "missing") || strings.Contains(lower, "error:") {
+			if len(picked) < 12 {
+				picked = append(picked, line)
+			}
+		}
+	}
+	tailStart := len(p.lines) - 6
+	if tailStart < 0 {
+		tailStart = 0
+	}
+	if len(picked) > 0 {
+		picked = append(picked, "...")
+	}
+	picked = append(picked, p.lines[tailStart:]...)
+	return strings.Join(picked, "\n")
+}
+
+func isSandboxFailure(err error) bool {
+	var early *launchEarlyExitError
+	if errors.As(err, &early) {
+		return early.log.contains("sandbox") || early.log.contains("zygote_host")
+	}
+	if err == nil {
+		return false
+	}
+	msg := strings.ToLower(err.Error())
+	return strings.Contains(msg, "no usable sandbox") || strings.Contains(msg, "suid sandbox")
+}
+
 func (m *Manager) launchProcess(ctx context.Context) error {
 	executable, err := findChromium(m.cfg.BrowserBin)
 	if err != nil {
@@ -333,7 +397,33 @@ func (m *Manager) launchProcess(ctx context.Context) error {
 	if err := os.MkdirAll(profileDir, 0o700); err != nil {
 		return fmt.Errorf("create browser profile directory: %w", err)
 	}
-	headless := m.launchHeadless
+	m.mu.Lock()
+	noSandbox := m.noSandbox
+	m.mu.Unlock()
+	if needsNoSandbox() {
+		noSandbox = true
+	}
+	err = m.launchAttempt(ctx, executable, profileDir, m.launchHeadless, noSandbox)
+	if err == nil {
+		return nil
+	}
+	// Some containers/systems disable unprivileged user namespaces so Chromium
+	// aborts before DevTools starts. Retry once with --no-sandbox and remember
+	// that choice for subsequent launches.
+	if !noSandbox && isSandboxFailure(err) {
+		if retryErr := m.launchAttempt(ctx, executable, profileDir, m.launchHeadless, true); retryErr == nil {
+			m.mu.Lock()
+			m.noSandbox = true
+			m.mu.Unlock()
+			return nil
+		} else {
+			return retryErr
+		}
+	}
+	return err
+}
+
+func (m *Manager) launchAttempt(ctx context.Context, executable, profileDir string, headless, noSandbox bool) error {
 	args := []string{
 		"--remote-debugging-port=0",
 		"--user-data-dir=" + profileDir,
@@ -354,7 +444,7 @@ func (m *Manager) launchProcess(ctx context.Context) error {
 	if headless {
 		args = append(args, "--headless=new", "--hide-scrollbars")
 	}
-	if needsNoSandbox() {
+	if noSandbox {
 		args = append(args, "--no-sandbox")
 	}
 	args = append(args, "about:blank")
@@ -373,13 +463,13 @@ func (m *Manager) launchProcess(ctx context.Context) error {
 		return fmt.Errorf("launch Chromium: %w", err)
 	}
 
-	log := &processLog{}
+	log := &processLog{limit: 400}
 	wsChan := make(chan string, 1)
 	done := make(chan error, 1)
-	go func() {
-		done <- cmd.Wait()
-	}()
+	var scanWG sync.WaitGroup
+	scanWG.Add(2)
 	scan := func(reader io.Reader) {
+		defer scanWG.Done()
 		scanner := bufio.NewScanner(reader)
 		scanner.Buffer(make([]byte, 0, 16*1024), 1<<20)
 		for scanner.Scan() {
@@ -395,6 +485,12 @@ func (m *Manager) launchProcess(ctx context.Context) error {
 	}
 	go scan(stderr)
 	go scan(stdout)
+	go func() {
+		// Wait for the pipe readers to drain so logs and the DevTools URL are
+		// not lost to a Wait-induced pipe close.
+		scanWG.Wait()
+		done <- cmd.Wait()
+	}()
 
 	launchCtx, cancel := context.WithTimeout(ctx, 25*time.Second)
 	defer cancel()
@@ -402,10 +498,14 @@ func (m *Manager) launchProcess(ctx context.Context) error {
 	select {
 	case wsURL = <-wsChan:
 	case err := <-done:
-		return fmt.Errorf("Chromium exited before DevTools was ready: %v\n%s", err, lastLines(log.tail(120)))
+		return &launchEarlyExitError{waitErr: err, log: log}
 	case <-launchCtx.Done():
 		killProcessGroup(cmd)
-		return fmt.Errorf("Chromium did not expose DevTools in time: %s", lastLines(log.tail(120)))
+		select {
+		case <-done:
+		case <-time.After(3 * time.Second):
+		}
+		return fmt.Errorf("Chromium did not expose DevTools in time: %s", lastLines(log.diagnostic(), 12))
 	}
 
 	m.mu.Lock()
@@ -420,7 +520,10 @@ func (m *Manager) launchProcess(ctx context.Context) error {
 	client, err := dialCDP(ctx, wsURL, m.handleEvent)
 	if err != nil {
 		killProcessGroup(cmd)
-		<-done
+		select {
+		case <-done:
+		case <-time.After(3 * time.Second):
+		}
 		m.mu.Lock()
 		if m.proc == cmd {
 			m.executable = ""
@@ -474,10 +577,10 @@ func (m *Manager) launchProcess(ctx context.Context) error {
 	return nil
 }
 
-func lastLines(text string) string {
+func lastLines(text string, n int) string {
 	lines := strings.Split(strings.TrimSpace(text), "\n")
-	if len(lines) > 8 {
-		lines = lines[len(lines)-8:]
+	if n > 0 && len(lines) > n {
+		lines = lines[len(lines)-n:]
 	}
 	return strings.Join(lines, "\n")
 }
