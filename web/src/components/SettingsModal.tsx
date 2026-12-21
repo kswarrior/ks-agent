@@ -1572,26 +1572,19 @@ export function SettingsModal({
           setModelContextWindow(String(DEFAULT_CONTEXT_WINDOW))
           setModelAdapter('auto')
           setEditingModelId(null)
-          setView('list')
+          setView(modelFormReturnView)
         })
       }}
     >
       <p className="muted">
         {editingModelId
-          ? 'Change the provider, display label, model id or context window. Existing chats keep using this model.'
-          : 'Models are grouped under a provider. Pick a discovered model or enter its Model ID manually.'}
+          ? `Change the display label, model id or context window for ${
+              modelFormProvider?.name ?? 'this provider'
+            }. Existing chats keep using this model.`
+          : `Add a model to ${
+              modelFormProvider?.name ?? 'this provider'
+            }. Pick a discovered model or enter its Model ID manually.`}
       </p>
-      <label className="field">
-        <span>Provider</span>
-        <SelectMenu
-          value={providerId}
-          options={providers.map((provider) => ({ value: provider.id, label: provider.name }))}
-          onChange={setProviderId}
-          placeholder={providers.length === 0 ? 'Add a provider first' : 'Select provider'}
-          disabled={providers.length === 0}
-          ariaLabel="Provider"
-        />
-      </label>
       <div className="discovery-panel" aria-live="polite">
         <div className="discovery-head">
           <div className="discovery-title">
@@ -1637,7 +1630,7 @@ export function SettingsModal({
             a Model ID manually below.
           </div>
         ) : modelDiscovery.state.status === 'idle' ? (
-          <p className="empty-hint discovery-message">Select a provider to discover its models.</p>
+          <p className="empty-hint discovery-message">Loading available models…</p>
         ) : discoveredModels.length === 0 ? (
           <p className="empty-hint discovery-message">
             The provider returned no models. Enter a Model ID manually below.
@@ -1719,7 +1712,7 @@ export function SettingsModal({
         <button
           type="button"
           className="btn ghost"
-          onClick={editingModelId ? cancelModelForm : back}
+          onClick={cancelModelForm}
         >
           Cancel
         </button>
@@ -2008,7 +2001,17 @@ export function SettingsModal({
         >
           Edit provider
         </button>
-        <button type="button" className="btn primary" onClick={() => setView('list')}>
+        <button
+          type="button"
+          className="btn primary"
+          onClick={() =>
+            setView(
+              discoverReturnView === 'edit-provider' && editingProviderId
+                ? 'edit-provider'
+                : 'list'
+            )
+          }
+        >
           Done
         </button>
       </div>
@@ -2419,7 +2422,7 @@ export function SettingsModal({
           </div>
           <div className="settings-cards">
             {providers.map((provider) => {
-              const providerModels = models.filter((model) => model.providerId === provider.id)
+              const providerModelCount = models.filter((model) => model.providerId === provider.id).length
               return (
                 <div className="settings-card provider-card" key={provider.id}>
                   <div className="provider-card-head">
@@ -2428,11 +2431,14 @@ export function SettingsModal({
                       <span
                         className="muted small"
                         title={`${provider.baseUrl}${
-                          provider.modelsEndpoint ? ` · models: ${provider.modelsEndpoint}` : ''
-                        } · ${provider.hasKey ? 'key saved' : 'no key'}`}
+                          provider.modelsEndpoint ? ` · models endpoint: ${provider.modelsEndpoint}` : ''
+                        } · ${providerModelCount} model${providerModelCount === 1 ? '' : 's'} · ${
+                          provider.hasKey ? 'key saved' : 'no key'
+                        }`}
                       >
                         {provider.baseUrl}
                         {provider.modelsEndpoint ? ` · models: ${provider.modelsEndpoint}` : ''} ·{' '}
+                        {providerModelCount} model{providerModelCount === 1 ? '' : 's'} ·{' '}
                         {provider.hasKey ? 'key saved' : 'no key'}
                       </span>
                     </div>
@@ -2513,111 +2519,6 @@ export function SettingsModal({
                         )}
                       </div>
                     </div>
-                  </div>
-                  <div className="provider-models">
-                    <div className="provider-models-head">
-                      <span className="muted small">
-                        {providerModels.length} model{providerModels.length === 1 ? '' : 's'}
-                      </span>
-                      <button
-                        type="button"
-                        className="btn ghost small"
-                        disabled={busy}
-                        onClick={() => startAddModel(provider.id)}
-                      >
-                        + Add model
-                      </button>
-                    </div>
-                    {providerModels.length === 0 ? (
-                      <p className="empty-hint provider-models-empty">
-                        No models yet. Use Find models or add one manually.
-                      </p>
-                    ) : (
-                      <div className="provider-models-list">
-                        {providerModels.map((model) => (
-                          <div className="provider-model-row" key={model.id}>
-                            <div className="settings-card-main">
-                              <strong title={model.name}>{model.name}</strong>
-                              <span
-                                className="muted small"
-                                title={`${model.modelId} · ${model.contextWindow.toLocaleString()} tokens`}
-                              >
-                                {model.modelId} · {model.contextWindow.toLocaleString()} tokens
-                              </span>
-                            </div>
-                            <div className="provider-model-actions">
-                              <button
-                                type="button"
-                                className="btn ghost small"
-                                disabled={busy}
-                                onClick={() => startEditModel(model)}
-                              >
-                                Edit
-                              </button>
-                              <div className="model-menu" style={{ position: 'relative' }}>
-                                <button
-                                  className="icon-btn model-menu-trigger"
-                                  aria-label="Model actions"
-                                  aria-haspopup="menu"
-                                  aria-expanded={openModelMenuId === model.id}
-                                  disabled={busy}
-                                  onClick={(event) => {
-                                    const rect = (event.currentTarget as HTMLElement).getBoundingClientRect()
-                                    if (openModelMenuId === model.id) {
-                                      setOpenModelMenuId(null)
-                                      setModelMenuRect(null)
-                                    } else {
-                                      setOpenModelMenuId(model.id)
-                                      setModelMenuRect(rect)
-                                    }
-                                  }}
-                                >
-                                  ⋯
-                                </button>
-                                {openModelMenuId === model.id && modelMenuRect && createPortal(
-                                  <div
-                                    className="model-menu-popup"
-                                    role="menu"
-                                    style={{
-                                      position: 'fixed',
-                                      top: modelMenuRect.bottom + 6,
-                                      left: modelMenuRect.left,
-                                      zIndex: 1000
-                                    }}
-                                  >
-                                    <button
-                                      className="model-menu-item"
-                                      role="menuitem"
-                                      disabled={busy}
-                                      onClick={() => {
-                                        setOpenModelMenuId(null)
-                                        setModelMenuRect(null)
-                                        setContextTarget(model)
-                                      }}
-                                    >
-                                      Set context window
-                                    </button>
-                                    <button
-                                      className="model-menu-item danger"
-                                      role="menuitem"
-                                      disabled={busy}
-                                      onClick={() => {
-                                        setOpenModelMenuId(null)
-                                        setModelMenuRect(null)
-                                        void run(() => deleteModel(model.id))
-                                      }}
-                                    >
-                                      Delete
-                                    </button>
-                                  </div>,
-                                  document.body
-                                )}
-                              </div>
-                            </div>
-                          </div>
-                        ))}
-                      </div>
-                    )}
                   </div>
                 </div>
               )
