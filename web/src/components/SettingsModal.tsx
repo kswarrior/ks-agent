@@ -1055,6 +1055,10 @@ export function SettingsModal({
       className="settings-form"
       onSubmit={(event) => {
         event.preventDefault()
+        if (!modelsEndpointValid) {
+          setError('Models endpoint must be a valid http(s) URL or path without whitespace or fragments.')
+          return
+        }
         if (manualModelIdTooLong) {
           setError('Model ID must be 500 characters or fewer.')
           return
@@ -1065,9 +1069,15 @@ export function SettingsModal({
             ? await updateProvider(editingProviderId, {
                 name: finalName,
                 baseUrl,
+                modelsEndpoint: modelsEndpointValue,
                 ...(clearProviderKey ? { apiKey: '' } : apiKey.trim() ? { apiKey: apiKey.trim() } : {})
               })
-            : await createProvider({ name: finalName, baseUrl, apiKey })
+            : await createProvider({
+                name: finalName,
+                baseUrl,
+                apiKey,
+                modelsEndpoint: modelsEndpointValue
+              })
 
           const currentDiscovered =
             providerDiscoveryState.status === 'success' && providerDiscovery.matchesCurrent
@@ -1103,7 +1113,8 @@ export function SettingsModal({
                   providerId: saved.id,
                   baseUrl: saved.baseUrl,
                   useStoredKey: true,
-                  adapter
+                  adapter,
+                  modelsEndpoint: modelsEndpointValue
                 })
                 if (result.supported && !result.error && result.models.length > 0) {
                   await syncProviderModels(saved.id, result.models)
@@ -1117,9 +1128,11 @@ export function SettingsModal({
 
           setProviderName('')
           setBaseUrl('')
+          setModelsEndpoint('')
           setApiKey('')
           setClearProviderKey(false)
           setDiscoveryAdapter('auto')
+          setProviderModelQuery('')
           setManualModelId('')
           setEditingProviderId(null)
           setView('list')
@@ -1156,6 +1169,24 @@ export function SettingsModal({
           onChange={(event) => setBaseUrl(event.target.value)}
           placeholder={selectedPreset.baseUrl || 'https://api.example.com/v1'}
         />
+      </label>
+      <label className="field">
+        <span>Models endpoint (optional)</span>
+        <input
+          value={modelsEndpoint}
+          onChange={(event) => setModelsEndpoint(event.target.value)}
+          placeholder={
+            isValidHttpUrl(baseUrl)
+              ? `${normalizeBaseUrl(baseUrl)}/models or /api/tags`
+              : '/models or full URL'
+          }
+          autoComplete="off"
+        />
+        <small className={modelsEndpointValid ? 'muted' : 'field-error'}>
+          {modelsEndpointValid
+            ? 'Custom path or full URL used to search models. Leave blank to use the provider default.'
+            : 'Enter a valid http(s) URL or path without whitespace or fragments.'}
+        </small>
       </label>
       <label className="field">
         <span>API key {editingProviderId ? '(leave blank to keep the saved key)' : '(optional)'}</span>
@@ -1197,7 +1228,11 @@ export function SettingsModal({
         <div className="discovery-head">
           <div className="discovery-title">
             <strong>Available models</strong>
-            <span className="muted small">GET /models with Bearer auth when a key is set.</span>
+            <span className="muted small">
+              {modelsEndpointValue
+                ? `Custom models endpoint: ${modelsEndpointValue}`
+                : 'GET /models with Bearer auth when a key is set.'}
+            </span>
           </div>
           <div className="discovery-actions">
             <SelectMenu
@@ -1215,6 +1250,7 @@ export function SettingsModal({
               disabled={
                 busy ||
                 !isValidHttpUrl(baseUrl) ||
+                !modelsEndpointValid ||
                 providerDiscoveryState.status === 'loading'
               }
             >
@@ -1223,7 +1259,13 @@ export function SettingsModal({
           </div>
         </div>
         {providerDiscoveryState.status === 'idle' ? (
-          <p className="empty-hint discovery-message">Enter a Base URL to load available models.</p>
+          <p className="empty-hint discovery-message">
+            {isValidHttpUrl(baseUrl) && modelsEndpointValid
+              ? 'Enter a Base URL to load available models.'
+              : !modelsEndpointValid
+                ? 'Fix the models endpoint above to search for models.'
+                : 'Enter a Base URL to load available models.'}
+          </p>
         ) : providerDiscoveryState.status === 'loading' ? (
           <div className="discovery-status" role="status">
             <span className="discovery-spinner" aria-hidden="true" />
@@ -1255,8 +1297,18 @@ export function SettingsModal({
                 via {discoveryAdapterLabel(providerDiscoveryState.adapter)}
               </span>
             </div>
+            {providerDiscoveryState.models.length > 8 && (
+              <input
+                className="discovery-search-input"
+                value={providerModelQuery}
+                onChange={(event) => setProviderModelQuery(event.target.value)}
+                placeholder={`Search ${providerDiscoveryState.models.length} discovered models…`}
+                aria-label="Search discovered models"
+                autoComplete="off"
+              />
+            )}
             <div className="discovery-model-list" aria-label="Discovered models">
-              {providerDiscoveryState.models.slice(0, 60).map((model) => (
+              {filteredProviderDiscoveredModels.slice(0, 60).map((model) => (
                 <span
                   className="discovery-model-chip"
                   key={model.id}
@@ -1265,9 +1317,12 @@ export function SettingsModal({
                   {model.name && model.name !== model.id ? `${model.name} (${model.id})` : model.id}
                 </span>
               ))}
-              {providerDiscoveryState.models.length > 60 && (
+              {filteredProviderDiscoveredModels.length === 0 && (
+                <span className="discovery-more">No discovered models match your search.</span>
+              )}
+              {filteredProviderDiscoveredModels.length > 60 && (
                 <span className="discovery-more">
-                  +{providerDiscoveryState.models.length - 60} more
+                  +{filteredProviderDiscoveredModels.length - 60} more
                 </span>
               )}
             </div>
@@ -1304,7 +1359,9 @@ export function SettingsModal({
         <button
           className="btn primary"
           type="submit"
-          disabled={busy || !isValidHttpUrl(baseUrl) || manualModelIdTooLong}
+          disabled={
+            busy || !isValidHttpUrl(baseUrl) || !modelsEndpointValid || manualModelIdTooLong
+          }
         >
           {editingProviderId ? 'Save provider' : 'Add provider'}
         </button>
