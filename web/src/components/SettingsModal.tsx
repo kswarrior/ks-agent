@@ -6,11 +6,19 @@ import {
   createProvider,
   deleteModel,
   deleteProvider,
+  discoverModels,
+  syncProviderModels,
   updateModel,
   updateModelContext,
   updateProvider
 } from '../providerStore'
-import type { DatabaseSettings, ModelEntry, ProviderPublic, RetrySettings } from '../types'
+import type {
+  DatabaseSettings,
+  DiscoveredModel,
+  ModelEntry,
+  ProviderPublic,
+  RetrySettings
+} from '../types'
 import { Modal, PromptModal } from './Modal'
 import { SelectMenu } from './SelectMenu'
 
@@ -176,6 +184,189 @@ const PROVIDER_PRESETS: ProviderPreset[] = [
 const CUSTOM_PRESET = PROVIDER_PRESETS[PROVIDER_PRESETS.length - 1]
 const DEFAULT_CONTEXT_WINDOW = 128_000
 
+const DISCOVERY_ADAPTERS = [
+  { value: 'auto', label: 'Auto-detect' },
+  { value: 'openai', label: 'OpenAI-compatible' },
+  { value: 'ollama', label: 'Ollama' },
+  { value: 'list', label: 'Model list / array' }
+]
+const DISCOVERY_ADAPTER_OPTIONS = DISCOVERY_ADAPTERS.map((adapter) => ({ ...adapter }))
+const DISCOVERY_DEBOUNCE_MS = 450
+
+type DiscoveryStatus = 'idle' | 'loading' | 'success' | 'error' | 'unsupported'
+
+type ModelDiscoveryState = {
+  status: DiscoveryStatus
+  requestKey: string
+  models: DiscoveredModel[]
+  adapter: string | null
+  error: string | null
+  supported: boolean
+}
+
+function discoveryAdapterLabel(value: string | null | undefined): string {
+  const match = DISCOVERY_ADAPTERS.find((entry) => entry.value === value)
+  return match && match.value !== 'auto' ? match.label : 'Auto-detect'
+}
+
+function normalizeBaseUrl(value: string): string {
+  return value.trim().replace(/\/+$/, '')
+}
+
+function isValidHttpUrl(value: string): boolean {
+  return /^https?:\/\/\S+$/i.test(value.trim())
+}
+
+function deriveProviderName(baseUrl: string): string {
+  try {
+    const parsed = new URL(baseUrl.trim())
+    return parsed.hostname.replace(/^www\./i, '') || 'Custom provider'
+  } catch {
+    return 'Custom provider'
+  }
+}
+
+function discoveryRequestKey(input: {
+  providerId: string | null
+  baseUrl: string
+  apiKey: string
+  useStoredKey: boolean
+  adapter: string
+}): string {
+  const raw = [
+    input.providerId ?? '',
+    normalizeBaseUrl(input.baseUrl),
+    input.useStoredKey ? 'saved' : 'direct',
+    input.apiKey.trim(),
+    input.adapter
+  ].join('\n')
+  let hash = 2166136261
+  for (let index = 0; index < raw.length; index += 1) {
+    hash ^= raw.charCodeAt(index)
+    hash = Math.imul(hash, 16777619)
+  }
+  return [
+    input.providerId ?? '',
+    normalizeBaseUrl(input.baseUrl),
+    input.useStoredKey ? 'saved' : 'direct',
+    input.adapter,
+    (hash >>> 0).toString(16)
+  ].join('|')
+}
+
+function idleDiscoveryState(requestKey = ''): ModelDiscoveryState {
+  return { status: 'idle', requestKey, models: [], adapter: null, error: null, supported: false }
+}
+
+function loadingDiscoveryState(requestKey: string): ModelDiscoveryState {
+  return { status: 'loading', requestKey, models: [], adapter: null, error: null, supported: false }
+}
+
+function useProviderModelDiscovery({
+  enabled,
+  providerId,
+  baseUrl,
+  apiKey,
+  useStoredKey,
+  adapter
+}: {
+  enabled: boolean
+  providerId: string | null
+  baseUrl: string
+  apiKey: string
+  useStoredKey: boolean
+  adapter: string
+}): {
+  state: ModelDiscoveryState
+  requestKey: string
+  matchesCurrent: boolean
+  retry: () => void
+} {
+  const [rawState, setRawState] = useState<ModelDiscoveryState>(() => idleDiscoveryState())
+  const [reloadToken, setReloadToken] = useState(0)
+  const normalizedBaseUrl = normalizeBaseUrl(baseUrl)
+  const requestKey = discoveryRequestKey({ providerId, baseUrl, apiKey, useStoredKey, adapter })
+  const validUrl = isValidHttpUrl(normalizedBaseUrl)
+
+  useEffect(() => {
+    if (!enabled || !validUrl) {
+      setRawState((current) =>
+        current.status === 'idle' && current.requestKey === '' ? current : idleDiscoveryState()
+      )
+      return
+    }
+    let cancelled = false
+    const controller = new AbortController()
+    setRawState(loadingDiscoveryState(requestKey))
+    const timer = window.setTimeout(() => {
+      void discoverModels(
+        { providerId, baseUrl: normalizedBaseUrl, apiKey, useStoredKey, adapter },
+        controller.signal
+      )
+        .then((result) => {
+          if (cancelled) return
+          if (!result.supported || result.error) {
+            setRawState({
+              status: result.supported ? 'error' : 'unsupported',
+              requestKey,
+              models: [],
+              adapter: result.adapter ?? null,
+              error: result.error || (result.supported ? null : 'Model discovery is not supported by this provider.'),
+              supported: Boolean(result.supported)
+            })
+            return
+          }
+          const models = Array.isArray(result.models)
+            ? result.models
+                .filter((entry) => entry && typeof entry.id === 'string' && entry.id.trim())
+                .map((entry) => ({
+                  id: entry.id.trim(),
+                  name: typeof entry.name === 'string' && entry.name.trim() ? entry.name.trim() : undefined
+                }))
+            : []
+          setRawState({
+            status: 'success',
+            requestKey,
+            models,
+            adapter: result.adapter ?? null,
+            error: null,
+            supported: true
+          })
+        })
+        .catch((caught) => {
+          if (cancelled || controller.signal.aborted) return
+          setRawState({
+            status: 'error',
+            requestKey,
+            models: [],
+            adapter: null,
+            error: caught instanceof Error ? caught.message : String(caught),
+            supported: true
+          })
+        })
+    }, DISCOVERY_DEBOUNCE_MS)
+    return () => {
+      cancelled = true
+      window.clearTimeout(timer)
+      controller.abort()
+    }
+  }, [enabled, validUrl, requestKey, providerId, normalizedBaseUrl, apiKey, useStoredKey, adapter, reloadToken])
+
+  const state: ModelDiscoveryState =
+    !enabled || !validUrl
+      ? idleDiscoveryState(enabled ? requestKey : '')
+      : rawState.requestKey === requestKey
+        ? rawState
+        : loadingDiscoveryState(requestKey)
+  return {
+    state,
+    requestKey,
+    matchesCurrent: state.requestKey === requestKey,
+    retry: () => setReloadToken((token) => token + 1)
+  }
+}
+
+
 function ModelContextEditor({
   model,
   disabled,
@@ -258,6 +449,9 @@ export function SettingsModal({
   const [modelName, setModelName] = useState('')
   const [modelId, setModelId] = useState('')
   const [modelContextWindow, setModelContextWindow] = useState(String(DEFAULT_CONTEXT_WINDOW))
+  const [discoveryAdapter, setDiscoveryAdapter] = useState('auto')
+  const [manualModelId, setManualModelId] = useState('')
+  const [modelAdapter, setModelAdapter] = useState('auto')
   const [editingModelId, setEditingModelId] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
@@ -285,6 +479,51 @@ export function SettingsModal({
   const modelContextValue = Math.round(Number(modelContextWindow))
   const modelContextValid =
     Number.isFinite(modelContextValue) && modelContextValue >= 1_000 && modelContextValue <= 10_000_000
+
+  const providerFormOpen = view === 'add-provider' || view === 'edit-provider'
+  const providerDiscovery = useProviderModelDiscovery({
+    enabled: providerFormOpen,
+    providerId: editingProviderId,
+    baseUrl,
+    apiKey,
+    useStoredKey: Boolean(editingProviderId && !apiKey.trim() && !clearProviderKey),
+    adapter: discoveryAdapter
+  })
+  const modelFormOpen = view === 'add-model' || view === 'edit-model'
+  const modelFormProvider = providers.find((provider) => provider.id === providerId)
+  const modelDiscovery = useProviderModelDiscovery({
+    enabled: modelFormOpen && Boolean(modelFormProvider),
+    providerId: modelFormProvider?.id ?? null,
+    baseUrl: modelFormProvider?.baseUrl ?? '',
+    apiKey: '',
+    useStoredKey: true,
+    adapter: modelAdapter
+  })
+  const providerDiscoveryState = providerDiscovery.state
+  const showManualModelField =
+    isValidHttpUrl(baseUrl) &&
+    providerDiscoveryState.status !== 'loading' &&
+    !(providerDiscoveryState.status === 'success' && providerDiscoveryState.models.length > 0)
+  const manualModelIdValue = manualModelId.trim()
+  const manualModelIdTooLong = showManualModelField && manualModelIdValue.length > 500
+  const existingModelIdsForProvider = new Set(
+    models
+      .filter((model) => model.providerId === providerId && model.id !== editingModelId)
+      .map((model) => model.modelId)
+  )
+  const discoveredModelOptions = (
+    modelDiscovery.state.status === 'success' ? modelDiscovery.state.models : []
+  )
+    .filter((model) => !existingModelIdsForProvider.has(model.id))
+    .map((model) => ({
+      value: model.id,
+      label: model.name && model.name !== model.id ? `${model.name} (${model.id})` : model.id
+    }))
+  const selectedDiscoveredModelValue =
+    modelDiscovery.state.status === 'success' &&
+    discoveredModelOptions.some((option) => option.value === modelId)
+      ? modelId
+      : ''
 
   useEffect(() => {
     if (!providers.some((provider) => provider.id === providerId)) {
@@ -460,6 +699,8 @@ export function SettingsModal({
     setBaseUrl(preset.baseUrl)
     setApiKey('')
     setClearProviderKey(false)
+    setDiscoveryAdapter('auto')
+    setManualModelId('')
     setEditingProviderId(null)
     setError(null)
     setView('add-provider')
@@ -471,6 +712,8 @@ export function SettingsModal({
     setBaseUrl(provider.baseUrl)
     setApiKey('')
     setClearProviderKey(false)
+    setDiscoveryAdapter('auto')
+    setManualModelId('')
     setError(null)
     setView('edit-provider')
   }
@@ -481,19 +724,33 @@ export function SettingsModal({
     setModelName(model.name)
     setModelId(model.modelId)
     setModelContextWindow(String(model.contextWindow))
+    setModelAdapter('auto')
     setError(null)
     setView('edit-model')
+  }
+
+  const startAddModel = () => {
+    setEditingModelId(null)
+    setModelName('')
+    setModelId('')
+    setModelContextWindow(String(DEFAULT_CONTEXT_WINDOW))
+    setModelAdapter('auto')
+    setError(null)
+    setView('add-model')
   }
 
   const cancelProviderForm = () => {
     setEditingProviderId(null)
     setClearProviderKey(false)
+    setDiscoveryAdapter('auto')
+    setManualModelId('')
     setView('list')
     setError(null)
   }
 
   const cancelModelForm = () => {
     setEditingModelId(null)
+    setModelAdapter('auto')
     setView('list')
     setError(null)
   }
