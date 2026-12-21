@@ -363,7 +363,7 @@ const __ks = (() => {
     if (tag === 'input' && type === 'file') {
       throw new Error('Use browser_upload_file for file inputs');
     }
-    const value = spec.value !== undefined ? spec.value : (spec.text !== undefined ? spec.text : '');
+    const value = spec.value !== undefined ? spec.value : (spec.input_text !== undefined ? spec.input_text : '');
     if (spec.clear === true && !el.isContentEditable) {
       el.focus();
       setNativeValue(el, '');
