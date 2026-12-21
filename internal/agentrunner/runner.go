@@ -19,6 +19,7 @@ import (
 	"ks-agent/internal/browser"
 	"ks-agent/internal/config"
 	"ks-agent/internal/engine"
+	"ks-agent/internal/extensions"
 	"ks-agent/internal/knowledge"
 	"ks-agent/internal/lsp"
 	"ks-agent/internal/mcp"
@@ -57,6 +58,7 @@ const primaryPrompt = `You are KS Agent, a precise coding agent working inside o
 - If a command or edit fails, read the error, fix the cause, and retry.
 - Saved knowledge (user knowledge and project knowledge) is authoritative context.
 - Skills are reusable instruction sets. Call use_skill before work that matches an installed skill and follow its workflow.
+- Extension tools are named ext_<extension>_<tool>. They run in isolated child processes and receive the project path. Use them for stack-specific work (web, Minecraft, Android, ...).
 - MCP tools are named mcp_<server>_<tool> and come from configured MCP servers.
 - For project images, GIFs and videos, use the media tools (open_image, preview_image, analyze_image, describe_image, gif_*, video_*). Display tools render media inline in chat. Vision/audio analysis requires the current model to have the matching capability enabled; when a tool reports a capability error, never guess what the media contains.
 - The "Chat tool selection" block in the environment is authoritative for this chat. Call list_chat_extensions if you need a mid-run refresh.`
@@ -106,6 +108,7 @@ type Manager struct {
 	android   *android.Manager
 	browser   *browser.Manager
 	knowledge *knowledge.Service
+	ext       *extensions.Host
 
 	mu           sync.Mutex
 	runs         map[string]*Run
@@ -117,9 +120,9 @@ type Manager struct {
 	subagents  map[string]*model.SubagentRecord
 }
 
-func New(cfg *config.Config, st *store.Store, sk *skills.Registry, mc *mcp.Manager, ls *lsp.Manager, pv *preview.Manager, and *android.Manager, kn *knowledge.Service) *Manager {
+func New(cfg *config.Config, st *store.Store, sk *skills.Registry, mc *mcp.Manager, ls *lsp.Manager, pv *preview.Manager, and *android.Manager, kn *knowledge.Service, ext *extensions.Host) *Manager {
 	m := &Manager{
-		cfg: cfg, store: st, skills: sk, mcp: mc, lsp: ls, preview: pv, android: and, browser: browser.New(cfg), knowledge: kn,
+		cfg: cfg, store: st, skills: sk, mcp: mc, lsp: ls, preview: pv, android: and, browser: browser.New(cfg), knowledge: kn, ext: ext,
 		runs: map[string]*Run{}, chatRuns: map[string]string{}, questions: map[string]chan string{}, questionRuns: map[string]string{},
 		subagents: map[string]*model.SubagentRecord{},
 	}
@@ -137,6 +140,9 @@ func (m *Manager) Close() {
 	}
 	if m.browser != nil {
 		m.browser.Close()
+	}
+	if m.ext != nil {
+		m.ext.StopAll()
 	}
 }
 
@@ -488,6 +494,9 @@ func (m *Manager) Start(opts StartOptions) (*model.Chat, error) {
 	messages, _ := m.store.ListMessages(chat.ID)
 	summary, _ := m.store.GetChatSummary(chat.ID)
 	mcpTools := m.mcp.ToolDefs(opts.Project.ID, setOf(disabled["mcp"]))
+	if m.ext != nil {
+		mcpTools = append(mcpTools, m.ext.ToolDefs()...)
+	}
 	retry := m.retrySettings()
 	mode := resolveAgentMode(opts.AgentMode, opts.ParallelSubagents, opts.Delegator)
 	testPolicy := normalizeFailurePolicy(opts.TestFailurePolicy)
@@ -530,10 +539,17 @@ func (m *Manager) Start(opts StartOptions) (*model.Chat, error) {
 		"subagentMaxParallel": subagentMaxParallel,
 	}
 	go func() {
+		if m.ext != nil {
+			m.ext.RunHook(context.Background(), "agent.start", opts.Project.Path, map[string]any{"chatId": chat.ID})
+		}
 		callCtx, callCancel := context.WithTimeout(ctx, 24*time.Hour)
 		defer callCancel()
-		if err := m.client.Call(callCtx, "run.start", params, nil); err != nil && ctx.Err() == nil {
-			event := model.AgentEvent{"type": "error", "message": err.Error()}
+		callErr := m.client.Call(callCtx, "run.start", params, nil)
+		if m.ext != nil {
+			m.ext.RunHook(context.Background(), "agent.finish", opts.Project.Path, map[string]any{"chatId": chat.ID})
+		}
+		if callErr != nil && ctx.Err() == nil {
+			event := model.AgentEvent{"type": "error", "message": callErr.Error()}
 			m.appendEvent(runID, event)
 			m.finalizeSubagentsForRun(runID, "error", event)
 			m.finishRun(runID)
@@ -756,6 +772,13 @@ func (m *Manager) executeTool(ctx context.Context, raw json.RawMessage) (any, er
 			return result, nil
 		}
 		return model.ToolResult{OK: false, Output: "Unknown MCP tool: " + p.Name}, nil
+	case strings.HasPrefix(p.Name, "ext_"):
+		if m.ext != nil {
+			if _, _, ok := m.ext.FindTool(p.Name); ok {
+				return m.ext.CallTool(ctx, p.Name, p.Args, p.ProjectPath), nil
+			}
+		}
+		return model.ToolResult{OK: false, Output: "Unknown tool: " + p.Name}, nil
 	case media.IsTool(p.Name):
 		return m.executeMediaTool(ctx, p)
 	default:

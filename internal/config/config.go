@@ -17,6 +17,7 @@ type Config struct {
 	DBPath          string
 	DBManagedByEnv  bool
 	SkillsDirs      []string
+	ExtensionsDir   string
 	MCPFile         string
 	LSPFile         string
 	ConfigDir       string
@@ -63,6 +64,7 @@ func FromEnv() *Config {
 	workspace, _ = filepath.Abs(workspace)
 
 	configDir := filepath.Join(root, ".ks-agent")
+	extensionsDir := abs(envOr("KS_EXTENSIONS_DIR", filepath.Join(root, "extensions")))
 	mcpFile := strings.TrimSpace(os.Getenv("KS_MCP_CONFIG"))
 	if mcpFile == "" {
 		mcpFile = filepath.Join(configDir, "mcp.json")
@@ -142,6 +144,7 @@ func FromEnv() *Config {
 		DBPath:          dbPath,
 		DBManagedByEnv:  dbManaged,
 		SkillsDirs:      skillsDirs,
+		ExtensionsDir:   extensionsDir,
 		MCPFile:         abs(mcpFile),
 		LSPFile:         abs(lspFile),
 		ConfigDir:       configDir,
@@ -218,13 +221,17 @@ func envIntRange(key string, fallback, minValue, maxValue int) int {
 }
 
 func (c *Config) EnsureDirs() error {
-	for _, dir := range []string{
+	dirs := []string{
 		c.ConfigDir,
 		filepath.Dir(c.DBPath),
 		c.Workspace,
 		c.SkillsDirs[0],
 		filepath.Dir(c.ProjectRegistry),
-	} {
+	}
+	if strings.TrimSpace(c.ExtensionsDir) != "" {
+		dirs = append(dirs, c.ExtensionsDir)
+	}
+	for _, dir := range dirs {
 		if err := os.MkdirAll(dir, 0o755); err != nil {
 			return fmt.Errorf("create %s: %w", dir, err)
 		}
