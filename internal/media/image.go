@@ -457,17 +457,17 @@ func analyzeImageTool(ctx context.Context, root string, args map[string]any, vis
 	if err != nil {
 		return "", err
 	}
-	if format == "gif" {
-		details, err := decodeGIFDetails(full)
-		if err == nil && details.Animated {
-			return analyzeGIFWithVision(ctx, root, cleanRel, full, details, prompt, detail, vision, 8)
-		}
-	}
-	img, format, _, err := decodeStaticImage(full)
+	maxDim, err := intArg(args, "max_dim", 1600, 256, 4096)
 	if err != nil {
 		return "", err
 	}
-	maxDim, err := intArg(args, "max_dim", 1600, 256, 4096)
+	if format == "gif" {
+		details, err := decodeGIFDetails(full)
+		if err == nil && details.Animated {
+			return analyzeGIFWithVision(ctx, cleanRel, full, details, prompt, detail, vision, 8, maxDim)
+		}
+	}
+	img, format, _, err := decodeStaticImage(full)
 	if err != nil {
 		return "", err
 	}
