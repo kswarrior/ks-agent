@@ -182,7 +182,7 @@ const __ks = (() => {
     if (!el || el.nodeType !== 1) return null;
     const tag = el.tagName.toLowerCase();
     if (!['input','select','textarea'].includes(tag) && !el.isContentEditable) return null;
-    const type = (el.getAttribute('type') || (tag === 'input' ? 'text' : tag)).toLowerCase();
+    const type = (el.getAttribute('type') || (tag === 'input' ? 'text' : tag === 'button' ? 'submit' : tag)).toLowerCase();
     const name = el.getAttribute('name') || '';
     const id = el.id || '';
     const autocomplete = (el.getAttribute('autocomplete') || '').toLowerCase();
