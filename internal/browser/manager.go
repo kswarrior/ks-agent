@@ -117,6 +117,8 @@ type SearchState struct {
 	Page        int            `json:"page"`
 	Results     []SearchResult `json:"results"`
 	HasNextPage bool           `json:"hasNextPage"`
+	NextURL     string         `json:"nextPageUrl,omitempty"`
+	PrevURL     string         `json:"prevPageUrl,omitempty"`
 	UpdatedAt   int64          `json:"updatedAt"`
 }
 

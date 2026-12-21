@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"os/exec"
 	"runtime"
 	"strings"
@@ -289,8 +290,6 @@ func (m *Manager) ExecuteTool(ctx context.Context, name string, args map[string]
 		return m.toolPageInfo(ctx, args, opts)
 	case "browser_evaluate":
 		return m.toolEvaluate(ctx, args, opts)
-	case "browser_type_typo_check":
-		return nil, fmt.Errorf("unknown browser tool: %s", name)
 	default:
 		return nil, fmt.Errorf("unknown browser tool: %s", name)
 	}
@@ -494,6 +493,10 @@ func commandExists(name string) string {
 	return path
 }
 
+func isRoot() bool {
+	return os.Geteuid() == 0
+}
+
 func sanitizeToolValue(value any) any {
 	switch typed := value.(type) {
 	case map[string]any:
@@ -511,7 +514,7 @@ func (m *Manager) restartLaunched(ctx context.Context, headless bool) error {
 	var urls []string
 	activeIndex := 0
 	m.mu.Lock()
-	for i, t := range m.tabs {
+	for _, t := range m.tabs {
 		if t == nil || t.closing {
 			continue
 		}
