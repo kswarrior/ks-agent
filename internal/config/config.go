@@ -5,6 +5,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 )
@@ -42,6 +43,7 @@ type Config struct {
 	BrowserHeadless     bool
 	BrowserIdleTimeout  int
 	BrowserDownloadRoot string
+	BrowserUploadDirs   []string
 }
 
 func FromEnv() *Config {
@@ -163,10 +165,33 @@ func FromEnv() *Config {
 
 		BrowserBin:          strings.TrimSpace(os.Getenv("KS_BROWSER_BIN")),
 		BrowserProfileDir:   abs(envOr("KS_BROWSER_PROFILE_DIR", filepath.Join(configDir, "browser", "profile"))),
-		BrowserHeadless:     envBool("KS_BROWSER_HEADLESS", true),
+		BrowserHeadless:     envBool("KS_BROWSER_HEADLESS", defaultBrowserHeadless()),
 		BrowserIdleTimeout:  envIntRange("KS_BROWSER_IDLE_TIMEOUT_SEC", 1800, 30, 86400),
 		BrowserDownloadRoot: abs(envOr("KS_BROWSER_DOWNLOAD_DIR", filepath.Join(configDir, "browser", "downloads"))),
+		BrowserUploadDirs:   absList(os.Getenv("KS_BROWSER_UPLOAD_DIRS")),
 	}
+}
+
+func defaultBrowserHeadless() bool {
+	if runtime.GOOS != "linux" {
+		return false
+	}
+	if strings.TrimSpace(os.Getenv("DISPLAY")) != "" || strings.TrimSpace(os.Getenv("WAYLAND_DISPLAY")) != "" {
+		return false
+	}
+	return true
+}
+
+func absList(raw string) []string {
+	var out []string
+	for _, part := range filepath.SplitList(raw) {
+		part = strings.TrimSpace(part)
+		if part == "" {
+			continue
+		}
+		out = append(out, abs(part))
+	}
+	return out
 }
 
 func envBool(key string, fallback bool) bool {
