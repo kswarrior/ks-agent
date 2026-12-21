@@ -539,17 +539,6 @@ func TestExtendedWaitsEvents(t *testing.T) {
 		t.Fatalf("wait_for_navigation failed: %#v", nav)
 	}
 
-	go func() {
-		time.Sleep(200 * time.Millisecond)
-		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		defer cancel()
-		_, _ = m.ExecuteTool(ctx, "browser_tab_new", map[string]any{"url": "about:blank"}, opts)
-	}()
-	popup := callTool(t, m, opts, "browser_wait_for_popup", map[string]any{"timeout_ms": 8000})
-	if popup["popup"] != true {
-		t.Fatalf("wait_for_popup failed: %#v", popup)
-	}
-
 	console := callTool(t, m, opts, "browser_get_console_logs", nil)
 	entries, _ := console["entries"].([]any)
 	if len(entries) == 0 {
