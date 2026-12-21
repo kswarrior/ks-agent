@@ -93,7 +93,7 @@ func TestExtendedManagementAndNavigation(t *testing.T) {
 	if toFloat(info2["zoom"]) != 1.5 {
 		t.Fatalf("zoom not persisted in status: %#v", info2)
 	}
-	if _, err := callToolErr(t, m, opts, "browser_set_zoom", map[string]any{"zoom": 99}); err == nil {
+	if err := callToolErr(t, m, opts, "browser_set_zoom", map[string]any{"zoom": 99}); err == nil {
 		t.Fatalf("expected zoom range error")
 	}
 
@@ -314,7 +314,7 @@ func TestExtendedCheckbox(t *testing.T) {
 	if unchecked["checked"] != false || unchecked["action"] != "uncheck" {
 		t.Fatalf("uncheck_checkbox failed: %#v", unchecked)
 	}
-	if _, err := callToolErr(t, m, opts, "browser_check_checkbox", map[string]any{"selector": "#name"}); err == nil {
+	if err := callToolErr(t, m, opts, "browser_check_checkbox", map[string]any{"selector": "#name"}); err == nil {
 		t.Fatalf("expected error checking a non-checkbox")
 	}
 }
