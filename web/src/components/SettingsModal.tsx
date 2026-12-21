@@ -221,10 +221,20 @@ function isValidHttpUrl(value: string): boolean {
 function isValidModelsEndpoint(value: string): boolean {
   const trimmed = value.trim()
   if (!trimmed) return true
-  if (trimmed.length > 500 || /\s/.test(trimmed) || trimmed.includes('#')) return false
-  if (/^https?:\/\//i.test(trimmed)) return true
+  if (trimmed.length > 500 || /[\s\u0000-\u001f\u007f]/.test(trimmed) || trimmed.includes('#')) {
+    return false
+  }
+  if (/^https?:\/\//i.test(trimmed)) {
+    try {
+      const parsed = new URL(trimmed)
+      return (parsed.protocol === 'http:' || parsed.protocol === 'https:') && Boolean(parsed.host)
+    } catch {
+      return false
+    }
+  }
   if (/^[a-z][a-z0-9+.-]*:\/\//i.test(trimmed)) return false
-  return !trimmed.startsWith('//')
+  if (trimmed.startsWith('//')) return false
+  return trimmed.split('?', 1)[0].length > 0
 }
 
 function deriveProviderName(baseUrl: string): string {
@@ -1262,11 +1272,11 @@ export function SettingsModal({
         </div>
         {providerDiscoveryState.status === 'idle' ? (
           <p className="empty-hint discovery-message">
-            {isValidHttpUrl(baseUrl) && modelsEndpointValid
+            {!isValidHttpUrl(baseUrl)
               ? 'Enter a Base URL to load available models.'
               : !modelsEndpointValid
                 ? 'Fix the models endpoint above to search for models.'
-                : 'Enter a Base URL to load available models.'}
+                : 'Preparing to search this provider…'}
           </p>
         ) : providerDiscoveryState.status === 'loading' ? (
           <div className="discovery-status" role="status">
