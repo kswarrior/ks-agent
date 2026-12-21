@@ -141,6 +141,8 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("POST /api/providers", s.createProvider)
 	s.mux.HandleFunc("PATCH /api/providers/{id}", s.updateProvider)
 	s.mux.HandleFunc("DELETE /api/providers/{id}", s.deleteProvider)
+	s.mux.HandleFunc("POST /api/providers/discover", s.discoverProviderModels)
+	s.mux.HandleFunc("POST /api/providers/{id}/models/sync", s.syncProviderModels)
 	s.mux.HandleFunc("GET /api/models", s.listModels)
 	s.mux.HandleFunc("POST /api/models", s.createModel)
 	s.mux.HandleFunc("PATCH /api/models/{id}", s.updateModel)
