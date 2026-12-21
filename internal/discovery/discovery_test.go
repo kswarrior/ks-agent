@@ -373,3 +373,32 @@ func TestDiscoverCustomModelsEndpoint(t *testing.T) {
 		}
 	})
 }
+
+func TestNormalizeModelsEndpoint(t *testing.T) {
+	valid := []string{"", "/models", "/custom/models?version=2", "custom/list", "https://example.com/v1/models"}
+	for _, value := range valid {
+		got, err := NormalizeModelsEndpoint(value)
+		if err != nil {
+			t.Fatalf("NormalizeModelsEndpoint(%q) error: %v", value, err)
+		}
+		if got != strings.TrimSpace(value) {
+			t.Fatalf("NormalizeModelsEndpoint(%q) = %q", value, got)
+		}
+	}
+	invalid := []string{
+		"ftp://example.com/models",
+		"//example.com/models",
+		"/models#fragment",
+		"https://example.com/models#fragment",
+		"/models with space",
+		"/models\nheader",
+		"/models\x00",
+		"/models\x7f",
+		strings.Repeat("a", 501),
+	}
+	for _, value := range invalid {
+		if got, err := NormalizeModelsEndpoint(value); err == nil {
+			t.Fatalf("NormalizeModelsEndpoint(%q) = %q, want error", value, got)
+		}
+	}
+}

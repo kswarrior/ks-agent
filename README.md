@@ -41,9 +41,12 @@ Then in the UI:
 1. Create a project (sidebar `+`), which creates `project/<name>`.
 2. Add a provider in Settings (base URL + API key; keys are masked server-side).
    Available models are discovered automatically from `GET {base URL}/models`
-   using Bearer auth.
+   using Bearer auth. An optional custom **Models endpoint** path or full URL can
+   be entered for providers with a different discovery route.
 3. Pick the discovered models you want, or add a model manually (provider + model
    id + context window, default 128000) if the endpoint uses a custom format.
+   Existing providers keep a **Find models** action to search their endpoint and
+   add models later, and the same view lets you edit and save the models endpoint.
 4. Pick the model in the composer and send a message.
 
 Ollama works with base URL `http://localhost:11434/v1` and no API key; discovery

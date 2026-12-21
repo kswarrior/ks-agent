@@ -148,15 +148,19 @@ func TestProviderModelDiscoveryAndSync(t *testing.T) {
 func TestProviderModelsEndpointOverride(t *testing.T) {
 	var mu sync.Mutex
 	var paths []string
+	var auths []string
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		mu.Lock()
 		paths = append(paths, r.URL.Path)
+		auths = append(auths, r.Header.Get("Authorization"))
 		mu.Unlock()
 		switch r.URL.Path {
 		case "/custom/models":
 			_, _ = w.Write([]byte(`{"data":[{"id":"custom-one"}]}`))
 		case "/alt/models":
 			_, _ = w.Write([]byte(`{"data":[{"id":"alt-one"}]}`))
+		case "/override/models":
+			_, _ = w.Write([]byte(`{"data":[{"id":"override-one"}]}`))
 		default:
 			http.NotFound(w, r)
 		}
@@ -193,6 +197,19 @@ func TestProviderModelsEndpointOverride(t *testing.T) {
 	models, _ := result["models"].([]any)
 	if result["supported"] != true || len(models) != 1 {
 		t.Fatalf("result = %#v", result)
+	}
+
+	// A provided override is used for that discovery request without saving.
+	rec = request(t, h, "POST", "/api/providers/discover", map[string]any{
+		"providerId": providerID, "useStoredKey": true, "modelsEndpoint": "/override/models",
+	})
+	if rec.Code != 200 {
+		t.Fatalf("override discover status = %d %s", rec.Code, rec.Body.String())
+	}
+	result = decode[map[string]any](t, rec)
+	models, _ = result["models"].([]any)
+	if result["supported"] != true || len(models) != 1 || models[0].(map[string]any)["id"] != "override-one" {
+		t.Fatalf("override discover result = %#v", result)
 	}
 
 	// An explicit empty override clears the saved endpoint for that request.
@@ -243,7 +260,21 @@ func TestProviderModelsEndpointOverride(t *testing.T) {
 
 	mu.Lock()
 	defer mu.Unlock()
-	if len(paths) != 4 || paths[0] != "/custom/models" || paths[1] != "/v1/models" || paths[2] != "/api/tags" || paths[3] != "/alt/models" {
-		t.Fatalf("paths = %#v", paths)
+	wantPaths := []string{"/custom/models", "/override/models", "/v1/models", "/api/tags", "/alt/models"}
+	if len(paths) != len(wantPaths) {
+		t.Fatalf("paths = %#v, want %#v", paths, wantPaths)
+	}
+	for i := range wantPaths {
+		if paths[i] != wantPaths[i] {
+			t.Fatalf("paths = %#v, want %#v", paths, wantPaths)
+		}
+	}
+	if len(auths) != len(paths) {
+		t.Fatalf("auths = %#v", auths)
+	}
+	for i, auth := range auths {
+		if auth != "Bearer saved-key" {
+			t.Fatalf("request %d (%s) Authorization = %q", i, paths[i], auth)
+		}
 	}
 }

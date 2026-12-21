@@ -369,8 +369,16 @@ func NormalizeModelsEndpoint(value string) (string, error) {
 	if value == "" {
 		return "", nil
 	}
-	if len(value) > 500 || strings.ContainsRune(value, 0) {
+	if len(value) > 500 {
 		return "", errors.New("modelsEndpoint must be 500 characters or fewer")
+	}
+	for _, r := range value {
+		if r < 0x20 || r == 0x7f {
+			return "", errors.New("modelsEndpoint must not contain control characters")
+		}
+	}
+	if strings.ContainsRune(value, '#') {
+		return "", errors.New("modelsEndpoint must not contain fragments")
 	}
 	lower := strings.ToLower(value)
 	if strings.HasPrefix(lower, "http://") || strings.HasPrefix(lower, "https://") {
@@ -382,8 +390,8 @@ func NormalizeModelsEndpoint(value string) (string, error) {
 	if strings.Contains(value, "://") || strings.HasPrefix(value, "//") {
 		return "", errors.New("modelsEndpoint must use http:// or https:// or be a path")
 	}
-	if strings.ContainsAny(value, " \t\r\n") || strings.ContainsRune(value, '#') {
-		return "", errors.New("modelsEndpoint must not contain whitespace or fragments")
+	if strings.ContainsAny(value, " \t\r\n") {
+		return "", errors.New("modelsEndpoint must not contain whitespace")
 	}
 	return value, nil
 }
