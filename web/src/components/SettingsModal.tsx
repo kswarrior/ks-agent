@@ -511,9 +511,8 @@ export function SettingsModal({
       .filter((model) => model.providerId === providerId && model.id !== editingModelId)
       .map((model) => model.modelId)
   )
-  const discoveredModelOptions = (
-    modelDiscovery.state.status === 'success' ? modelDiscovery.state.models : []
-  )
+  const discoveredModels = modelDiscovery.state.status === 'success' ? modelDiscovery.state.models : []
+  const discoveredModelOptions = discoveredModels
     .filter((model) => !existingModelIdsForProvider.has(model.id))
     .map((model) => ({
       value: model.id,
@@ -855,38 +854,100 @@ export function SettingsModal({
       className="settings-form"
       onSubmit={(event) => {
         event.preventDefault()
+        if (manualModelIdTooLong) {
+          setError('Model ID must be 500 characters or fewer.')
+          return
+        }
         void run(async () => {
-          if (editingProviderId) {
-            await updateProvider(editingProviderId, {
-              name: providerName,
-              baseUrl,
-              ...(clearProviderKey ? { apiKey: '' } : apiKey.trim() ? { apiKey: apiKey.trim() } : {})
-            })
-          } else {
-            await createProvider({ name: providerName, baseUrl, apiKey })
+          const finalName = providerName.trim() || deriveProviderName(baseUrl)
+          const saved = editingProviderId
+            ? await updateProvider(editingProviderId, {
+                name: finalName,
+                baseUrl,
+                ...(clearProviderKey ? { apiKey: '' } : apiKey.trim() ? { apiKey: apiKey.trim() } : {})
+              })
+            : await createProvider({ name: finalName, baseUrl, apiKey })
+
+          const currentDiscovered =
+            providerDiscoveryState.status === 'success' && providerDiscovery.matchesCurrent
+              ? providerDiscoveryState.models
+              : []
+          const manualId = showManualModelField ? manualModelIdValue : ''
+          const seeds = new Map<string, DiscoveredModel>()
+          for (const model of currentDiscovered) {
+            const id = model.id.trim()
+            if (id) seeds.set(id, { id, name: model.name })
           }
+          if (manualId && !seeds.has(manualId)) seeds.set(manualId, { id: manualId })
+
+          if (seeds.size > 0) {
+            try {
+              await syncProviderModels(saved.id, [...seeds.values()])
+            } catch (caught) {
+              setError(
+                `Provider saved, but adding discovered models failed: ${
+                  caught instanceof Error ? caught.message : String(caught)
+                }`
+              )
+            }
+          } else if (
+            isValidHttpUrl(baseUrl) &&
+            providerDiscoveryState.status !== 'success' &&
+            providerDiscoveryState.status !== 'error' &&
+            providerDiscoveryState.status !== 'unsupported'
+          ) {
+            const adapter = discoveryAdapter
+            void (async () => {
+              try {
+                const result = await discoverModels({
+                  providerId: saved.id,
+                  baseUrl: saved.baseUrl,
+                  useStoredKey: true,
+                  adapter
+                })
+                if (result.supported && !result.error && result.models.length > 0) {
+                  await syncProviderModels(saved.id, result.models)
+                  await onRefresh()
+                }
+              } catch {
+                // The provider stays saved; models can still be added manually later.
+              }
+            })()
+          }
+
           setProviderName('')
           setBaseUrl('')
           setApiKey('')
           setClearProviderKey(false)
+          setDiscoveryAdapter('auto')
+          setManualModelId('')
           setEditingProviderId(null)
           setView('list')
         })
       }}
     >
       <p className="muted">
-        {isLocalEndpoint
-          ? 'Local endpoints usually need no API key. Keys stay in SQLite on the server and are never returned to the browser.'
-          : 'Any OpenAI-compatible endpoint works. Keys stay in SQLite on the server and are never returned to the browser.'}
+        {browserProviderStorage
+          ? 'Local endpoints usually need no API key. Providers stay in this browser; keys are sent to the host only to discover models and run chats.'
+          : isLocalEndpoint
+            ? 'Local endpoints usually need no API key. Keys stay in SQLite on the server and are never returned to the browser.'
+            : 'Any OpenAI-compatible endpoint works. Keys stay in SQLite on the server and are never returned to the browser.'}
       </p>
       <label className="field">
         <span>Name</span>
         <input
           value={providerName}
           onChange={(event) => setProviderName(event.target.value)}
-          placeholder={selectedPreset.id === 'custom' ? 'My provider' : selectedPreset.name}
+          placeholder={
+            selectedPreset.id === 'custom'
+              ? deriveProviderName(baseUrl)
+              : selectedPreset.name
+          }
           autoFocus={selectedPreset.id === 'custom' || Boolean(editingProviderId)}
         />
+        {selectedPreset.id === 'custom' && !editingProviderId && (
+          <small className="muted">Optional — defaults to the endpoint hostname.</small>
+        )}
       </label>
       <label className="field">
         <span>Base URL</span>
@@ -932,6 +993,106 @@ export function SettingsModal({
           <span>Remove the saved API key</span>
         </label>
       )}
+      <div className="discovery-panel" aria-live="polite">
+        <div className="discovery-head">
+          <div className="discovery-title">
+            <strong>Available models</strong>
+            <span className="muted small">GET /models with Bearer auth when a key is set.</span>
+          </div>
+          <div className="discovery-actions">
+            <SelectMenu
+              className="discovery-adapter"
+              value={discoveryAdapter}
+              options={DISCOVERY_ADAPTER_OPTIONS}
+              onChange={setDiscoveryAdapter}
+              disabled={busy}
+              ariaLabel="Endpoint format"
+            />
+            <button
+              type="button"
+              className="btn ghost small"
+              onClick={providerDiscovery.retry}
+              disabled={
+                busy ||
+                !isValidHttpUrl(baseUrl) ||
+                providerDiscoveryState.status === 'loading'
+              }
+            >
+              {providerDiscoveryState.status === 'loading' ? 'Loading…' : 'Refresh'}
+            </button>
+          </div>
+        </div>
+        {providerDiscoveryState.status === 'idle' ? (
+          <p className="empty-hint discovery-message">Enter a Base URL to load available models.</p>
+        ) : providerDiscoveryState.status === 'loading' ? (
+          <div className="discovery-status" role="status">
+            <span className="discovery-spinner" aria-hidden="true" />
+            Fetching available models…
+          </div>
+        ) : providerDiscoveryState.status === 'error' ? (
+          <div className="error-banner small" role="alert">
+            {providerDiscoveryState.error || 'Model discovery failed.'} You can still save this provider
+            and enter a Model ID manually.
+          </div>
+        ) : providerDiscoveryState.status === 'unsupported' ? (
+          <div className="error-banner small" role="alert">
+            {providerDiscoveryState.error || 'Model discovery is not supported by this endpoint.'}{' '}
+            Choose another endpoint format or enter a Model ID manually.
+          </div>
+        ) : providerDiscoveryState.models.length === 0 ? (
+          <p className="empty-hint discovery-message">
+            The provider returned no models. Enter a Model ID manually or choose another endpoint
+            format.
+          </p>
+        ) : (
+          <>
+            <div className="discovery-status" role="status">
+              <strong className="discovery-count">
+                {providerDiscoveryState.models.length} model
+                {providerDiscoveryState.models.length === 1 ? '' : 's'} found
+              </strong>
+              <span className="muted small">
+                via {discoveryAdapterLabel(providerDiscoveryState.adapter)}
+              </span>
+            </div>
+            <div className="discovery-model-list" aria-label="Discovered models">
+              {providerDiscoveryState.models.slice(0, 60).map((model) => (
+                <span
+                  className="discovery-model-chip"
+                  key={model.id}
+                  title={model.name && model.name !== model.id ? `${model.name} — ${model.id}` : model.id}
+                >
+                  {model.name && model.name !== model.id ? `${model.name} (${model.id})` : model.id}
+                </span>
+              ))}
+              {providerDiscoveryState.models.length > 60 && (
+                <span className="discovery-more">
+                  +{providerDiscoveryState.models.length - 60} more
+                </span>
+              )}
+            </div>
+            <p className="muted small discovery-note">
+              Newly discovered models are added to the model selector when you save this provider.
+            </p>
+          </>
+        )}
+        {showManualModelField && (
+          <label className="field discovery-manual">
+            <span>Model ID (manual)</span>
+            <input
+              value={manualModelId}
+              onChange={(event) => setManualModelId(event.target.value)}
+              placeholder="e.g. deepseek-chat"
+              autoComplete="off"
+            />
+            <small className={manualModelIdTooLong ? 'field-error' : 'muted'}>
+              {manualModelIdTooLong
+                ? 'Model ID must be 500 characters or fewer.'
+                : 'Optional. Added to the model selector with this provider when you save.'}
+            </small>
+          </label>
+        )}
+      </div>
       <div className="settings-form-actions">
         <button
           type="button"
@@ -943,7 +1104,7 @@ export function SettingsModal({
         <button
           className="btn primary"
           type="submit"
-          disabled={busy || !providerName.trim() || !/^https?:\/\//i.test(baseUrl.trim())}
+          disabled={busy || !isValidHttpUrl(baseUrl) || manualModelIdTooLong}
         >
           {editingProviderId ? 'Save provider' : 'Add provider'}
         </button>
@@ -1008,7 +1169,7 @@ export function SettingsModal({
       <p className="muted">
         {editingModelId
           ? 'Change the provider, display label, model id or context window. Existing chats keep using this model.'
-          : 'Models are grouped under a provider. Add a provider first if the list is empty.'}
+          : 'Models are grouped under a provider. Pick a discovered model or enter its Model ID manually.'}
       </p>
       <label className="field">
         <span>Provider</span>
@@ -1021,6 +1182,96 @@ export function SettingsModal({
           ariaLabel="Provider"
         />
       </label>
+      <div className="discovery-panel" aria-live="polite">
+        <div className="discovery-head">
+          <div className="discovery-title">
+            <strong>Available models</strong>
+            <span className="muted small">Select a discovered model or enter a Model ID manually.</span>
+          </div>
+          <div className="discovery-actions">
+            <SelectMenu
+              className="discovery-adapter"
+              value={modelAdapter}
+              options={DISCOVERY_ADAPTER_OPTIONS}
+              onChange={setModelAdapter}
+              disabled={busy || !modelFormProvider}
+              ariaLabel="Endpoint format"
+            />
+            <button
+              type="button"
+              className="btn ghost small"
+              onClick={modelDiscovery.retry}
+              disabled={busy || !modelFormProvider || modelDiscovery.state.status === 'loading'}
+            >
+              {modelDiscovery.state.status === 'loading' ? 'Loading…' : 'Refresh'}
+            </button>
+          </div>
+        </div>
+        {!modelFormProvider ? (
+          <p className="empty-hint discovery-message">
+            Add a provider first, then choose from its discovered models or enter a Model ID manually.
+          </p>
+        ) : modelDiscovery.state.status === 'loading' ? (
+          <div className="discovery-status" role="status">
+            <span className="discovery-spinner" aria-hidden="true" />
+            Fetching available models…
+          </div>
+        ) : modelDiscovery.state.status === 'error' ? (
+          <div className="error-banner small" role="alert">
+            {modelDiscovery.state.error || 'Model discovery failed.'} You can still enter a Model ID
+            manually below.
+          </div>
+        ) : modelDiscovery.state.status === 'unsupported' ? (
+          <div className="error-banner small" role="alert">
+            {modelDiscovery.state.error || 'Model discovery is not supported by this provider.'} Enter
+            a Model ID manually below.
+          </div>
+        ) : modelDiscovery.state.status === 'idle' ? (
+          <p className="empty-hint discovery-message">Select a provider to discover its models.</p>
+        ) : discoveredModels.length === 0 ? (
+          <p className="empty-hint discovery-message">
+            The provider returned no models. Enter a Model ID manually below.
+          </p>
+        ) : discoveredModelOptions.length === 0 ? (
+          <p className="empty-hint discovery-message">
+            All discovered models are already added for this provider. Enter another Model ID manually
+            if needed.
+          </p>
+        ) : (
+          <>
+            <SelectMenu
+              value={selectedDiscoveredModelValue}
+              options={discoveredModelOptions}
+              onChange={(selectedId) => {
+                const chosen = discoveredModels.find((model) => model.id === selectedId)
+                const previousModelId = modelId
+                const previousAutoLabel =
+                  discoveredModels.find((model) => model.id === previousModelId)?.name || previousModelId
+                setModelId(selectedId)
+                if (chosen) {
+                  const nextLabel = chosen.name || chosen.id
+                  setModelName((current) => {
+                    const trimmed = current.trim()
+                    if (!trimmed || trimmed === previousModelId || trimmed === previousAutoLabel) {
+                      return nextLabel
+                    }
+                    return current
+                  })
+                }
+              }}
+              placeholder={`Choose a discovered model (${discoveredModelOptions.length})`}
+              disabled={busy}
+              ariaLabel="Discovered models"
+              searchable
+              searchPlaceholder="Search models…"
+            />
+            <span className="muted small">
+              via {discoveryAdapterLabel(modelDiscovery.state.adapter)} ·{' '}
+              {discoveredModelOptions.length} available
+            </span>
+          </>
+        )}
+      </div>
       <label className="field">
         <span>Label</span>
         <input
@@ -1031,12 +1282,15 @@ export function SettingsModal({
         />
       </label>
       <label className="field">
-        <span>Model id</span>
+        <span>Model ID</span>
         <input
           value={modelId}
           onChange={(event) => setModelId(event.target.value)}
-          placeholder="deepseek-chat"
+          placeholder="deepseek-chat or choose a discovered model"
         />
+        <small className="muted">
+          Choose a discovered model above or enter any model identifier manually.
+        </small>
       </label>
       <label className="field">
         <span>Context window (tokens)</span>
@@ -1558,7 +1812,7 @@ export function SettingsModal({
         <>
           <div className="settings-toolbar">
             <h3>Models</h3>
-            <button className="btn primary small" onClick={() => setView('add-model')}>
+            <button className="btn primary small" onClick={startAddModel}>
               + Add
             </button>
           </div>
