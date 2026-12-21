@@ -34,7 +34,71 @@ const TOOL_META: Record<string, ToolMeta> = {
   git_pull: { action: 'Git pull', running: 'Pulling' },
   webfetch: { action: 'Fetch', running: 'Fetching' },
   delegate_task: { action: 'Delegate', running: 'Delegating' },
+  open_image: { action: 'View image', running: 'Opening image' },
+  preview_image: { action: 'Preview image', running: 'Creating preview' },
+  display_image: { action: 'Show image', running: 'Showing image' },
+  analyze_image: { action: 'Analyze image', running: 'Analyzing image' },
+  describe_image: { action: 'Describe image', running: 'Describing image' },
+  gif_info: { action: 'GIF info', running: 'Reading GIF' },
+  gif_extract_frames: { action: 'GIF frames', running: 'Extracting GIF frames' },
+  gif_preview: { action: 'GIF preview', running: 'Building GIF preview' },
+  display_gif: { action: 'Show GIF', running: 'Showing GIF' },
+  analyze_gif: { action: 'Analyze GIF', running: 'Analyzing GIF' },
+  video_info: { action: 'Video info', running: 'Probing video' },
+  video_extract_frames: { action: 'Video frames', running: 'Extracting video frames' },
+  video_extract_audio: { action: 'Extract audio', running: 'Extracting audio' },
+  video_preview: { action: 'Video preview', running: 'Building video preview' },
+  display_video: { action: 'Show video', running: 'Showing video' },
+  video_analyze: { action: 'Analyze video', running: 'Analyzing video' },
   'tool result': { action: 'Result', running: 'Working' }
+}
+
+export type MediaMarkerType = 'image' | 'gif' | 'video' | 'audio'
+
+export type MediaMarker = {
+  type: MediaMarkerType
+  path: string
+  title?: string
+  alt?: string
+  caption?: string
+}
+
+export const MEDIA_MARKER_PREFIX = '@@KS_MEDIA@@'
+
+const MEDIA_MARKER_TYPES = new Set<MediaMarkerType>(['image', 'gif', 'video', 'audio'])
+
+export function parseMediaMarkers(output?: string): { markers: MediaMarker[]; text: string } {
+  if (!output) return { markers: [], text: output ?? '' }
+  if (!output.includes(MEDIA_MARKER_PREFIX)) return { markers: [], text: output }
+  const markers: MediaMarker[] = []
+  const kept: string[] = []
+  let stripped = false
+  for (const line of output.split('\n')) {
+    const trimmed = line.replace(/\r$/, '').trimStart()
+    if (!trimmed.startsWith(MEDIA_MARKER_PREFIX)) {
+      kept.push(line)
+      continue
+    }
+    stripped = true
+    try {
+      const parsed = JSON.parse(trimmed.slice(MEDIA_MARKER_PREFIX.length)) as Record<string, unknown>
+      const type = typeof parsed.type === 'string' ? (parsed.type as MediaMarkerType) : null
+      const path = typeof parsed.path === 'string' ? parsed.path : ''
+      if (type && MEDIA_MARKER_TYPES.has(type) && path) {
+        markers.push({
+          type,
+          path,
+          title: typeof parsed.title === 'string' ? parsed.title : undefined,
+          alt: typeof parsed.alt === 'string' ? parsed.alt : undefined,
+          caption: typeof parsed.caption === 'string' ? parsed.caption : undefined
+        })
+      }
+    } catch {
+      // Malformed marker lines are still hidden from the raw output view.
+    }
+  }
+  if (!stripped) return { markers: [], text: output }
+  return { markers, text: kept.join('\n').replace(/[\r\n]+$/, '') }
 }
 
 export function toolLabel(name: string, running = false): string {
