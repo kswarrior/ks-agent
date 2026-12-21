@@ -18,14 +18,14 @@ import (
 var dangerousClickRE = regexp.MustCompile(`(?i)\b(buy|buy now|purchase|checkout|check out|place order|complete order|pay|pay now|make payment|donate|transfer|send money|withdraw|delete|erase|destroy|deactivate|close account|reset account|revoke|confirm payment|subscribe now)\b`)
 
 type targetInspection struct {
-	Meta       map[string]any `json:"meta"`
-	Point      struct {
+	Meta  map[string]any `json:"meta"`
+	Point struct {
 		X int `json:"x"`
 		Y int `json:"y"`
 	} `json:"point"`
-	Rect       map[string]any `json:"rect"`
-	CoveredBy  map[string]any `json:"coveredBy"`
-	Viewport   struct {
+	Rect      map[string]any `json:"rect"`
+	CoveredBy map[string]any `json:"coveredBy"`
+	Viewport  struct {
 		Width  int `json:"width"`
 		Height int `json:"height"`
 	} `json:"viewport"`
@@ -518,7 +518,7 @@ func (m *Manager) toolDrag(ctx context.Context, args map[string]any, _ ToolOptio
 		return nil, err
 	}
 	readPoint := func(prefix string) (*targetInspection, error) {
-		if xRaw, okX := args[prefix+"x"]; okX {
+		if _, okX := args[prefix+"x"]; okX {
 			if _, okY := args[prefix+"y"]; !okY {
 				return nil, fmt.Errorf("%sy is required with %sx", prefix, prefix)
 			}
@@ -734,7 +734,17 @@ func (m *Manager) toolType(ctx context.Context, args map[string]any, opts ToolOp
 	if text == "" && !argBool(args, "allow_empty", false) {
 		return nil, errors.New("text is required")
 	}
-	spec := targetSpec(args)
+	spec := map[string]any{}
+	for _, key := range []string{"selector", "index", "role", "label", "placeholder", "name", "x", "y"} {
+		if value, ok := args[key]; ok {
+			spec[key] = value
+		}
+	}
+	if role, ok := args["role"]; ok && role != "" {
+		if roleName, ok := args["role_name"]; ok {
+			spec["name"] = roleName
+		}
+	}
 	info, err := m.inspectField(ctx, t, spec)
 	if err != nil {
 		// Without an explicit target, fall back to the focused field with a clearer error.
@@ -936,31 +946,31 @@ func parseKeyCombo(input string) (parsedKey, error) {
 	}
 	lower := strings.ToLower(name)
 	named := map[string]parsedKey{
-		"enter": {Key: "Enter", Code: "Enter", VK: 13, Text: "\r"},
-		"return": {Key: "Enter", Code: "Enter", VK: 13, Text: "\r"},
-		"tab": {Key: "Tab", Code: "Tab", VK: 9, Text: ""},
-		"escape": {Key: "Escape", Code: "Escape", VK: 27},
-		"esc": {Key: "Escape", Code: "Escape", VK: 27},
-		"backspace": {Key: "Backspace", Code: "Backspace", VK: 8},
-		"delete": {Key: "Delete", Code: "Delete", VK: 46},
-		"del": {Key: "Delete", Code: "Delete", VK: 46},
-		"insert": {Key: "Insert", Code: "Insert", VK: 45},
-		"home": {Key: "Home", Code: "Home", VK: 36},
-		"end": {Key: "End", Code: "End", VK: 35},
-		"pageup": {Key: "PageUp", Code: "PageUp", VK: 33},
-		"page_up": {Key: "PageUp", Code: "PageUp", VK: 33},
-		"pagedown": {Key: "PageDown", Code: "PageDown", VK: 34},
-		"page_down": {Key: "PageDown", Code: "PageDown", VK: 34},
-		"arrowup": {Key: "ArrowUp", Code: "ArrowUp", VK: 38},
-		"up": {Key: "ArrowUp", Code: "ArrowUp", VK: 38},
-		"arrowdown": {Key: "ArrowDown", Code: "ArrowDown", VK: 40},
-		"down": {Key: "ArrowDown", Code: "ArrowDown", VK: 40},
-		"arrowleft": {Key: "ArrowLeft", Code: "ArrowLeft", VK: 37},
-		"left": {Key: "ArrowLeft", Code: "ArrowLeft", VK: 37},
+		"enter":      {Key: "Enter", Code: "Enter", VK: 13, Text: "\r"},
+		"return":     {Key: "Enter", Code: "Enter", VK: 13, Text: "\r"},
+		"tab":        {Key: "Tab", Code: "Tab", VK: 9, Text: ""},
+		"escape":     {Key: "Escape", Code: "Escape", VK: 27},
+		"esc":        {Key: "Escape", Code: "Escape", VK: 27},
+		"backspace":  {Key: "Backspace", Code: "Backspace", VK: 8},
+		"delete":     {Key: "Delete", Code: "Delete", VK: 46},
+		"del":        {Key: "Delete", Code: "Delete", VK: 46},
+		"insert":     {Key: "Insert", Code: "Insert", VK: 45},
+		"home":       {Key: "Home", Code: "Home", VK: 36},
+		"end":        {Key: "End", Code: "End", VK: 35},
+		"pageup":     {Key: "PageUp", Code: "PageUp", VK: 33},
+		"page_up":    {Key: "PageUp", Code: "PageUp", VK: 33},
+		"pagedown":   {Key: "PageDown", Code: "PageDown", VK: 34},
+		"page_down":  {Key: "PageDown", Code: "PageDown", VK: 34},
+		"arrowup":    {Key: "ArrowUp", Code: "ArrowUp", VK: 38},
+		"up":         {Key: "ArrowUp", Code: "ArrowUp", VK: 38},
+		"arrowdown":  {Key: "ArrowDown", Code: "ArrowDown", VK: 40},
+		"down":       {Key: "ArrowDown", Code: "ArrowDown", VK: 40},
+		"arrowleft":  {Key: "ArrowLeft", Code: "ArrowLeft", VK: 37},
+		"left":       {Key: "ArrowLeft", Code: "ArrowLeft", VK: 37},
 		"arrowright": {Key: "ArrowRight", Code: "ArrowRight", VK: 39},
-		"right": {Key: "ArrowRight", Code: "ArrowRight", VK: 39},
-		"space": {Key: " ", Code: "Space", VK: 32, Text: " "},
-		"spacebar": {Key: " ", Code: "Space", VK: 32, Text: " "},
+		"right":      {Key: "ArrowRight", Code: "ArrowRight", VK: 39},
+		"space":      {Key: " ", Code: "Space", VK: 32, Text: " "},
+		"spacebar":   {Key: " ", Code: "Space", VK: 32, Text: " "},
 	}
 	for i := 1; i <= 12; i++ {
 		named[fmt.Sprintf("f%d", i)] = parsedKey{Key: fmt.Sprintf("F%d", i), Code: fmt.Sprintf("F%d", i), VK: 111 + i}
@@ -1241,7 +1251,7 @@ func (m *Manager) toolFillForm(ctx context.Context, args map[string]any, opts To
 	}
 	if len(sensitiveFields) > 0 {
 		approved, err := requireConfirmation(ctx, opts, UserPrompt{
-			Header: "Confirm sensitive form input",
+			Header:   "Confirm sensitive form input",
 			Question: fmt.Sprintf("The assistant wants to fill sensitive form fields: %s.\nValues are not shown or logged. Allow filling these fields?", strings.Join(sensitiveFields, ", ")),
 			Options:  []string{"Confirm", "Cancel"},
 		})
@@ -1288,14 +1298,14 @@ return {
 			return nil, fmt.Errorf("fields[%d]: %w (previous %d field(s) were filled)", i, err, i)
 		}
 		entryOut := map[string]any{
-			"index":     i,
-			"selector":  res["selector"],
-			"tag":       res["tag"],
-			"type":      res["type"],
-			"label":     res["label"],
-			"name":      res["name"],
-			"hasValue":  res["hasValue"],
-			"filled":    true,
+			"index":    i,
+			"selector": res["selector"],
+			"tag":      res["tag"],
+			"type":     res["type"],
+			"label":    res["label"],
+			"name":     res["name"],
+			"hasValue": res["hasValue"],
+			"filled":   true,
 		}
 		if sensitive, _ := res["sensitive"].(bool); sensitive {
 			entryOut["sensitive"] = true
@@ -1316,11 +1326,11 @@ return {
 	_ = json.Marshal
 	brief := m.safeBrief(ctx, t)
 	out := map[string]any{
-		"filled":  true,
-		"count":   len(results),
-		"fields":  results,
-		"url":     brief.URL,
-		"title":   brief.Title,
+		"filled":     true,
+		"count":      len(results),
+		"fields":     results,
+		"url":        brief.URL,
+		"title":      brief.Title,
 		"readyState": brief.ReadyState,
 	}
 	if v := m.detectAndStoreVerification(ctx, t); v != nil {
@@ -1331,10 +1341,10 @@ return {
 }
 
 type formLocateResult struct {
-	Form          map[string]any `json:"form"`
-	Button        map[string]any `json:"button"`
-	Required      []string       `json:"requiredMissing"`
-	FormSelector  string         `json:"formSelector"`
+	Form         map[string]any `json:"form"`
+	Button       map[string]any `json:"button"`
+	Required     []string       `json:"requiredMissing"`
+	FormSelector string         `json:"formSelector"`
 }
 
 func (m *Manager) toolSubmitForm(ctx context.Context, args map[string]any, opts ToolOptions) (any, error) {
@@ -1603,13 +1613,8 @@ func (m *Manager) resolveUploadPaths(paths []string, opts ToolOptions, ctx conte
 }
 
 func (m *Manager) approvedUploadDirs() []string {
-	var dirs []string
-	if strings.TrimSpace(m.cfg.BrowserUploadDirs) != "" {
-		dirs = append([]string(nil), m.cfg.BrowserUploadDirs...)
-	} else {
-		dirs = append(dirs, m.cfg.BrowserUploadDirs...)
-	}
-	for _, dir := range dirs {
+	dirs := make([]string, 0, len(m.cfg.BrowserUploadDirs)+1)
+	for _, dir := range m.cfg.BrowserUploadDirs {
 		if strings.TrimSpace(dir) != "" {
 			dirs = append(dirs, dir)
 		}
@@ -1714,7 +1719,7 @@ return el;
 	}, nil); err != nil {
 		return nil, err
 	}
-	var verify struct {
+	type uploadVerify struct {
 		Count    int      `json:"count"`
 		Names    []string `json:"names"`
 		Multiple bool     `json:"multiple"`
@@ -1734,7 +1739,7 @@ return el;
 	}
 	var callOut struct {
 		Result struct {
-			Value verify `json:"value"`
+			Value uploadVerify `json:"value"`
 		} `json:"result"`
 		ExceptionDetails *evalException `json:"exceptionDetails"`
 	}
@@ -1744,20 +1749,20 @@ return el;
 	if callOut.ExceptionDetails != nil {
 		return nil, errors.New(callOut.ExceptionDetails.message())
 	}
-	verify = callOut.Result.Value
+	verify := callOut.Result.Value
 	names := make([]string, 0, len(absPaths))
 	for _, path := range absPaths {
 		names = append(names, filepath.Base(path))
 	}
 	brief := m.safeBrief(ctx, t)
 	return map[string]any{
-		"uploaded":    verify.Count > 0,
-		"count":       verify.Count,
-		"files":       names,
+		"uploaded":      verify.Count > 0,
+		"count":         verify.Count,
+		"files":         names,
 		"inputMultiple": verify.Multiple,
-		"accept":      verify.Accept,
-		"url":         brief.URL,
-		"title":       brief.Title,
+		"accept":        verify.Accept,
+		"url":           brief.URL,
+		"title":         brief.Title,
 	}, nil
 }
 
@@ -1777,7 +1782,7 @@ func sanitizeFilename(name string) string {
 	return name
 }
 
-func (m *Manager) resolveDownloadDest(args map[string]any, opts ToolOptions, urlPath string) (dir string, finalPath string, err error) {
+func (m *Manager) resolveDownloadDest(ctx context.Context, args map[string]any, opts ToolOptions, urlPath string) (dir string, finalPath string, err error) {
 	rawPath := strings.TrimSpace(argString(args, "path"))
 	rawFilename := sanitizeFilename(argString(args, "filename"))
 	root := strings.TrimSpace(opts.ProjectRoot)
@@ -1820,7 +1825,7 @@ func (m *Manager) resolveDownloadDest(args map[string]any, opts ToolOptions, url
 			}
 		}
 		if !allowed {
-			confirmed, err := requireConfirmation(context.Background(), opts, UserPrompt{
+			confirmed, err := requireConfirmation(ctx, opts, UserPrompt{
 				Header:   "Confirm download location",
 				Question: fmt.Sprintf("The assistant wants to save a download outside the project and approved download directories:\n%s\n\nAllow writing this file?", candidate),
 				Options:  []string{"Allow download", "Cancel"},
@@ -1881,7 +1886,7 @@ func (m *Manager) toolDownload(ctx context.Context, args map[string]any, opts To
 			return nil, err
 		}
 	}
-	dir, finalPath, err := m.resolveDownloadDest(args, opts, normalizedURL)
+	dir, finalPath, err := m.resolveDownloadDest(ctx, args, opts, normalizedURL)
 	if err != nil {
 		return nil, err
 	}
