@@ -773,6 +773,26 @@ func (m *Manager) searchOnce(ctx context.Context, t *tab, engine, query string, 
 	if err != nil {
 		return nil, nil, err
 	}
+	// Some engines finish DOMContentLoaded before rendering the result list.
+	// If the page clearly is a results page but extraction is still empty, give
+	// it a couple more settle/extract cycles before reporting zero results.
+	for attempt := 0; attempt < 3 && len(raw.Results) == 0 && !raw.NoResults && !raw.CaptchaLike &&
+		(raw.ResultStats != "" || looksLikeSearchURL(engine, raw.URL)); attempt++ {
+		if !sleepCtx(ctx, 500*time.Millisecond) {
+			break
+		}
+		m.waitForSearchContent(ctx, t, engine, 3*time.Second)
+		if v := m.detectAndStoreVerification(ctx, t); v != nil {
+			return verificationSearchResult(v, engine, query, map[string]any{
+				"url":     redactSecrets(v.URL),
+				"page":    1,
+				"message": v.Message,
+			}), nil, nil
+		}
+		if refreshed, rerr := m.extractSearchPage(ctx, t, engine, limit); rerr == nil {
+			raw = refreshed
+		}
+	}
 	if len(raw.Results) == 0 && !raw.NoResults && !looksLikeSearchURL(engine, raw.URL) {
 		if submitted, _, serr := m.submitSearchInPage(ctx, t, query); serr == nil && submitted {
 			_ = sleepCtx(ctx, 200*time.Millisecond)

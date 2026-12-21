@@ -821,16 +821,16 @@ func TestBrowserLiveGoogleAndBingSearch(t *testing.T) {
 	if os.Getenv("KS_BROWSER_LIVE_TESTS") == "0" {
 		t.Skip("live browser search tests disabled")
 	}
-	m, _, project, _ := newTestBrowser(t)
-	confirm := &confirmRecorder{}
-	opts := ToolOptions{ProjectRoot: project, Confirm: confirm.Confirm}
-	ctx, cancel := context.WithTimeout(context.Background(), 120*time.Second)
-	defer cancel()
-	// Give the browser plenty of time and a realistic viewport/UA.
-	_, _ = m.ExecuteTool(ctx, "browser_set_viewport", map[string]any{"width": 1366, "height": 900}, opts)
-
 	check := func(name, engine string) {
 		t.Run(engine, func(t *testing.T) {
+			// Each engine gets its own browser/profile so a verification
+			// challenge on one engine cannot pause the other engine's search.
+			m, _, project, _ := newTestBrowser(t)
+			confirm := &confirmRecorder{}
+			opts := ToolOptions{ProjectRoot: project, Confirm: confirm.Confirm}
+			ctx, cancel := context.WithTimeout(context.Background(), 120*time.Second)
+			defer cancel()
+			_, _ = m.ExecuteTool(ctx, "browser_set_viewport", map[string]any{"width": 1366, "height": 900}, opts)
 			args := map[string]any{"query": "golang official documentation", "limit": 5}
 			if engine == "bing" {
 				args["engine"] = "bing"
@@ -890,16 +890,28 @@ func TestBrowserLiveGoogleAndBingSearch(t *testing.T) {
 	}
 	check("browser_search_google", "google")
 	check("browser_search_bing", "bing")
-	// Multi-query search on Google.
-	multi, err := m.ExecuteTool(ctx, "browser_search", map[string]any{"engine": "google", "queries": []any{"golang context package", "rust tokio tutorial"}, "limit": 3}, opts)
-	if err == nil {
-		multiOut := resultMap(t, multi)
-		if multiOut["verificationRequired"] != true {
-			if completed := int(toFloat(multiOut["completed"])); completed < 1 {
-				t.Fatalf("multi-query search completed %d", completed)
-			}
+	// Multi-query search on Bing (Google may present a CAPTCHA in CI).
+	t.Run("multi", func(t *testing.T) {
+		m, _, project, _ := newTestBrowser(t)
+		confirm := &confirmRecorder{}
+		opts := ToolOptions{ProjectRoot: project, Confirm: confirm.Confirm}
+		ctx, cancel := context.WithTimeout(context.Background(), 120*time.Second)
+		defer cancel()
+		multi, err := m.ExecuteTool(ctx, "browser_search", map[string]any{"engine": "bing", "queries": []any{"golang context package", "rust tokio tutorial"}, "limit": 3}, opts)
+		if err != nil {
+			t.Skipf("multi-query search failed (network/browser restriction): %v", err)
 		}
-	}
+		multiOut := resultMap(t, multi)
+		if multiOut["verificationRequired"] == true {
+			t.Skipf("multi-query search hit verification challenge: %#v", multiOut)
+		}
+		if completed := int(toFloat(multiOut["completed"])); completed < 1 {
+			t.Fatalf("multi-query search completed %d: %#v", completed, multiOut)
+		}
+		if total := int(toFloat(multiOut["totalResults"])); total < 1 {
+			t.Fatalf("multi-query search returned no results: %#v", multiOut)
+		}
+	})
 }
 
 func TestBrowserShutdownCleanupNoLeftoverProcess(t *testing.T) {
