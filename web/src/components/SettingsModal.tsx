@@ -838,6 +838,8 @@ export function SettingsModal({
   }
 
   const startDiscoverProvider = (provider: ProviderPublic) => {
+    setOpenProviderMenuId(null)
+    setProviderMenuRect(null)
     setDiscoverProviderId(provider.id)
     setDiscoverModelsEndpoint(provider.modelsEndpoint ?? '')
     setDiscoverAdapter('auto')
@@ -1585,6 +1587,283 @@ export function SettingsModal({
     </form>
   )
 
+  const discoverPanel = !discoverProvider ? (
+    <div className="discovery-panel">
+      <p className="empty-hint discovery-message">This provider no longer exists.</p>
+      <div className="settings-form-actions">
+        <button type="button" className="btn ghost small" onClick={() => setView('list')}>
+          Back to providers
+        </button>
+      </div>
+    </div>
+  ) : (
+    <>
+      <p className="muted">
+        Search models from <strong>{discoverProvider.name}</strong>, add selected models to the
+        selector, or enter a Model ID manually.
+      </p>
+      <div className="discovery-panel" aria-live="polite">
+        <div className="discovery-card-summary">
+          <div className="discovery-summary-main">
+            <strong>{discoverProvider.name}</strong>
+            <span className="muted small">
+              {discoverProvider.hasKey ? 'API key saved on server' : 'No API key saved'}
+            </span>
+          </div>
+          <span className="muted small">Base URL: {discoverProvider.baseUrl}</span>
+          <span className="muted small">
+            Models endpoint: {discoverProvider.modelsEndpoint || 'default (GET /models)'}
+          </span>
+        </div>
+        <div className="discovery-endpoint-form">
+          <label className="field discovery-endpoint-field">
+            <span>Models endpoint (optional)</span>
+            <input
+              value={discoverModelsEndpoint}
+              onChange={(event) => {
+                setDiscoverModelsEndpoint(event.target.value)
+                setDiscoverNotice(null)
+              }}
+              placeholder={`${normalizeBaseUrl(discoverProvider.baseUrl)}/models or /api/tags`}
+              autoComplete="off"
+            />
+            <small className={discoverEndpointValid ? 'muted' : 'field-error'}>
+              {discoverEndpointValid
+                ? 'Full URL or path. Changes are searched immediately; save to keep them.'
+                : 'Enter a valid http(s) URL or path without whitespace or fragments.'}
+            </small>
+          </label>
+          <div className="discovery-endpoint-actions">
+            <button
+              type="button"
+              className="btn ghost small"
+              disabled={busy || !discoverEndpointDirty}
+              onClick={() => {
+                setDiscoverModelsEndpoint(discoverProvider.modelsEndpoint ?? '')
+                setDiscoverNotice(null)
+              }}
+            >
+              Reset
+            </button>
+            <button
+              type="button"
+              className="btn primary small"
+              disabled={busy || !discoverEndpointValid || !discoverEndpointDirty}
+              onClick={() => void saveDiscoverEndpoint()}
+            >
+              Save endpoint
+            </button>
+          </div>
+        </div>
+        <div className="discovery-head">
+          <div className="discovery-title">
+            <strong>Available models</strong>
+            <span className="muted small">{discoverEndpointHint}</span>
+          </div>
+          <div className="discovery-actions">
+            <SelectMenu
+              className="discovery-adapter"
+              value={discoverAdapter}
+              options={DISCOVERY_ADAPTER_OPTIONS}
+              onChange={setDiscoverAdapter}
+              disabled={busy}
+              ariaLabel="Endpoint format"
+            />
+            <button
+              type="button"
+              className="btn ghost small"
+              onClick={discoverModelDiscovery.retry}
+              disabled={
+                busy || !discoverEndpointValid || discoverState.status === 'loading'
+              }
+            >
+              {discoverState.status === 'loading' ? 'Loading…' : 'Refresh'}
+            </button>
+          </div>
+        </div>
+        {!discoverEndpointValid ? (
+          <p className="empty-hint discovery-message">
+            Fix the models endpoint above to search for models.
+          </p>
+        ) : discoverState.status === 'idle' ? (
+          <p className="empty-hint discovery-message">Preparing to search this provider…</p>
+        ) : discoverState.status === 'loading' ? (
+          <div className="discovery-status" role="status">
+            <span className="discovery-spinner" aria-hidden="true" />
+            Fetching available models…
+          </div>
+        ) : discoverState.status === 'error' ? (
+          <div className="error-banner small" role="alert">
+            {discoverState.error || 'Model discovery failed.'} You can still add a Model ID
+            manually below.
+          </div>
+        ) : discoverState.status === 'unsupported' ? (
+          <div className="error-banner small" role="alert">
+            {discoverState.error || 'Model discovery is not supported by this endpoint.'} Edit the
+            models endpoint above, choose another endpoint format, or add a Model ID manually.
+          </div>
+        ) : discoverModelList.length === 0 ? (
+          <p className="empty-hint discovery-message">
+            The provider returned no models. Try another endpoint or adapter, or enter a Model ID
+            manually below.
+          </p>
+        ) : (
+          <>
+            <div className="discovery-status" role="status">
+              <strong className="discovery-count">
+                {discoverModelList.length} model
+                {discoverModelList.length === 1 ? '' : 's'} found
+              </strong>
+              <span className="muted small">
+                via {discoveryAdapterLabel(discoverState.adapter)}
+              </span>
+              {discoverAddedCount > 0 && (
+                <span className="muted small">· {discoverAddedCount} already added</span>
+              )}
+            </div>
+            <input
+              className="discovery-search-input"
+              value={discoverModelSearch}
+              onChange={(event) => setDiscoverModelSearch(event.target.value)}
+              placeholder="Search models by name or ID…"
+              aria-label="Search discovered models"
+              autoComplete="off"
+            />
+            {discoverFilteredModels.length === 0 ? (
+              <p className="empty-hint discovery-message">No models match your search.</p>
+            ) : (
+              <>
+                <div className="discovery-select-list" aria-label="Discovered models">
+                  {discoverFilteredModels.map((model) => {
+                    const added = discoverAddedIds.has(model.id)
+                    const checked = added || effectiveDiscoverSelected.has(model.id)
+                    return (
+                      <label
+                        key={model.id}
+                        className={`discovery-select-item ${added ? 'added' : ''}`}
+                        title={
+                          model.name && model.name !== model.id
+                            ? `${model.name} — ${model.id}`
+                            : model.id
+                        }
+                      >
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          disabled={added || busy}
+                          onChange={(event) =>
+                            toggleDiscoveredSelection(model.id, event.target.checked)
+                          }
+                        />
+                        <span className="discovery-select-text">
+                          <strong>
+                            {model.name && model.name !== model.id ? model.name : model.id}
+                          </strong>
+                          {model.name && model.name !== model.id && <code>{model.id}</code>}
+                        </span>
+                        {added && <span className="discovery-added-badge">Added</span>}
+                      </label>
+                    )
+                  })}
+                </div>
+                <div className="discovery-bulk-row">
+                  <button
+                    type="button"
+                    className="btn ghost small"
+                    disabled={busy || discoverFilteredSelectable.length === 0}
+                    onClick={toggleDiscoverBulkSelection}
+                  >
+                    {discoverBulkAllSelected
+                      ? discoverQueryValue
+                        ? `Clear matching (${discoverFilteredSelectable.length})`
+                        : `Clear all (${discoverFilteredSelectable.length})`
+                      : discoverQueryValue
+                        ? `Select matching (${discoverFilteredSelectable.length})`
+                        : `Select all (${discoverFilteredSelectable.length})`}
+                  </button>
+                  <button
+                    type="button"
+                    className="btn primary small"
+                    disabled={busy || effectiveDiscoverSelected.size === 0}
+                    onClick={() =>
+                      void addDiscoveredModels(
+                        discoverSelectableModels.filter((model) =>
+                          effectiveDiscoverSelected.has(model.id)
+                        )
+                      )
+                    }
+                  >
+                    Add selected ({effectiveDiscoverSelected.size})
+                  </button>
+                  <button
+                    type="button"
+                    className="btn ghost small"
+                    disabled={busy || discoverSelectableModels.length === 0}
+                    onClick={() => void addDiscoveredModels(discoverSelectableModels)}
+                  >
+                    Add all ({discoverSelectableModels.length})
+                  </button>
+                </div>
+              </>
+            )}
+          </>
+        )}
+        {discoverNotice && (
+          <p className="muted small discovery-note" role="status">
+            {discoverNotice}
+          </p>
+        )}
+        <div className="discovery-manual-row">
+          <label className="field discovery-manual">
+            <span>Model ID (manual)</span>
+            <input
+              value={discoverManualId}
+              onChange={(event) => setDiscoverManualId(event.target.value)}
+              placeholder="e.g. deepseek-chat"
+              autoComplete="off"
+            />
+            <small
+              className={
+                discoverManualTooLong || discoverManualAlreadyAdded ? 'field-error' : 'muted'
+              }
+            >
+              {discoverManualTooLong
+                ? 'Model ID must be 500 characters or fewer.'
+                : discoverManualAlreadyAdded
+                  ? 'This model is already added to the provider.'
+                  : 'Add a specific model ID if discovery is unsupported or incomplete.'}
+            </small>
+          </label>
+          <button
+            type="button"
+            className="btn ghost small discovery-manual-add"
+            disabled={
+              busy ||
+              !discoverManualIdValue ||
+              discoverManualTooLong ||
+              discoverManualAlreadyAdded
+            }
+            onClick={() => void addDiscoveredModels([{ id: discoverManualIdValue }])}
+          >
+            Add model
+          </button>
+        </div>
+      </div>
+      <div className="settings-form-actions">
+        <button
+          type="button"
+          className="btn ghost"
+          onClick={() => startEditProvider(discoverProvider)}
+        >
+          Edit provider
+        </button>
+        <button type="button" className="btn primary" onClick={() => setView('list')}>
+          Done
+        </button>
+      </div>
+    </>
+  )
+
   const retryPanel = !retryDraft ? (
     <p className="empty-hint">{retryLoading ? 'Loading retry settings…' : 'Retry settings are unavailable.'}</p>
   ) : (
@@ -1972,16 +2251,20 @@ export function SettingsModal({
                     : `Add ${selectedPreset.name}`
                   : view === 'edit-provider'
                     ? 'Edit provider'
-                    : view === 'edit-model'
-                      ? 'Edit model'
-                      : 'Add model'}
+                    : view === 'discover-models'
+                      ? 'Find models'
+                      : view === 'edit-model'
+                        ? 'Edit model'
+                        : 'Add model'}
             </h3>
           </div>
           {view === 'provider-picker'
             ? providerPicker
             : view === 'add-provider' || view === 'edit-provider'
               ? providerForm
-              : modelForm}
+              : view === 'discover-models'
+                ? discoverPanel
+                : modelForm}
         </>
       ) : tab === 'providers' ? (
         <>
