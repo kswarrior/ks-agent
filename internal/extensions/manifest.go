@@ -63,6 +63,11 @@ func numericValue(value any) (float64, bool) {
 	case string:
 		n, err := strconv.ParseFloat(strings.TrimSpace(v), 64)
 		return n, err == nil
+	case bool:
+		if v {
+			return 1, true
+		}
+		return 0, true
 	default:
 		return 0, false
 	}
@@ -226,7 +231,17 @@ func extractText(result any) (string, bool) {
 		return strconv.FormatFloat(value, 'f', -1, 64), false
 	case int:
 		return strconv.Itoa(value), false
+	case int64:
+		return strconv.FormatInt(value, 10), false
+	case []any:
+		if data, err := json.MarshalIndent(value, "", "  "); err == nil {
+			return string(data), false
+		}
+		return fmt.Sprint(value), false
 	default:
+		if data, err := json.MarshalIndent(value, "", "  "); err == nil {
+			return string(data), false
+		}
 		return fmt.Sprint(value), false
 	}
 }

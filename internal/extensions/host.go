@@ -32,6 +32,7 @@ const (
 	hookTimeoutMS    = 60_000
 	maxStderrLines   = 30
 	stopGracePeriod  = 250 * time.Millisecond
+	exitDrainGrace   = 150 * time.Millisecond
 )
 
 var fullToolSanitizer = regexp.MustCompile(`[^a-zA-Z0-9_-]`)
@@ -49,12 +50,13 @@ type Host struct {
 	entries  map[string]*Entry
 	running  map[string]*Running
 	starting map[string]*startCall
+	epoch    uint64
 	seq      atomic.Uint64
-	stopping atomic.Bool
 }
 
 type startCall struct {
 	done    chan struct{}
+	epoch   uint64
 	running *Running
 	err     error
 }
@@ -72,10 +74,11 @@ type rpcOutcome struct {
 type Running struct {
 	name       string
 	cmd        *exec.Cmd
-	stdin      io.WriteCloser
+	stdin      *os.File
 	writeMu    sync.Mutex
 	mu         sync.Mutex
 	pending    map[uint64]*pendingRequest
+	stdoutDone chan struct{}
 	stderr     []string
 	status     string
 	err        string
@@ -156,8 +159,7 @@ func (h *Host) Discover() {
 			}
 			extDir := filepath.Join(dir, dirName)
 			manifestPath := filepath.Join(extDir, "extension.json")
-			info, err := os.Stat(manifestPath)
-			if err != nil || info.IsDir() {
+			if _, err := os.Stat(manifestPath); err != nil {
 				continue
 			}
 			data, err := os.ReadFile(manifestPath)
@@ -187,11 +189,7 @@ func (h *Host) Discover() {
 func (h *Host) List() []model.ExtensionInfo {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	names := make([]string, 0, len(h.entries))
-	for name := range h.entries {
-		names = append(names, name)
-	}
-	sort.Strings(names)
+	names := h.sortedEntryNamesLocked()
 	out := make([]model.ExtensionInfo, 0, len(names))
 	for _, name := range names {
 		entry := h.entries[name]
@@ -208,11 +206,10 @@ func (h *Host) List() []model.ExtensionInfo {
 			info.Tools = append(info.Tools, entry.manifest.Tools...)
 			info.Hooks = append(info.Hooks, entry.manifest.Hooks...)
 		}
-		running := h.running[name]
 		if entry.err != "" {
 			info.Status = "error"
 			info.Error = entry.err
-		} else if running != nil {
+		} else if running := h.running[name]; running != nil {
 			status, runErr := running.snapshot()
 			info.Status = status
 			if runErr != "" {
@@ -267,22 +264,27 @@ func fullToolName(extension, tool string) string {
 	return fullToolSanitizer.ReplaceAllString("ext_"+extension+"_"+tool, "_")
 }
 
+func (h *Host) findToolLocked(fullName string) (entry *Entry, extension, tool string) {
+	for _, key := range h.sortedEntryNamesLocked() {
+		candidate := h.entries[key]
+		if candidate == nil || candidate.manifest == nil {
+			continue
+		}
+		for _, item := range candidate.manifest.Tools {
+			if fullToolName(candidate.manifest.Name, item.Name) == fullName {
+				return candidate, candidate.manifest.Name, item.Name
+			}
+		}
+	}
+	return nil, "", ""
+}
+
 // FindTool resolves a full ext_* name to its extension and manifest tool name.
 func (h *Host) FindTool(fullName string) (extension string, tool string, ok bool) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	for _, key := range h.sortedEntryNamesLocked() {
-		entry := h.entries[key]
-		if entry == nil || entry.manifest == nil {
-			continue
-		}
-		for _, item := range entry.manifest.Tools {
-			if fullToolName(entry.manifest.Name, item.Name) == fullName {
-				return entry.manifest.Name, item.Name, true
-			}
-		}
-	}
-	return "", "", false
+	_, extension, tool = h.findToolLocked(fullName)
+	return extension, tool, extension != ""
 }
 
 // CallTool invokes a manifest-declared extension tool for a project. The
@@ -292,31 +294,14 @@ func (h *Host) CallTool(ctx context.Context, fullName string, args map[string]an
 		ctx = context.Background()
 	}
 	h.mu.Lock()
-	var foundExt, foundTool string
-	var entry *Entry
-	for _, key := range h.sortedEntryNamesLocked() {
-		candidate := h.entries[key]
-		if candidate == nil || candidate.manifest == nil {
-			continue
-		}
-		for _, item := range candidate.manifest.Tools {
-			if fullToolName(candidate.manifest.Name, item.Name) == fullName {
-				foundExt = candidate.manifest.Name
-				foundTool = item.Name
-				entry = candidate
-				break
-			}
-		}
-		if entry != nil {
-			break
-		}
+	entry, extension, tool := h.findToolLocked(fullName)
+	timeoutMS := defaultTimeoutMS
+	if entry != nil && entry.manifest != nil && entry.manifest.TimeoutMS > 0 {
+		timeoutMS = entry.manifest.TimeoutMS
 	}
 	h.mu.Unlock()
-	if foundExt == "" || entry == nil {
+	if extension == "" || entry == nil || entry.manifest == nil {
 		return model.ToolResult{OK: false, Output: "Unknown extension tool: " + fullName}
-	}
-	if entry.manifest == nil {
-		return model.ToolResult{OK: false, Output: "Extension unavailable: " + foundExt}
 	}
 	if !isInside(h.projectsDir(), projectPath) {
 		return model.ToolResult{OK: false, Output: "Project path is outside the KS Agent projects directory"}
@@ -324,17 +309,17 @@ func (h *Host) CallTool(ctx context.Context, fullName string, args map[string]an
 	if args == nil {
 		args = map[string]any{}
 	}
-	running, err := h.ensureStarted(foundExt, entry)
+	running, err := h.ensureStarted(extension, entry)
 	if err != nil {
-		return model.ToolResult{OK: false, Output: fmt.Sprintf("Extension %s failed: %v", foundExt, err)}
+		return model.ToolResult{OK: false, Output: fmt.Sprintf("Extension %s failed: %v", extension, err)}
 	}
 	result, err := h.request(ctx, running, "tools/call", map[string]any{
-		"name":        foundTool,
+		"name":        tool,
 		"arguments":   args,
 		"projectPath": projectPath,
-	}, entry.manifest.TimeoutMS)
+	}, timeoutMS)
 	if err != nil {
-		return model.ToolResult{OK: false, Output: fmt.Sprintf("Extension %s failed: %v", foundExt, err)}
+		return model.ToolResult{OK: false, Output: fmt.Sprintf("Extension %s failed: %v", extension, err)}
 	}
 	output, isError := extractText(result)
 	limit := 50_000
@@ -369,7 +354,7 @@ func (h *Host) RunHook(ctx context.Context, name, projectPath string, data map[s
 		if entry == nil || entry.manifest == nil || !hasHook(entry.manifest.Hooks, name) {
 			continue
 		}
-		targets = append(targets, target{name: key, entry: entry})
+		targets = append(targets, target{name: entry.manifest.Name, entry: entry})
 	}
 	h.mu.Unlock()
 	for _, item := range targets {
@@ -406,10 +391,8 @@ func (h *Host) Reload() []model.ExtensionInfo {
 // StopAll terminates every running extension process and rejects pending
 // requests.
 func (h *Host) StopAll() {
-	h.stopping.Store(true)
-	defer h.stopping.Store(false)
-
 	h.mu.Lock()
+	h.epoch++
 	children := make([]*Running, 0, len(h.running))
 	for _, running := range h.running {
 		children = append(children, running)
@@ -427,8 +410,8 @@ func (h *Host) StopAll() {
 		if stdin != nil {
 			_ = stdin.Close()
 		}
-		if !exited && running.cmd != nil && running.cmd.Process != nil {
-			_ = running.cmd.Process.Signal(syscall.SIGTERM)
+		if !exited {
+			running.terminate()
 		}
 	}
 	if len(children) == 0 {
@@ -439,8 +422,8 @@ func (h *Host) StopAll() {
 		running.mu.Lock()
 		exited := running.exited
 		running.mu.Unlock()
-		if !exited && running.cmd != nil && running.cmd.Process != nil {
-			_ = running.cmd.Process.Kill()
+		if !exited {
+			running.kill()
 		}
 		running.failPending(errors.New("Extension stopped"))
 	}
@@ -468,11 +451,11 @@ func (h *Host) ensureStarted(name string, entry *Entry) (*Running, error) {
 		h.mu.Unlock()
 		return nil, errors.New(message)
 	}
-	call := &startCall{done: make(chan struct{})}
+	call := &startCall{done: make(chan struct{}), epoch: h.epoch}
 	h.starting[name] = call
 	h.mu.Unlock()
 
-	running, err := h.spawnAndInitialize(name, entry)
+	running, err := h.spawnAndInitialize(name, entry, call.epoch)
 
 	h.mu.Lock()
 	if h.starting[name] == call {
@@ -485,7 +468,7 @@ func (h *Host) ensureStarted(name string, entry *Entry) (*Running, error) {
 	return running, err
 }
 
-func (h *Host) spawnAndInitialize(name string, entry *Entry) (*Running, error) {
+func (h *Host) spawnAndInitialize(name string, entry *Entry, epoch uint64) (*Running, error) {
 	manifest := entry.manifest
 	if manifest == nil || len(manifest.Command) == 0 {
 		return nil, errors.New("Invalid extension")
@@ -506,35 +489,63 @@ func (h *Host) spawnAndInitialize(name string, entry *Entry) (*Running, error) {
 		"KS_EXTENSION=" + name,
 		"KS_EXTENSION_DIR=" + entry.dir,
 	}
-	stdin, err := cmd.StdinPipe()
-	if err != nil {
-		return nil, err
-	}
-	stdout, err := cmd.StdoutPipe()
-	if err != nil {
-		_ = stdin.Close()
-		return nil, err
-	}
-	stderr, err := cmd.StderrPipe()
-	if err != nil {
-		_ = stdin.Close()
-		return nil, err
-	}
-	if err := cmd.Start(); err != nil {
-		return nil, err
-	}
-	running := &Running{
-		name: name, cmd: cmd, stdin: stdin,
-		pending: map[uint64]*pendingRequest{},
-		status:  "starting",
-	}
-	h.mu.Lock()
-	h.running[name] = running
-	h.mu.Unlock()
 
-	go running.readStdout(h, stdout)
-	go running.readStderr(stderr)
+	stdinR, stdinW, err := os.Pipe()
+	if err != nil {
+		return nil, err
+	}
+	stdoutR, stdoutW, err := os.Pipe()
+	if err != nil {
+		_ = stdinR.Close()
+		_ = stdinW.Close()
+		return nil, err
+	}
+	stderrR, stderrW, err := os.Pipe()
+	if err != nil {
+		_ = stdinR.Close()
+		_ = stdinW.Close()
+		_ = stdoutR.Close()
+		_ = stdoutW.Close()
+		return nil, err
+	}
+	cmd.Stdin = stdinR
+	cmd.Stdout = stdoutW
+	cmd.Stderr = stderrW
+	if err := cmd.Start(); err != nil {
+		_ = stdinR.Close()
+		_ = stdinW.Close()
+		_ = stdoutR.Close()
+		_ = stdoutW.Close()
+		_ = stderrR.Close()
+		_ = stderrW.Close()
+		return nil, err
+	}
+	_ = stdinR.Close()
+	_ = stdoutW.Close()
+	_ = stderrW.Close()
+
+	running := &Running{
+		name: name, cmd: cmd, stdin: stdinW,
+		pending:    map[uint64]*pendingRequest{},
+		stdoutDone: make(chan struct{}),
+		status:     "starting",
+	}
+
+	h.mu.Lock()
+	if h.epoch != epoch {
+		h.mu.Unlock()
+		_ = stdinW.Close()
+		running.kill()
+		_ = cmd.Wait()
+		_ = stdoutR.Close()
+		_ = stderrR.Close()
+		return nil, errors.New("Extension stopped")
+	}
+	h.running[name] = running
+	go running.readStdout(stdoutR)
+	go running.readStderr(stderrR)
 	go running.wait(h)
+	h.mu.Unlock()
 
 	if _, err := h.request(context.Background(), running, "initialize", map[string]any{
 		"protocolVersion": 1, "name": name,
@@ -561,7 +572,7 @@ func (h *Host) spawnAndInitialize(name string, entry *Entry) (*Running, error) {
 		running.status = "ready"
 		running.err = ""
 	}
-	_, runErr := running.status, running.err
+	runErr := running.err
 	running.mu.Unlock()
 	h.mu.Unlock()
 	if !stillCurrent {
@@ -630,61 +641,78 @@ func (r *Running) terminate() {
 	}
 }
 
-func (r *Running) readStdout(host *Host, stdout io.Reader) {
-	scanner := bufio.NewScanner(stdout)
-	scanner.Buffer(make([]byte, 0, 256*1024), 16*1024*1024)
-	for scanner.Scan() {
-		line := scanner.Text()
-		if strings.TrimSpace(line) == "" {
-			continue
-		}
-		var message map[string]json.RawMessage
-		if err := json.Unmarshal([]byte(line), &message); err != nil {
-			preview := line
-			if len(preview) > 300 {
-				preview = preview[:300]
-			}
-			log.Printf("[extension:%s] non-JSON stdout: %s", r.name, preview)
-			continue
-		}
-		idRaw, hasID := message["id"]
-		if !hasID {
-			continue
-		}
-		id, err := strconv.ParseUint(strings.TrimSpace(string(idRaw)), 10, 64)
-		if err != nil {
-			continue
-		}
-		r.mu.Lock()
-		pending := r.pending[id]
-		if pending != nil {
-			delete(r.pending, id)
-			if pending.timer != nil {
-				pending.timer.Stop()
-			}
-		}
-		r.mu.Unlock()
-		if pending == nil {
-			continue
-		}
-		errRaw, hasErr := message["error"]
-		errText := strings.TrimSpace(string(errRaw))
-		if hasErr && errText != "" && errText != "null" && (errText[0] == '{' || errText[0] == '[') {
-			text := "Extension error"
-			var errObj map[string]any
-			if json.Unmarshal(errRaw, &errObj) == nil && errObj != nil {
-				text = asString(errObj["message"], "Extension error")
-			}
-			pending.ch <- rpcOutcome{err: errors.New(text)}
-			continue
-		}
-		result, err := decodeResult(message["result"])
-		if err != nil {
-			pending.ch <- rpcOutcome{err: err}
-			continue
-		}
-		pending.ch <- rpcOutcome{result: result}
+func (r *Running) kill() {
+	if r.cmd != nil && r.cmd.Process != nil {
+		_ = r.cmd.Process.Kill()
 	}
+}
+
+func (r *Running) readStdout(stdout io.ReadCloser) {
+	defer stdout.Close()
+	defer close(r.stdoutDone)
+	reader := bufio.NewReaderSize(stdout, 64*1024)
+	for {
+		line, err := reader.ReadString('\n')
+		if line != "" {
+			r.handleStdoutLine(line)
+		}
+		if err != nil {
+			return
+		}
+	}
+}
+
+func (r *Running) handleStdoutLine(rawLine string) {
+	line := strings.TrimRight(rawLine, "\r\n")
+	if strings.TrimSpace(line) == "" {
+		return
+	}
+	var message map[string]json.RawMessage
+	if err := json.Unmarshal([]byte(line), &message); err != nil {
+		preview := line
+		if len(preview) > 300 {
+			preview = preview[:300]
+		}
+		log.Printf("[extension:%s] non-JSON stdout: %s", r.name, preview)
+		return
+	}
+	idRaw, hasID := message["id"]
+	if !hasID {
+		return
+	}
+	id, err := strconv.ParseUint(strings.TrimSpace(string(idRaw)), 10, 64)
+	if err != nil {
+		return
+	}
+	r.mu.Lock()
+	pending := r.pending[id]
+	if pending != nil {
+		delete(r.pending, id)
+		if pending.timer != nil {
+			pending.timer.Stop()
+		}
+	}
+	r.mu.Unlock()
+	if pending == nil {
+		return
+	}
+	errRaw, hasErr := message["error"]
+	errText := strings.TrimSpace(string(errRaw))
+	if hasErr && errText != "" && errText != "null" && (errText[0] == '{' || errText[0] == '[') {
+		text := "Extension error"
+		var errObj map[string]any
+		if json.Unmarshal(errRaw, &errObj) == nil && errObj != nil {
+			text = asString(errObj["message"], "Extension error")
+		}
+		pending.ch <- rpcOutcome{err: errors.New(text)}
+		return
+	}
+	result, err := decodeResult(message["result"])
+	if err != nil {
+		pending.ch <- rpcOutcome{err: err}
+		return
+	}
+	pending.ch <- rpcOutcome{result: result}
 }
 
 func decodeResult(raw json.RawMessage) (any, error) {
@@ -701,31 +729,41 @@ func decodeResult(raw json.RawMessage) (any, error) {
 	return out, nil
 }
 
-func (r *Running) readStderr(stderr io.Reader) {
-	scanner := bufio.NewScanner(stderr)
-	scanner.Buffer(make([]byte, 0, 64*1024), 1024*1024)
-	for scanner.Scan() {
-		line := strings.TrimSpace(scanner.Text())
-		if line == "" {
-			continue
+func (r *Running) readStderr(stderr io.ReadCloser) {
+	defer stderr.Close()
+	reader := bufio.NewReaderSize(stderr, 64*1024)
+	for {
+		chunk, err := reader.ReadString('\n')
+		if chunk != "" {
+			line := strings.TrimSpace(chunk)
+			if line != "" {
+				r.mu.Lock()
+				if len(r.stderr) >= maxStderrLines {
+					copy(r.stderr, r.stderr[1:])
+					r.stderr[len(r.stderr)-1] = line
+				} else {
+					r.stderr = append(r.stderr, line)
+				}
+				r.mu.Unlock()
+				log.Printf("[extension:%s] %s", r.name, line)
+			}
 		}
-		r.mu.Lock()
-		if len(r.stderr) >= maxStderrLines {
-			r.stderr = append(r.stderr[1:], line)
-		} else {
-			r.stderr = append(r.stderr, line)
+		if err != nil {
+			return
 		}
-		r.mu.Unlock()
-		log.Printf("[extension:%s] %s", r.name, line)
 	}
 }
 
 func (r *Running) wait(host *Host) {
 	_ = r.cmd.Wait()
+	select {
+	case <-r.stdoutDone:
+	case <-time.After(exitDrainGrace):
+	}
 	r.mu.Lock()
 	r.exited = true
 	r.status = "error"
-	expected := r.stopWanted.Load() || host.stopping.Load()
+	expected := r.stopWanted.Load()
 	message := ""
 	if !expected {
 		code := "null"
@@ -750,7 +788,11 @@ func (r *Running) wait(host *Host) {
 		delete(host.running, r.name)
 	}
 	host.mu.Unlock()
-	r.failPending(fmt.Errorf("Extension %s exited", r.name))
+	pendingErr := fmt.Errorf("Extension %s exited", r.name)
+	if expected {
+		pendingErr = errors.New("Extension stopped")
+	}
+	r.failPending(pendingErr)
 	if !expected && message != "" {
 		log.Printf("[extension:%s] %s", r.name, message)
 	}
@@ -791,6 +833,9 @@ func (r *Running) failPending(err error) {
 func (h *Host) request(ctx context.Context, running *Running, method string, params map[string]any, timeoutMS int) (any, error) {
 	if ctx == nil {
 		ctx = context.Background()
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
 	}
 	if timeoutMS <= 0 {
 		timeoutMS = defaultTimeoutMS
@@ -833,16 +878,36 @@ func (h *Host) request(ctx context.Context, running *Running, method string, par
 	stdin := running.stdin
 	running.mu.Unlock()
 
-	running.writeMu.Lock()
-	_, writeErr := stdin.Write(payload)
-	running.writeMu.Unlock()
-	if writeErr != nil {
+	removePending := func() {
 		running.mu.Lock()
 		if running.pending[id] == pending {
 			delete(running.pending, id)
 		}
 		running.mu.Unlock()
 		pending.timer.Stop()
+	}
+
+	writeDeadline := time.Now().Add(timeout)
+	if deadline, ok := ctx.Deadline(); ok && deadline.Before(writeDeadline) {
+		writeDeadline = deadline
+	}
+	stopWriteWatch := context.AfterFunc(ctx, func() {
+		_ = stdin.SetWriteDeadline(time.Now())
+	})
+	running.writeMu.Lock()
+	_ = stdin.SetWriteDeadline(writeDeadline)
+	_, writeErr := stdin.Write(payload)
+	running.writeMu.Unlock()
+	stopWriteWatch()
+	if writeErr != nil {
+		removePending()
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		if errors.Is(writeErr, os.ErrDeadlineExceeded) {
+			seconds := int(math.Round(float64(timeoutMS) / 1000))
+			return nil, fmt.Errorf("Extension request timed out after %ds (%s)", seconds, method)
+		}
 		return nil, writeErr
 	}
 
@@ -850,15 +915,7 @@ func (h *Host) request(ctx context.Context, running *Running, method string, par
 	case outcome := <-pending.ch:
 		return outcome.result, outcome.err
 	case <-ctx.Done():
-		running.mu.Lock()
-		stillPending := running.pending[id] == pending
-		if stillPending {
-			delete(running.pending, id)
-		}
-		running.mu.Unlock()
-		if stillPending {
-			pending.timer.Stop()
-		}
+		removePending()
 		return nil, ctx.Err()
 	}
 }
