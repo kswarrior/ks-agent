@@ -145,6 +145,24 @@ func fixtureServer() *httptest.Server {
 		w.Header().Set("Content-Disposition", `attachment; filename="report.txt"`)
 		fmt.Fprint(w, "fixture download body 1234567890")
 	})
+	mux.HandleFunc("/widgets.html", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		fmt.Fprint(w, `<!doctype html><html lang="en"><head><title>Widgets</title>
+<meta name="description" content="Widgets fixture">
+<meta property="og:title" content="Widgets OG">
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"Product","name":"Fixture Widget"}</script>
+</head><body>
+<h1>Widgets</h1>
+<img id="w-img" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='40' height='40'%3E%3Crect width='40' height='40' fill='tomato'/%3E%3C/svg%3E" alt="Tomato square" width="40" height="40">
+<table id="w-table"><caption>Inventory</caption><thead><tr><th>Name</th><th>Qty</th></tr></thead><tbody><tr><td>Widget</td><td>3</td></tr><tr><td>Gadget</td><td>7</td></tr></tbody></table>
+<form id="w-form">
+<label><input type="radio" name="size" value="s"> Small</label>
+<label><input type="radio" name="size" value="m"> Medium</label>
+<label><input type="radio" name="size" value="l"> Large</label>
+</form>
+<div itemscope itemtype="https://schema.org/Product"><span itemprop="name">Micro Widget</span></div>
+</body></html>`)
+	})
 	return httptest.NewServer(mux)
 }
 
