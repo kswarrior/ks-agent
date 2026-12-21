@@ -1617,7 +1617,11 @@ export function SettingsModal({
           <div className="discovery-summary-main">
             <strong>{discoverProvider.name}</strong>
             <span className="muted small">
-              {discoverProvider.hasKey ? 'API key saved on server' : 'No API key saved'}
+              {discoverProvider.hasKey
+                ? browserProviderStorage
+                  ? 'API key saved in this browser'
+                  : 'API key saved on server'
+                : 'No API key saved'}
             </span>
           </div>
           <span className="muted small">Base URL: {discoverProvider.baseUrl}</span>
