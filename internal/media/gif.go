@@ -187,12 +187,12 @@ func decodeGIFDetails(full string) (*gifDetails, error) {
 		width, height = bounds.Max.X, bounds.Max.Y
 	}
 	details := &gifDetails{
-		Width:    width,
-		Height:   height,
-		Frames:   len(decoded.Image),
+		Width:     width,
+		Height:    height,
+		Frames:    len(decoded.Image),
 		LoopCount: decoded.LoopCount,
-		FileSize: info.Size(),
-		Animated: len(decoded.Image) > 1,
+		FileSize:  info.Size(),
+		Animated:  len(decoded.Image) > 1,
 	}
 	if palette, ok := decoded.Config.ColorModel.(color.Palette); ok {
 		details.GlobalColors = len(palette)

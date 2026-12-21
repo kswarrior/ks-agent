@@ -63,7 +63,7 @@ func imageConfig(full string) (string, image.Config, error) {
 		return "", image.Config{}, err
 	}
 	defer file.Close()
-	format, config, err := image.DecodeConfig(file)
+	config, format, err := image.DecodeConfig(file)
 	if err != nil {
 		return "", image.Config{}, fmt.Errorf("unsupported or invalid image format: %v", err)
 	}
@@ -81,7 +81,7 @@ func decodeStaticImage(full string) (image.Image, string, int, error) {
 	if info.Size() > maxImageBytes {
 		return nil, "", 0, fmt.Errorf("image is too large (%s; limit %s)", formatBytes(info.Size()), formatBytes(maxImageBytes))
 	}
-	format, config, err := imageConfig(full)
+	format, _, err := imageConfig(full)
 	if err != nil {
 		return nil, "", 0, err
 	}
@@ -471,7 +471,7 @@ func analyzeImageTool(ctx context.Context, root string, args map[string]any, vis
 	if err != nil {
 		return "", err
 	}
-	dataURL, width, height, err := imageToDataURL(img, maxDim)
+	dataURL, _, _, err := imageToDataURL(img, maxDim)
 	if err != nil {
 		return "", err
 	}

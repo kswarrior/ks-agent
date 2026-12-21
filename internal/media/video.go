@@ -568,7 +568,7 @@ func videoPreviewTool(ctx context.Context, root string, args map[string]any) (st
 }
 
 func displayVideoTool(root string, args map[string]any) (string, error) {
-	full, cleanRel, info, err := resolveProjectFile(root, stringArg(args, "path"))
+	_, cleanRel, info, err := resolveProjectFile(root, stringArg(args, "path"))
 	if err != nil {
 		return "", err
 	}
@@ -793,8 +793,6 @@ func videoAnalyzeTool(ctx context.Context, root string, args map[string]any, vis
 		if audioMax <= 0 || audioMax > maxAudioAnalyzeSecs {
 			audioMax = maxAudioAnalyzeSecs
 		}
-		audioArgs := []float64{probe.Duration, maxAudioAnalyzeSecs}
-		_ = audioArgs
 		wavPath := filepath.Join(tempDir, "audio.wav")
 		ffArgs := []string{
 			"-hide_banner", "-loglevel", "error", "-nostdin",
