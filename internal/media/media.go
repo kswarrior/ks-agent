@@ -154,6 +154,28 @@ func (v VisionModel) requireAudio() error {
 	return nil
 }
 
+// StripMarkers removes @@KS_MEDIA@@ marker lines from tool output before the
+// text is sent back to a model as conversation context or a summary.
+func StripMarkers(text string) string {
+	if !strings.Contains(text, MarkerPrefix) {
+		return text
+	}
+	lines := strings.Split(text, "\n")
+	kept := make([]string, 0, len(lines))
+	stripped := false
+	for _, line := range lines {
+		if strings.HasPrefix(strings.TrimSpace(line), MarkerPrefix) {
+			stripped = true
+			continue
+		}
+		kept = append(kept, line)
+	}
+	if !stripped {
+		return text
+	}
+	return strings.TrimRight(strings.Join(kept, "\n"), "\n")
+}
+
 // Handle dispatches one media tool call. root is the project root.
 func Handle(ctx context.Context, root, name string, args map[string]any, vision VisionModel) (string, error) {
 	switch name {

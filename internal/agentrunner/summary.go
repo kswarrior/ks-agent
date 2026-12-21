@@ -7,6 +7,7 @@ import (
 	"unicode/utf8"
 
 	"ks-agent/internal/apperr"
+	"ks-agent/internal/media"
 	"ks-agent/internal/model"
 	"ks-agent/internal/store"
 )
@@ -67,7 +68,7 @@ func formatSummaryMessage(message model.Message) string {
 		if message.ToolCallID != nil && *message.ToolCallID != "" {
 			suffix = fmt.Sprintf(" (%s)", *message.ToolCallID)
 		}
-		parts = append(parts, fmt.Sprintf("tool result%s: %s", suffix, message.Content))
+		parts = append(parts, fmt.Sprintf("tool result%s: %s", suffix, media.StripMarkers(message.Content)))
 	default:
 		if strings.TrimSpace(message.Content) != "" {
 			parts = append(parts, message.Content)

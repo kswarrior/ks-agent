@@ -21,6 +21,7 @@ import (
 	"ks-agent/internal/knowledge"
 	"ks-agent/internal/lsp"
 	"ks-agent/internal/mcp"
+	"ks-agent/internal/media"
 	"ks-agent/internal/model"
 	"ks-agent/internal/preview"
 	"ks-agent/internal/skills"
@@ -54,6 +55,7 @@ const primaryPrompt = `You are KS Agent, a precise coding agent working inside o
 - Saved knowledge (user knowledge and project knowledge) is authoritative context.
 - Skills are reusable instruction sets. Call use_skill before work that matches an installed skill and follow its workflow.
 - MCP tools are named mcp_<server>_<tool> and come from configured MCP servers.
+- For project images, GIFs and videos, use the media tools (open_image, preview_image, analyze_image, describe_image, gif_*, video_*). Display tools render media inline in chat. Vision/audio analysis requires the current model to have the matching capability enabled; when a tool reports a capability error, never guess what the media contains.
 - The "Chat tool selection" block in the environment is authoritative for this chat. Call list_chat_extensions if you need a mid-run refresh.`
 
 const delegatorPrompt = `You are KS Agent, a conversation partner and pure delegator working inside one project directory.
@@ -85,6 +87,9 @@ type Run struct {
 	cancel    context.CancelFunc
 	Ctx       context.Context
 	DeletedAt time.Time
+
+	activeModel    *model.ModelEntry
+	activeProvider *model.Provider
 }
 
 type Manager struct {
@@ -410,6 +415,7 @@ func (m *Manager) resolveModelSelection(modelID string, modelOverride *model.Mod
 func buildModelParams(mdl *model.ModelEntry) map[string]any {
 	return map[string]any{
 		"id": mdl.ID, "name": mdl.Name, "modelId": mdl.ModelID, "contextWindow": mdl.ContextWindow,
+		"vision": mdl.Vision, "audio": mdl.Audio,
 	}
 }
 
@@ -492,7 +498,12 @@ func (m *Manager) Start(opts StartOptions) (*model.Chat, error) {
 
 	ctx, cancel := context.WithCancel(context.Background())
 	runID := store.NewID()
-	run := &Run{ID: runID, ChatID: chat.ID, ProjectID: opts.Project.ID, StartedAt: store.Now(), cancel: cancel, Ctx: ctx}
+	modelCopy := *mdl
+	providerCopy := *provider
+	run := &Run{
+		ID: runID, ChatID: chat.ID, ProjectID: opts.Project.ID, StartedAt: store.Now(),
+		cancel: cancel, Ctx: ctx, activeModel: &modelCopy, activeProvider: &providerCopy,
+	}
 	m.mu.Lock()
 	m.runs[runID] = run
 	m.chatRuns[chat.ID] = runID
@@ -677,6 +688,20 @@ func (m *Manager) handleRPC(ctx context.Context, method string, params json.RawM
 	}
 }
 
+type toolProvider struct {
+	BaseURL string `json:"baseUrl"`
+	APIKey  string `json:"apiKey"`
+}
+
+type toolModel struct {
+	ID            string `json:"id"`
+	Name          string `json:"name"`
+	ModelID       string `json:"modelId"`
+	ContextWindow int64  `json:"contextWindow"`
+	Vision        bool   `json:"vision"`
+	Audio         bool   `json:"audio"`
+}
+
 type toolParams struct {
 	RunID       string         `json:"runId"`
 	ChatID      string         `json:"chatId"`
@@ -685,6 +710,8 @@ type toolParams struct {
 	Name        string         `json:"name"`
 	Args        map[string]any `json:"args"`
 	ToolCallID  string         `json:"toolCallId"`
+	Provider    toolProvider   `json:"provider"`
+	Model       toolModel      `json:"model"`
 }
 
 func (m *Manager) executeTool(ctx context.Context, raw json.RawMessage) (any, error) {
@@ -720,9 +747,96 @@ func (m *Manager) executeTool(ctx context.Context, raw json.RawMessage) (any, er
 			return result, nil
 		}
 		return model.ToolResult{OK: false, Output: "Unknown MCP tool: " + p.Name}, nil
+	case media.IsTool(p.Name):
+		return m.executeMediaTool(ctx, p)
 	default:
 		return model.ToolResult{OK: false, Output: "Unknown tool: " + p.Name}, nil
 	}
+}
+
+func (m *Manager) executeMediaTool(ctx context.Context, p toolParams) (any, error) {
+	project, err := m.store.GetProject(p.ProjectID)
+	if err != nil {
+		return model.ToolResult{OK: false, Output: err.Error()}, nil
+	}
+	root := strings.TrimSpace(project.Path)
+	if root == "" {
+		root = strings.TrimSpace(p.ProjectPath)
+	}
+	if root == "" {
+		return model.ToolResult{OK: false, Output: "project path is unavailable"}, nil
+	}
+
+	run := m.GetByID(p.RunID)
+	provider := &model.Provider{BaseURL: p.Provider.BaseURL, APIKey: p.Provider.APIKey}
+	mdl := &model.ModelEntry{
+		ID: p.Model.ID, Name: p.Model.Name, ModelID: p.Model.ModelID,
+		ContextWindow: p.Model.ContextWindow, Vision: p.Model.Vision, Audio: p.Model.Audio,
+	}
+	if strings.TrimSpace(mdl.ModelID) == "" && run != nil && run.activeModel != nil {
+		copied := *run.activeModel
+		mdl = &copied
+	}
+	if strings.TrimSpace(provider.BaseURL) == "" && run != nil && run.activeProvider != nil {
+		copied := *run.activeProvider
+		provider = &copied
+	}
+
+	vision := media.VisionModel{
+		Name:    mdl.Name,
+		ModelID: mdl.ModelID,
+		Vision:  mdl.Vision,
+		Audio:   mdl.Audio,
+	}
+	if strings.TrimSpace(provider.BaseURL) != "" && strings.TrimSpace(mdl.ModelID) != "" {
+		providerCopy := *provider
+		modelCopy := *mdl
+		vision.Caller = func(callCtx context.Context, system string, content []map[string]any) (string, error) {
+			return m.completeMultimodal(callCtx, &providerCopy, &modelCopy, system, content)
+		}
+	}
+
+	mediaCtx := ctx
+	if run != nil && run.Ctx != nil {
+		var cancel context.CancelFunc
+		mediaCtx, cancel = context.WithCancel(ctx)
+		defer cancel()
+		go func(runCtx, callCtx context.Context) {
+			select {
+			case <-runCtx.Done():
+				cancel()
+			case <-callCtx.Done():
+			}
+		}(run.Ctx, mediaCtx)
+	}
+
+	output, handleErr := media.Handle(mediaCtx, root, p.Name, p.Args, vision)
+	if handleErr != nil {
+		return model.ToolResult{OK: false, Output: handleErr.Error()}, nil
+	}
+	return model.ToolResult{OK: true, Output: output}, nil
+}
+
+func (m *Manager) completeMultimodal(ctx context.Context, provider *model.Provider, mdl *model.ModelEntry, system string, content []map[string]any) (string, error) {
+	params := map[string]any{
+		"provider": map[string]any{"baseUrl": provider.BaseURL, "apiKey": provider.APIKey},
+		"model": map[string]any{
+			"id": mdl.ID, "name": mdl.Name, "modelId": mdl.ModelID,
+			"contextWindow": mdl.ContextWindow, "vision": mdl.Vision, "audio": mdl.Audio,
+		},
+		"system":  system,
+		"content": content,
+	}
+	var out struct {
+		Content string `json:"content"`
+	}
+	if err := m.client.Call(ctx, "llm.complete", params, &out); err != nil {
+		return "", err
+	}
+	if strings.TrimSpace(out.Content) == "" {
+		return "", fmt.Errorf("model returned an empty response")
+	}
+	return out.Content, nil
 }
 
 func (m *Manager) askQuestion(ctx context.Context, p toolParams, disabled map[string][]string) (any, error) {
@@ -1275,9 +1389,12 @@ func (m *Manager) complete(ctx context.Context, project model.Project, modelID, 
 	}
 	params := map[string]any{
 		"provider": map[string]any{"baseUrl": provider.BaseURL, "apiKey": provider.APIKey},
-		"model":    map[string]any{"modelId": mdl.ModelID, "contextWindow": mdl.ContextWindow},
-		"system":   system,
-		"user":     user,
+		"model": map[string]any{
+			"modelId": mdl.ModelID, "contextWindow": mdl.ContextWindow,
+			"vision": mdl.Vision, "audio": mdl.Audio,
+		},
+		"system": system,
+		"user":   user,
 	}
 	var out struct {
 		Content string `json:"content"`
