@@ -562,7 +562,6 @@ pub fn defs() -> Vec<Value> {
         "options":{"type":"array","items":{"type":"string"}},"allow_custom":{"type":"boolean"},
         "custom_placeholder":{"type":"string"}
     }), &["question"]));
-    out
 
     out.push(tool("browser_launch", "Launch or reuse the lazy Chromium/Chrome browser. Persists the user profile across runs. Set headless=false to show a visible window for manual interaction or human verification.", json!({"headless":{"type":"boolean","description":"Launch a visible window when false; uses configured default when omitted."}}), &[]));
     out.push(tool("browser_close", "Close the browser process while keeping the persistent profile (cookies and site storage) for the next launch.", json!({}), &[]));
@@ -635,6 +634,7 @@ pub fn defs() -> Vec<Value> {
     out.push(tool("browser_set_user_agent", "Override the user agent for all tabs or reset it to the browser default.", json!({"user_agent":{"type":"string","description":"User agent string."},"userAgent":{"type":"string","description":"Alias for user_agent."},"ua":{"type":"string","description":"Alias for user_agent."},"reset":{"type":"boolean","description":"Reset to the default user agent."}}), &[]));
     out.push(tool("browser_emulate_media", "Emulate print/screen media and CSS media features (color scheme, reduced motion, forced colors, contrast, color gamut).", json!({"media":{"type":"string","enum":["screen","print"],"description":"Media type (default screen)."},"color_scheme":{"type":"string","enum":["light","dark"],"description":"prefers-color-scheme."},"reduced_motion":{"type":"string","enum":["reduce","no-preference"],"description":"prefers-reduced-motion."},"forced_colors":{"type":"string","enum":["active","none"],"description":"forced-colors."},"contrast":{"type":"string","enum":["more","less","no-preference","custom"],"description":"prefers-contrast."},"color_gamut":{"type":"string","enum":["srgb","p3","rec2020"],"description":"color-gamut."}}), &[]));
     out.push(tool("browser_performance", "Return navigation timing and performance metrics for the selected tab.", json!({"tab_id":{"type":"string","description":"Optional tab id; defaults to the active tab."}}), &[]));
+    out
 }
 
 fn tool(name: &str, description: &str, properties: Value, required: &[&str]) -> Value {

@@ -919,7 +919,52 @@ fn retry_settings(params: &RunParams) -> Value {
     }
 }
 
+fn browser_is_write_tool(name: &str) -> bool {
+    matches!(
+        name,
+        "browser_close"
+            | "browser_install"
+            | "browser_click"
+            | "browser_double_click"
+            | "browser_right_click"
+            | "browser_hover"
+            | "browser_mouse_move"
+            | "browser_drag"
+            | "browser_type"
+            | "browser_press_key"
+            | "browser_select_option"
+            | "browser_fill_form"
+            | "browser_submit_form"
+            | "browser_upload_file"
+            | "browser_download"
+            | "browser_evaluate"
+            | "browser_tab_new"
+            | "browser_tab_switch"
+            | "browser_tab_close"
+            | "browser_window_new"
+            | "browser_window_resize"
+            | "browser_cookies_set"
+            | "browser_cookies_clear"
+            | "browser_storage_set"
+            | "browser_session_save"
+            | "browser_session_restore"
+            | "browser_clear_data"
+            | "browser_handle_dialog"
+            | "browser_verification_resume"
+            | "browser_set_viewport"
+            | "browser_set_user_agent"
+            | "browser_emulate_media"
+    )
+}
+
+fn browser_read_tool(name: &str) -> bool {
+    name.starts_with("browser_") && !browser_is_write_tool(name)
+}
+
 fn is_write_tool(name: &str) -> bool {
+    if browser_is_write_tool(name) {
+        return true;
+    }
     matches!(
         name,
         "write_file"
@@ -990,7 +1035,7 @@ fn role_allows_tool(role: &str, name: &str) -> bool {
             | "display_video"
             | "video_analyze"
     );
-    if common_read {
+    if common_read || browser_read_tool(name) {
         return true;
     }
     match role {
@@ -1022,6 +1067,7 @@ fn role_allows_tool(role: &str, name: &str) -> bool {
                         | "websearch"
                         | "android_preview"
                 )
+                || name.starts_with("browser_")
                 || name.starts_with("mcp_")
         }
         "debug" => {
@@ -1049,6 +1095,7 @@ fn role_allows_tool(role: &str, name: &str) -> bool {
                         | "websearch"
                         | "android_preview"
                 )
+                || name.starts_with("browser_")
                 || name.starts_with("mcp_")
         }
         "test" => {
@@ -1067,6 +1114,7 @@ fn role_allows_tool(role: &str, name: &str) -> bool {
                         | "websearch"
                         | "android_preview"
                 )
+                || name.starts_with("browser_")
                 || name.starts_with("mcp_")
         }
         "preview" => {
@@ -1085,6 +1133,7 @@ fn role_allows_tool(role: &str, name: &str) -> bool {
                         | "websearch"
                         | "android_preview"
                 )
+                || name.starts_with("browser_")
                 || name.starts_with("mcp_")
         }
         "general" => {
@@ -1116,6 +1165,7 @@ fn role_allows_tool(role: &str, name: &str) -> bool {
                         | "open_preview"
                         | "android_preview"
                 )
+                || name.starts_with("browser_")
                 || name.starts_with("mcp_")
         }
         _ => false,
@@ -1183,6 +1233,8 @@ fn subagent_prompt(role: &str, params: &RunParams) -> String {
          - Batch related reads or independent tool calls into the same assistant turn whenever safe to conserve steps.\n\
          - For project images, GIFs and videos use the media tools (open_image, preview_image, analyze_image, describe_image, gif_*, video_*). Vision/audio analysis requires the current model capability; never guess media content when a tool reports a capability error.\n\
          - For Android apps, use android_preview to build the debug APK, start/reuse the real emulator, install/launch the app, inspect the live screen and interact (tap/swipe/text/key/back/home/recents/rotate); stop it when done to release emulator RAM.\n\
+         - For web browsing and online research, use the browser_* tools. Search with browser_search (Google/Bing, no API keys), open pages with browser_open_result or browser_navigate, inspect before acting with browser_snapshot, read with browser_read_page/browser_summarize_page, and interact with browser_click/browser_type/browser_fill_form/browser_scroll. Verify actions with snapshot or screenshots.\n\
+         - Never solve or bypass CAPTCHAs, Cloudflare challenges, OTPs or logins. If a page requires human verification, stop and report that the user must complete it in the real browser window; the main agent can run browser_verification_resume after the user confirms. Consequential actions (purchases, payments, deletions, important form submissions, downloads/uploads outside approved paths, sensitive inputs) require explicit user confirmation; if confirmation is unavailable, do not perform them and report the blocker. Never echo passwords, tokens, cookie values or session secrets.\n\
          - Keep the final report focused: status, findings or files changed, commands run, and exact errors if any.",
         params.project_path
     );
