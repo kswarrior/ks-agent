@@ -967,7 +967,7 @@ return {
 };
 `
 	var out map[string]any
-	if err := m.evalScript(ctx, t, map[string]any{"target": spec, "name": name, "value": value, "label": label}, body, &out); err != nil {
+	if err := m.evalScript(ctx, t, map[string]any{"target": elemSpec, "name": name, "value": value, "label": label}, body, &out); err != nil {
 		return nil, err
 	}
 	out["selected"] = out["checked"] == true
