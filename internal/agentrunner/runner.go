@@ -846,6 +846,153 @@ func (m *Manager) completeMultimodal(ctx context.Context, provider *model.Provid
 	return out.Content, nil
 }
 
+func (m *Manager) executeBrowserTool(ctx context.Context, p toolParams) (any, error) {
+	if m.browser == nil {
+		return model.ToolResult{OK: false, Output: "Browser tools are not available in this server."}, nil
+	}
+	root := strings.TrimSpace(p.ProjectPath)
+	if project, err := m.store.GetProject(p.ProjectID); err == nil && project != nil {
+		if path := strings.TrimSpace(project.Path); path != "" {
+			root = path
+		}
+	}
+	run := m.GetByID(p.RunID)
+	provider := &model.Provider{BaseURL: p.Provider.BaseURL, APIKey: p.Provider.APIKey}
+	mdl := &model.ModelEntry{
+		ID: p.Model.ID, Name: p.Model.Name, ModelID: p.Model.ModelID,
+		ContextWindow: p.Model.ContextWindow, Vision: p.Model.Vision, Audio: p.Model.Audio,
+	}
+	if strings.TrimSpace(mdl.ModelID) == "" && run != nil && run.activeModel != nil {
+		copied := *run.activeModel
+		mdl = &copied
+	}
+	if strings.TrimSpace(provider.BaseURL) == "" && run != nil && run.activeProvider != nil {
+		copied := *run.activeProvider
+		provider = &copied
+	}
+
+	opts := browser.ToolOptions{
+		ProjectRoot: root,
+		Confirm: func(confirmCtx context.Context, prompt browser.UserPrompt) (bool, error) {
+			return m.askBrowserConfirmation(confirmCtx, p, prompt)
+		},
+		Vision: media.VisionModel{
+			Name:    mdl.Name,
+			ModelID: mdl.ModelID,
+			Vision:  mdl.Vision,
+			Audio:   mdl.Audio,
+		},
+	}
+	if strings.TrimSpace(provider.BaseURL) != "" && strings.TrimSpace(mdl.ModelID) != "" {
+		providerCopy := *provider
+		modelCopy := *mdl
+		opts.Vision.Caller = func(callCtx context.Context, system string, content []map[string]any) (string, error) {
+			return m.completeMultimodal(callCtx, &providerCopy, &modelCopy, system, content)
+		}
+		opts.TextComplete = func(callCtx context.Context, system, user string) (string, error) {
+			return m.completeText(callCtx, &providerCopy, &modelCopy, system, user)
+		}
+	}
+
+	toolCtx := ctx
+	if run != nil && run.Ctx != nil {
+		var cancel context.CancelFunc
+		toolCtx, cancel = context.WithCancel(ctx)
+		defer cancel()
+		go func(runCtx, callCtx context.Context) {
+			select {
+			case <-runCtx.Done():
+				cancel()
+			case <-callCtx.Done():
+			}
+		}(run.Ctx, toolCtx)
+	}
+
+	result, err := m.browser.ExecuteTool(toolCtx, p.Name, p.Args, opts)
+	if err != nil {
+		return model.ToolResult{OK: false, Output: err.Error()}, nil
+	}
+	if text, ok := result.(string); ok {
+		return model.ToolResult{OK: true, Output: text}, nil
+	}
+	data, err := json.Marshal(result)
+	if err != nil {
+		return model.ToolResult{OK: true, Output: fmt.Sprintf("%v", result)}, nil
+	}
+	return model.ToolResult{OK: true, Output: string(data)}, nil
+}
+
+func (m *Manager) askBrowserConfirmation(ctx context.Context, p toolParams, prompt browser.UserPrompt) (bool, error) {
+	options := make([]string, 0, len(prompt.Options))
+	for _, option := range prompt.Options {
+		if text := strings.TrimSpace(option); text != "" {
+			options = append(options, text)
+		}
+	}
+	if len(options) < 2 {
+		options = []string{"Confirm", "Cancel"}
+	}
+	header := strings.TrimSpace(prompt.Header)
+	if header == "" {
+		header = "Confirm browser action"
+	}
+	question := strings.TrimSpace(prompt.Question)
+	if question == "" {
+		question = "Allow this browser action?"
+	}
+	var toolCallID *string
+	if strings.TrimSpace(p.ToolCallID) != "" {
+		id := p.ToolCallID
+		toolCallID = &id
+	}
+	q, err := m.store.CreateQuestion(model.Question{
+		ChatID: p.ChatID, Header: header, Question: question, Options: options,
+		AllowCustom: false, CustomPlaceholder: prompt.CustomPlaceholder, Status: "pending",
+		ToolCallID: toolCallID,
+	})
+	if err != nil {
+		return false, err
+	}
+	ch := make(chan string, 1)
+	m.mu.Lock()
+	m.questions[q.ID] = ch
+	m.questionRuns[q.ID] = p.RunID
+	m.mu.Unlock()
+	m.appendEvent(p.RunID, model.AgentEvent{"type": "question", "question": q})
+	select {
+	case answer := <-ch:
+		return strings.TrimSpace(answer) == options[0], nil
+	case <-ctx.Done():
+		m.mu.Lock()
+		delete(m.questions, q.ID)
+		delete(m.questionRuns, q.ID)
+		m.mu.Unlock()
+		return false, ctx.Err()
+	}
+}
+
+func (m *Manager) completeText(ctx context.Context, provider *model.Provider, mdl *model.ModelEntry, system, user string) (string, error) {
+	params := map[string]any{
+		"provider": map[string]any{"baseUrl": provider.BaseURL, "apiKey": provider.APIKey},
+		"model": map[string]any{
+			"id": mdl.ID, "name": mdl.Name, "modelId": mdl.ModelID,
+			"contextWindow": mdl.ContextWindow, "vision": mdl.Vision, "audio": mdl.Audio,
+		},
+		"system": system,
+		"user":   user,
+	}
+	var out struct {
+		Content string `json:"content"`
+	}
+	if err := m.client.Call(ctx, "llm.complete", params, &out); err != nil {
+		return "", err
+	}
+	if strings.TrimSpace(out.Content) == "" {
+		return "", fmt.Errorf("model returned an empty response")
+	}
+	return out.Content, nil
+}
+
 func (m *Manager) askQuestion(ctx context.Context, p toolParams, disabled map[string][]string) (any, error) {
 	header := str(p.Args["header"])
 	question := str(p.Args["question"])
