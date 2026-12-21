@@ -596,13 +596,34 @@ func displayVideoTool(root string, args map[string]any) (string, error) {
 	return WithMarkers(text, marker), nil
 }
 
-func videoExtractAudioTool(ctx context.Context, root string, args map[string]any) (string, error) {
+func resolveAudioOutput(args map[string]any) (string, string, error) {
 	format := strings.ToLower(stringArg(args, "format"))
+	outputPath := stringArg(args, "output_path")
+	if outputPath != "" {
+		ext := strings.ToLower(filepath.Ext(outputPath))
+		if ext != ".mp3" && ext != ".wav" {
+			return "", "", errors.New("output_path must end in .mp3 or .wav")
+		}
+		if format == "" {
+			format = strings.TrimPrefix(ext, ".")
+		}
+	}
 	if format == "" {
 		format = "mp3"
 	}
 	if format != "mp3" && format != "wav" {
-		return "", errors.New("format must be one of: mp3, wav")
+		return "", "", errors.New("format must be one of: mp3, wav")
+	}
+	if outputPath != "" && strings.ToLower(filepath.Ext(outputPath)) != "."+format {
+		return "", "", fmt.Errorf("output_path extension must match format %q (.%s)", format, format)
+	}
+	return format, outputPath, nil
+}
+
+func videoExtractAudioTool(ctx context.Context, root string, args map[string]any) (string, error) {
+	format, outputPath, err := resolveAudioOutput(args)
+	if err != nil {
+		return "", err
 	}
 	probe, full, err := probeVideo(ctx, root, stringArg(args, "path"))
 	if err != nil {
@@ -653,7 +674,7 @@ func videoExtractAudioTool(ctx context.Context, root string, args map[string]any
 		return "", err
 	}
 	var targetFull, targetRel string
-	if outputPath := stringArg(args, "output_path"); outputPath != "" {
+	if outputPath != "" {
 		clean, err := fsx.CleanRelative(outputPath)
 		if err != nil || clean == "" || clean == "." {
 			return "", errors.New("output_path must stay inside the project")

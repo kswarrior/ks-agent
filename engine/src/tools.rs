@@ -373,7 +373,7 @@ pub fn defs() -> Vec<Value> {
     ));
     out.push(tool(
         "open_image",
-        "Open a project image file (PNG, JPEG, GIF, WebP, BMP, TIFF) to read its metadata (format, dimensions, file size, color/alpha/animation details) and optionally display it inline in chat. This does NOT understand or describe the image content; use analyze_image or describe_image with a vision-capable model for that. Paths are relative to the project root.",
+        "Open a project image file (PNG, JPEG, GIF, WebP, BMP, TIFF) to read its metadata (format, dimensions, file size, color/alpha/animation details) and display browser-supported formats inline in chat. This does NOT understand or describe the image content; use analyze_image or describe_image with a vision-capable model for that. TIFF and other non-browser formats are metadata-only here; use preview_image to convert them for inline display. Paths are relative to the project root.",
         json!({
             "path":{"type":"string","description":"Project-relative path to the image file."},
             "display":{"type":"boolean","description":"Display the image inline in chat. Default true."}
@@ -508,10 +508,10 @@ pub fn defs() -> Vec<Value> {
         "Extract the audio track from a project video to an MP3 or WAV file inside the project and display an audio player inline in chat. Supports optional start/end range. Requires ffmpeg/ffprobe.",
         json!({
             "path":{"type":"string","description":"Project-relative path to the video file."},
-            "format":{"type":"string","enum":["mp3","wav"],"description":"Output audio format. Default mp3."},
+            "format":{"type":"string","enum":["mp3","wav"],"description":"Output audio format. Defaults to mp3, or inferred from output_path when it ends in .mp3 or .wav."},
             "start":{"type":"number","description":"Range start in seconds. Default 0."},
             "end":{"type":"number","description":"Range end in seconds. Default end of media."},
-            "output_path":{"type":"string","description":"Project-relative output file path. Defaults to a unique file under .ks-agent/media."}
+            "output_path":{"type":"string","description":"Project-relative output file path ending in .mp3 or .wav; its extension must match format. Defaults to a unique file under .ks-agent/media."}
         }),
         &["path"],
     ));

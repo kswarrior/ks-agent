@@ -292,6 +292,23 @@ func formatImageDetails(details *imageDetails) string {
 	return strings.Join(lines, "\n")
 }
 
+func browserImageContentType(format string) (string, bool) {
+	switch strings.ToLower(format) {
+	case "png":
+		return "image/png", true
+	case "jpeg", "jpg":
+		return "image/jpeg", true
+	case "gif":
+		return "image/gif", true
+	case "webp":
+		return "image/webp", true
+	case "bmp":
+		return "image/bmp", true
+	default:
+		return "", false
+	}
+}
+
 func openImageTool(root string, args map[string]any) (string, error) {
 	rel := stringArg(args, "path")
 	display, err := boolArg(args, "display", true)
@@ -305,6 +322,11 @@ func openImageTool(root string, args map[string]any) (string, error) {
 	text := formatImageDetails(details)
 	if !display {
 		return text, nil
+	}
+	contentType, ok := browserImageContentType(details.Format)
+	servedType, servedOK := ContentTypeForPath(details.Path)
+	if !ok || !servedOK || servedType != contentType {
+		return text + "\n\nInline display skipped: this image format cannot be displayed inline in a browser. Use preview_image to convert it to PNG/JPEG for display or analyze_image to inspect it with a vision model.", nil
 	}
 	markerType := "image"
 	if details.Format == "gif" && details.Animated {
