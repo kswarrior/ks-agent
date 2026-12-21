@@ -22,7 +22,7 @@ import type {
 import { Modal, PromptModal } from './Modal'
 import { SelectMenu } from './SelectMenu'
 
-type SettingsTab = 'providers' | 'models' | 'retry' | 'database' | 'security'
+type SettingsTab = 'providers' | 'retry' | 'database' | 'security'
 type SettingsView =
   | 'list'
   | 'provider-picker'
@@ -939,7 +939,8 @@ export function SettingsModal({
     setView('edit-model')
   }
 
-  const startAddModel = () => {
+  const startAddModel = (targetProviderId?: string) => {
+    if (targetProviderId) setProviderId(targetProviderId)
     setEditingModelId(null)
     setModelName('')
     setModelId('')
@@ -2213,14 +2214,6 @@ export function SettingsModal({
           aria-selected={tab === 'providers'}
         >
           Providers
-        </button>
-        <button
-          className={`settings-tab ${tab === 'models' ? 'active' : ''}`}
-          onClick={() => openTab('models')}
-          role="tab"
-          aria-selected={tab === 'models'}
-        >
-          Models
         </button>
         <button
           className={`settings-tab ${tab === 'retry' ? 'active' : ''}`}
