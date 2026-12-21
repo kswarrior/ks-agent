@@ -72,18 +72,20 @@ type rpcOutcome struct {
 }
 
 type Running struct {
-	name       string
-	cmd        *exec.Cmd
-	stdin      *os.File
-	writeMu    sync.Mutex
-	mu         sync.Mutex
-	pending    map[uint64]*pendingRequest
-	stdoutDone chan struct{}
-	stderr     []string
-	status     string
-	err        string
-	exited     bool
-	stopWanted atomic.Bool
+	name         string
+	cmd          *exec.Cmd
+	stdin        *os.File
+	writeMu      sync.Mutex
+	writeStateMu sync.Mutex
+	writing      bool
+	mu           sync.Mutex
+	pending      map[uint64]*pendingRequest
+	stdoutDone   chan struct{}
+	stderr       []string
+	status       string
+	err          string
+	exited       bool
+	stopWanted   atomic.Bool
 }
 
 // New discovers extensions in cfg's extensions directory. Processes are
@@ -395,6 +397,7 @@ func (h *Host) StopAll() {
 	h.epoch++
 	children := make([]*Running, 0, len(h.running))
 	for _, running := range h.running {
+		running.stopWanted.Store(true)
 		children = append(children, running)
 	}
 	h.running = map[string]*Running{}
@@ -402,7 +405,6 @@ func (h *Host) StopAll() {
 	h.mu.Unlock()
 
 	for _, running := range children {
-		running.stopWanted.Store(true)
 		running.mu.Lock()
 		stdin := running.stdin
 		exited := running.exited
