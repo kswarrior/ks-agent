@@ -155,36 +155,70 @@ runs, and an idle reaper closes Chromium after `KS_BROWSER_IDLE_TIMEOUT_SEC`
 seconds without browser activity. If no browser is installed, `browser_install`
 can run the platform package manager after explicit user confirmation.
 
-Tool groups (all named `browser_*`):
+Tool groups (all named `browser_*`; 143 tools in total). Many extended names
+are thin aliases of the canonical tools so both vocabularies work:
 
-- Lifecycle: `browser_launch`, `browser_close`, `browser_status`, `browser_install`
+- Lifecycle/management: `browser_launch`, `browser_close`, `browser_status`,
+  `browser_install`, `browser_restart`, `browser_get_info` (alias of status),
+  `browser_set_zoom`
 - Navigation: `browser_navigate`, `browser_back`, `browser_forward`,
   `browser_reload`, `browser_stop`, `browser_scroll`, `browser_wait`,
-  `browser_wait_for`
+  `browser_wait_for`, `browser_wait_for_load`, `browser_open` /
+  `browser_go_to_url` (aliases of navigate), `browser_get_url`,
+  `browser_get_title`, `browser_get_history`
 - Search: `browser_search` (Google or Bing), `browser_search_google`,
   `browser_search_bing`, `browser_search_next`, `browser_search_prev`,
-  `browser_open_result`
-- Reading: `browser_snapshot`, `browser_read_page`, `browser_summarize_page`,
+  `browser_open_result`, `browser_get_search_results`,
+  `browser_extract_search_links`, `browser_next_results_page`,
+  `browser_prev_results_page`, `browser_open_search_result` (aliases)
+- Reading/DOM: `browser_snapshot`, `browser_read_page`, `browser_summarize_page`,
   `browser_get_text`, `browser_get_html`, `browser_get_dom`, `browser_query`,
   `browser_get_attributes`, `browser_get_page_info`, `browser_find_text`,
-  `browser_evaluate`
+  `browser_evaluate`, `browser_get_page_text` / `browser_get_page_html`
+  (aliases), `browser_get_accessibility_tree`, `browser_find_element`,
+  `browser_get_element_info`, `browser_get_element_attributes` (alias),
+  `browser_get_links`, `browser_get_images`, `browser_get_tables`,
+  `browser_get_metadata`, `browser_extract_data`,
+  `browser_extract_structured_data`
 - Interaction/forms: `browser_click`, `browser_double_click`,
   `browser_right_click`, `browser_hover`, `browser_mouse_move`, `browser_drag`,
   `browser_type`, `browser_press_key`, `browser_select_option`,
   `browser_fill_form`, `browser_submit_form`, `browser_upload_file`,
-  `browser_download`, `browser_downloads`
+  `browser_download`, `browser_downloads`, `browser_move_mouse` /
+  `browser_drag_and_drop` / `browser_key_combination` /
+  `browser_download_file` / `browser_get_downloads` (aliases),
+  `browser_scroll_to_element`, `browser_clear_input`, `browser_focus`,
+  `browser_blur`, `browser_check_checkbox`, `browser_uncheck_checkbox`,
+  `browser_select_radio`
 - Screenshots/vision: `browser_screenshot`, `browser_screenshot_element`,
   `browser_analyze_screenshot` (requires a Vision-enabled model; screenshots are
-  saved in the project and render inline in chat)
+  saved in the project and render inline in chat),
+  `browser_screenshot_full_page` (alias), `browser_get_visible_elements`,
+  `browser_inspect_visual_layout`, `browser_compare_screenshots`,
+  `browser_print_page`, `browser_save_page`, `browser_wait_for_download`
 - Tabs/windows: `browser_tabs`, `browser_tab_new`, `browser_tab_switch`,
-  `browser_tab_close`, `browser_window_new`, `browser_window_resize`
+  `browser_tab_close`, `browser_window_new`, `browser_window_resize`,
+  `browser_new_tab` / `browser_close_tab` / `browser_switch_tab` /
+  `browser_list_tabs` / `browser_new_window` (aliases), `browser_duplicate_tab`,
+  `browser_close_window`, `browser_get_active_tab`
 - Storage/sessions: `browser_cookies_get`, `browser_cookies_set`,
   `browser_cookies_clear`, `browser_storage_get`, `browser_storage_set`,
-  `browser_session_save`, `browser_session_restore`, `browser_clear_data`
+  `browser_session_save`, `browser_session_restore`, `browser_clear_data`,
+  `browser_get_cookies` / `browser_set_cookie` / `browser_clear_cookies` /
+  `browser_save_session` / `browser_restore_session` (aliases),
+  `browser_clear_session`, `browser_get_local_storage`,
+  `browser_get_session_storage`
 - Events/emulation: `browser_console`, `browser_errors`, `browser_network`,
   `browser_dialogs`, `browser_handle_dialog`, `browser_verification_status`,
   `browser_verification_resume`, `browser_set_viewport`,
-  `browser_set_user_agent`, `browser_emulate_media`, `browser_performance`
+  `browser_set_user_agent`, `browser_emulate_media`, `browser_performance`,
+  `browser_get_console_logs` / `browser_get_page_errors` /
+  `browser_get_network_requests` / `browser_get_page_performance` (aliases),
+  `browser_wait_for_element`, `browser_wait_for_text`,
+  `browser_wait_for_navigation`, `browser_wait_for_popup`,
+  `browser_accept_dialog`, `browser_dismiss_dialog`,
+  `browser_evaluate_readonly` (read-only script evaluation; mutating
+  expressions are rejected instead of executed)
 
 Safety and human verification:
 
