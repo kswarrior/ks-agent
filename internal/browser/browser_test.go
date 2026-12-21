@@ -446,7 +446,7 @@ func TestBrowserInteractionsFormsDialogsUploadDownload(t *testing.T) {
 	}
 	page := callTool(t, m, opts, "browser_get_text", nil)
 	bodyText := fmt.Sprint(page["text"])
-	if !strings.Contains(bodyText, "Form Submitted") || !strings.Contains(bodyText, "Ada Lovelace") || !strings.Contains(bodyText, "Germany") {
+	if !strings.Contains(bodyText, "Form Submitted") || !strings.Contains(bodyText, "Ada Lovelace") || !strings.Contains(bodyText, "country=jp") {
 		t.Fatalf("submitted page content unexpected: %s", bodyText)
 	}
 

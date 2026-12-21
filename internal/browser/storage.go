@@ -1412,11 +1412,9 @@ func (m *Manager) toolClearData(ctx context.Context, args map[string]any, opts T
 		result["history"] = map[string]any{"clearedTabs": clearedTabs}
 	}
 	m.mu.Lock()
-	if origin == "" || originOf(m.verification.URL) == origin || m.verification == nil {
-		if origin == "" {
-			m.verification = nil
-			m.verificationTab = ""
-		}
+	if m.verification != nil && (origin == "" || originOf(m.verification.URL) == origin) {
+		m.verification = nil
+		m.verificationTab = ""
 	}
 	m.mu.Unlock()
 	if dataTypeIncludes(types, "all") {
