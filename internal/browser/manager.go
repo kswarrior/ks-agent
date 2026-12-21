@@ -725,11 +725,16 @@ func (m *Manager) closeTabLocked(ctx context.Context, t *tab) error {
 }
 
 func (m *Manager) tabInfo(t *tab, index int) map[string]any {
-	url, title := t.snapshotLocation()
 	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.tabInfoLocked(t, index)
+}
+
+// tabInfoLocked builds a tab description; callers must hold m.mu.
+func (m *Manager) tabInfoLocked(t *tab, index int) map[string]any {
+	url, title := t.snapshotLocation()
 	active := t.id == m.activeID
 	windowID := t.windowID
-	m.mu.Unlock()
 	return map[string]any{
 		"id":        t.id,
 		"index":     index + 1,

@@ -338,7 +338,7 @@ func (m *Manager) toolStatus(ctx context.Context) map[string]any {
 	tabs := make([]map[string]any, 0, len(m.tabs))
 	for i, t := range m.tabs {
 		if t != nil && !t.closing {
-			tabs = append(tabs, m.tabInfo(t, i))
+			tabs = append(tabs, m.tabInfoLocked(t, i))
 		}
 	}
 	activeID := m.activeID

@@ -18,7 +18,7 @@ func (m *Manager) toolTabs(ctx context.Context, _ map[string]any, _ ToolOptions)
 	tabs := make([]map[string]any, 0, len(m.tabs))
 	for i, t := range m.tabs {
 		if t != nil && !t.closing {
-			tabs = append(tabs, m.tabInfo(t, i))
+			tabs = append(tabs, m.tabInfoLocked(t, i))
 		}
 	}
 	active := m.activeID
@@ -113,7 +113,7 @@ func (m *Manager) findTabInfo(target *tab) map[string]any {
 	defer m.mu.Unlock()
 	for i, t := range m.tabs {
 		if t == target {
-			return m.tabInfo(t, i)
+			return m.tabInfoLocked(t, i)
 		}
 	}
 	return map[string]any{"id": target.id}
