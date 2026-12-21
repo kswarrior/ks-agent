@@ -168,6 +168,8 @@ func (s *Store) initSchema() error {
 			name TEXT NOT NULL,
 			model_id TEXT NOT NULL,
 			context_window INTEGER NOT NULL DEFAULT 200000,
+			vision INTEGER NOT NULL DEFAULT 0,
+			audio INTEGER NOT NULL DEFAULT 0,
 			created_at INTEGER NOT NULL
 		)`,
 		`CREATE TABLE IF NOT EXISTS knowledge (
@@ -206,9 +208,12 @@ func (s *Store) initSchema() error {
 			return err
 		}
 	}
+	hadModelCapabilities := s.hasColumn("models", "vision")
 	for _, col := range []schemaObject{
 		{"models_endpoint", `ALTER TABLE providers ADD COLUMN models_endpoint TEXT NOT NULL DEFAULT ''`},
 		{"context_window", `ALTER TABLE models ADD COLUMN context_window INTEGER NOT NULL DEFAULT 200000`},
+		{"vision", `ALTER TABLE models ADD COLUMN vision INTEGER NOT NULL DEFAULT 0`},
+		{"audio", `ALTER TABLE models ADD COLUMN audio INTEGER NOT NULL DEFAULT 0`},
 		{"scope", `ALTER TABLE knowledge ADD COLUMN scope TEXT NOT NULL DEFAULT 'global'`},
 		{"project_id", `ALTER TABLE knowledge ADD COLUMN project_id TEXT`},
 		{"enabled", `ALTER TABLE knowledge ADD COLUMN enabled INTEGER NOT NULL DEFAULT 1`},
@@ -221,6 +226,29 @@ func (s *Store) initSchema() error {
 			return err
 		}
 	}
+	if !hadModelCapabilities {
+		// Backfill capabilities for models created before capability flags
+		// existed. Rows added later keep explicit user choices.
+		rows, err := s.db.Query(`SELECT id, model_id FROM models`)
+		if err == nil {
+			type existingModel struct{ id, modelID string }
+			items := []existingModel{}
+			for rows.Next() {
+				var item existingModel
+				if rows.Scan(&item.id, &item.modelID) == nil {
+					items = append(items, item)
+				}
+			}
+			rows.Close()
+			for _, item := range items {
+				vision, audio := model.InferCapabilities(item.modelID)
+				if vision || audio {
+					_, _ = s.db.Exec(`UPDATE models SET vision = ?, audio = ? WHERE id = ?`,
+						boolToInt(vision), boolToInt(audio), item.id)
+				}
+			}
+		}
+	}
 	_, _ = s.db.Exec(`CREATE INDEX IF NOT EXISTS idx_messages_chat ON messages(chat_id, created_at)`)
 	_, _ = s.db.Exec(`CREATE INDEX IF NOT EXISTS idx_chats_project ON chats(project_id, updated_at)`)
 	_, _ = s.db.Exec(`CREATE INDEX IF NOT EXISTS idx_backups_project ON backups(project_id, created_at)`)
@@ -231,9 +259,20 @@ func (s *Store) initSchema() error {
 
 func (s *Store) ensureColumn(col schemaObject) error {
 	table := strings.Split(strings.TrimSpace(col.sql), " ")[2]
+	if s.hasColumn(table, col.name) {
+		return nil
+	}
+	_, err := s.db.Exec(col.sql)
+	if err != nil && !strings.Contains(strings.ToLower(err.Error()), "duplicate column") {
+		return err
+	}
+	return nil
+}
+
+func (s *Store) hasColumn(table, column string) bool {
 	rows, err := s.db.Query(`PRAGMA table_info(` + table + `)`)
 	if err != nil {
-		return nil
+		return false
 	}
 	defer rows.Close()
 	for rows.Next() {
@@ -241,15 +280,18 @@ func (s *Store) ensureColumn(col schemaObject) error {
 		var name, typ string
 		var notNull, pk int
 		var dflt any
-		if rows.Scan(&cid, &name, &typ, &notNull, &dflt, &pk) == nil && name == col.name {
-			return nil
+		if rows.Scan(&cid, &name, &typ, &notNull, &dflt, &pk) == nil && name == column {
+			return true
 		}
 	}
-	_, err = s.db.Exec(col.sql)
-	if err != nil && !strings.Contains(strings.ToLower(err.Error()), "duplicate column") {
-		return err
+	return false
+}
+
+func boolToInt(value bool) int {
+	if value {
+		return 1
 	}
-	return nil
+	return 0
 }
 
 func NewID() string {
@@ -1004,7 +1046,7 @@ func (s *Store) DeleteProvider(id string) error {
 func (s *Store) ListModels() ([]model.ModelEntry, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	rows, err := s.db.Query(`SELECT m.id, m.provider_id, m.name, m.model_id, m.context_window, m.created_at, p.name
+	rows, err := s.db.Query(`SELECT m.id, m.provider_id, m.name, m.model_id, m.context_window, m.vision, m.audio, m.created_at, p.name
 		FROM models m JOIN providers p ON p.id = m.provider_id ORDER BY m.created_at ASC`)
 	if err != nil {
 		return nil, err
@@ -1013,7 +1055,7 @@ func (s *Store) ListModels() ([]model.ModelEntry, error) {
 	out := []model.ModelEntry{}
 	for rows.Next() {
 		var m model.ModelEntry
-		if err := rows.Scan(&m.ID, &m.ProviderID, &m.Name, &m.ModelID, &m.ContextWindow, &m.CreatedAt, &m.ProviderName); err != nil {
+		if err := rows.Scan(&m.ID, &m.ProviderID, &m.Name, &m.ModelID, &m.ContextWindow, &m.Vision, &m.Audio, &m.CreatedAt, &m.ProviderName); err != nil {
 			return nil, err
 		}
 		out = append(out, m)
@@ -1024,10 +1066,14 @@ func (s *Store) ListModels() ([]model.ModelEntry, error) {
 func (s *Store) GetModel(id string) (*model.ModelEntry, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
+	return s.getModelLocked(id)
+}
+
+func (s *Store) getModelLocked(id string) (*model.ModelEntry, error) {
 	var m model.ModelEntry
-	err := s.db.QueryRow(`SELECT m.id, m.provider_id, m.name, m.model_id, m.context_window, m.created_at, p.name
+	err := s.db.QueryRow(`SELECT m.id, m.provider_id, m.name, m.model_id, m.context_window, m.vision, m.audio, m.created_at, p.name
 		FROM models m JOIN providers p ON p.id = m.provider_id WHERE m.id = ?`, id).
-		Scan(&m.ID, &m.ProviderID, &m.Name, &m.ModelID, &m.ContextWindow, &m.CreatedAt, &m.ProviderName)
+		Scan(&m.ID, &m.ProviderID, &m.Name, &m.ModelID, &m.ContextWindow, &m.Vision, &m.Audio, &m.CreatedAt, &m.ProviderName)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, apperr.NotFound("model not found")
 	}
@@ -1038,11 +1084,19 @@ func (s *Store) GetModel(id string) (*model.ModelEntry, error) {
 }
 
 func (s *Store) CreateModel(providerID, name, modelID string, contextWindow int64) (*model.ModelEntry, error) {
+	vision, audio := model.InferCapabilities(modelID)
+	return s.CreateModelWithCapabilities(providerID, name, modelID, contextWindow, vision, audio)
+}
+
+func (s *Store) CreateModelWithCapabilities(providerID, name, modelID string, contextWindow int64, vision, audio bool) (*model.ModelEntry, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	m := &model.ModelEntry{ID: NewID(), ProviderID: providerID, Name: name, ModelID: modelID, ContextWindow: contextWindow, CreatedAt: Now()}
-	_, err := s.db.Exec(`INSERT INTO models (id, provider_id, name, model_id, context_window, created_at) VALUES (?, ?, ?, ?, ?, ?)`,
-		m.ID, m.ProviderID, m.Name, m.ModelID, m.ContextWindow, m.CreatedAt)
+	m := &model.ModelEntry{
+		ID: NewID(), ProviderID: providerID, Name: name, ModelID: modelID,
+		ContextWindow: contextWindow, Vision: vision, Audio: audio, CreatedAt: Now(),
+	}
+	_, err := s.db.Exec(`INSERT INTO models (id, provider_id, name, model_id, context_window, vision, audio, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+		m.ID, m.ProviderID, m.Name, m.ModelID, m.ContextWindow, boolToInt(m.Vision), boolToInt(m.Audio), m.CreatedAt)
 	return m, err
 }
 
@@ -1099,8 +1153,9 @@ func (s *Store) AddProviderModels(providerID string, seeds []model.ModelSeed) (i
 			}
 		}
 		entryID := NewID()
-		if _, err := tx.Exec(`INSERT INTO models (id, provider_id, name, model_id, context_window, created_at) VALUES (?, ?, ?, ?, ?, ?)`,
-			entryID, providerID, name, modelID, 128000, now+int64(added)); err != nil {
+		vision, audio := model.InferCapabilities(modelID)
+		if _, err := tx.Exec(`INSERT INTO models (id, provider_id, name, model_id, context_window, vision, audio, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+			entryID, providerID, name, modelID, 128000, boolToInt(vision), boolToInt(audio), now+int64(added)); err != nil {
 			return 0, err
 		}
 		existing[modelID] = struct{}{}
@@ -1112,21 +1167,18 @@ func (s *Store) AddProviderModels(providerID string, seeds []model.ModelSeed) (i
 	return added, nil
 }
 
-func (s *Store) UpdateModel(id, providerID, name, modelID string, contextWindow int64) (*model.ModelEntry, error) {
+func (s *Store) UpdateModel(id, providerID, name, modelID string, contextWindow int64, vision, audio bool) (*model.ModelEntry, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if _, err := s.db.Exec(`UPDATE models SET provider_id = ?, name = ?, model_id = ?, context_window = ? WHERE id = ?`,
-		providerID, name, modelID, contextWindow, id); err != nil {
+	if _, err := s.db.Exec(`UPDATE models SET provider_id = ?, name = ?, model_id = ?, context_window = ?, vision = ?, audio = ? WHERE id = ?`,
+		providerID, name, modelID, contextWindow, boolToInt(vision), boolToInt(audio), id); err != nil {
 		return nil, err
 	}
-	var m model.ModelEntry
-	err := s.db.QueryRow(`SELECT m.id, m.provider_id, m.name, m.model_id, m.context_window, m.created_at, p.name
-		FROM models m JOIN providers p ON p.id = m.provider_id WHERE m.id = ?`, id).
-		Scan(&m.ID, &m.ProviderID, &m.Name, &m.ModelID, &m.ContextWindow, &m.CreatedAt, &m.ProviderName)
-	if errors.Is(err, sql.ErrNoRows) {
-		return nil, apperr.NotFound("model not found")
+	m, err := s.getModelLocked(id)
+	if err != nil {
+		return nil, err
 	}
-	return &m, err
+	return m, nil
 }
 
 func (s *Store) DeleteModel(id string) error {

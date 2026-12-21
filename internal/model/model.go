@@ -147,6 +147,8 @@ type ModelEntry struct {
 	Name          string `json:"name"`
 	ModelID       string `json:"modelId"`
 	ContextWindow int64  `json:"contextWindow"`
+	Vision        bool   `json:"vision"`
+	Audio         bool   `json:"audio"`
 	CreatedAt     int64  `json:"createdAt"`
 	ProviderName  string `json:"providerName,omitempty"`
 }
