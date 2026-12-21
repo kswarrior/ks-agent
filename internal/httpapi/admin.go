@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"ks-agent/internal/apperr"
+	"ks-agent/internal/discovery"
 	"ks-agent/internal/model"
 	"ks-agent/internal/skills"
 )
@@ -47,7 +48,12 @@ func (s *Server) createProvider(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 413, map[string]string{"error": "provider fields are too large"})
 		return
 	}
-	provider, err := s.store.CreateProvider(name, strings.TrimRight(baseURL, "/"), apiKey)
+	modelsEndpoint, err := discovery.NormalizeModelsEndpoint(strVal(body["modelsEndpoint"]))
+	if err != nil {
+		writeJSON(w, 400, map[string]string{"error": err.Error()})
+		return
+	}
+	provider, err := s.store.CreateProvider(name, strings.TrimRight(baseURL, "/"), apiKey, modelsEndpoint)
 	if err != nil {
 		writeError(w, err)
 		return
@@ -80,13 +86,26 @@ func (s *Server) updateProvider(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, 400, map[string]string{"error": "baseUrl must start with http:// or https://"})
 			return
 		}
+		if len(baseURL) > 500 {
+			writeJSON(w, 413, map[string]string{"error": "provider fields are too large"})
+			return
+		}
+	}
+	modelsEndpoint := provider.ModelsEndpoint
+	if raw, present := body["modelsEndpoint"]; present {
+		value, err := discovery.NormalizeModelsEndpoint(strVal(raw))
+		if err != nil {
+			writeJSON(w, 400, map[string]string{"error": err.Error()})
+			return
+		}
+		modelsEndpoint = value
 	}
 	var apiKey *string
 	if raw, present := body["apiKey"]; present {
 		value := strings.TrimSpace(strVal(raw))
 		apiKey = &value
 	}
-	updated, err := s.store.UpdateProvider(provider.ID, name, baseURL, apiKey)
+	updated, err := s.store.UpdateProvider(provider.ID, name, baseURL, modelsEndpoint, apiKey)
 	if err != nil {
 		writeError(w, err)
 		return

@@ -159,7 +159,8 @@ func (s *Store) initSchema() error {
 		)`,
 		`CREATE TABLE IF NOT EXISTS providers (
 			id TEXT PRIMARY KEY, name TEXT NOT NULL, base_url TEXT NOT NULL,
-			api_key TEXT NOT NULL, created_at INTEGER NOT NULL
+			api_key TEXT NOT NULL, models_endpoint TEXT NOT NULL DEFAULT '',
+			created_at INTEGER NOT NULL
 		)`,
 		`CREATE TABLE IF NOT EXISTS models (
 			id TEXT PRIMARY KEY,
@@ -206,6 +207,7 @@ func (s *Store) initSchema() error {
 		}
 	}
 	for _, col := range []schemaObject{
+		{"models_endpoint", `ALTER TABLE providers ADD COLUMN models_endpoint TEXT NOT NULL DEFAULT ''`},
 		{"context_window", `ALTER TABLE models ADD COLUMN context_window INTEGER NOT NULL DEFAULT 200000`},
 		{"scope", `ALTER TABLE knowledge ADD COLUMN scope TEXT NOT NULL DEFAULT 'global'`},
 		{"project_id", `ALTER TABLE knowledge ADD COLUMN project_id TEXT`},
@@ -904,7 +906,7 @@ func (s *Store) FailRunningSubagents(chatID, runID, message string) error {
 func (s *Store) ListProviders() ([]model.Provider, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	rows, err := s.db.Query(`SELECT id, name, base_url, api_key, created_at FROM providers ORDER BY created_at ASC`)
+	rows, err := s.db.Query(`SELECT id, name, base_url, api_key, models_endpoint, created_at FROM providers ORDER BY created_at ASC`)
 	if err != nil {
 		return nil, err
 	}
@@ -912,7 +914,7 @@ func (s *Store) ListProviders() ([]model.Provider, error) {
 	out := []model.Provider{}
 	for rows.Next() {
 		var p model.Provider
-		if err := rows.Scan(&p.ID, &p.Name, &p.BaseURL, &p.APIKey, &p.CreatedAt); err != nil {
+		if err := rows.Scan(&p.ID, &p.Name, &p.BaseURL, &p.APIKey, &p.ModelsEndpoint, &p.CreatedAt); err != nil {
 			return nil, err
 		}
 		out = append(out, p)
@@ -928,8 +930,8 @@ func (s *Store) GetProvider(id string) (*model.Provider, error) {
 
 func (s *Store) getProvider(id string) (*model.Provider, error) {
 	var p model.Provider
-	err := s.db.QueryRow(`SELECT id, name, base_url, api_key, created_at FROM providers WHERE id = ?`, id).
-		Scan(&p.ID, &p.Name, &p.BaseURL, &p.APIKey, &p.CreatedAt)
+	err := s.db.QueryRow(`SELECT id, name, base_url, api_key, models_endpoint, created_at FROM providers WHERE id = ?`, id).
+		Scan(&p.ID, &p.Name, &p.BaseURL, &p.APIKey, &p.ModelsEndpoint, &p.CreatedAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, apperr.NotFound("provider not found")
 	}
@@ -939,25 +941,36 @@ func (s *Store) getProvider(id string) (*model.Provider, error) {
 	return &p, nil
 }
 
-func (s *Store) CreateProvider(name, baseURL, apiKey string) (*model.Provider, error) {
+func (s *Store) CreateProvider(name, baseURL, apiKey, modelsEndpoint string) (*model.Provider, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	p := &model.Provider{ID: NewID(), Name: name, BaseURL: baseURL, APIKey: apiKey, CreatedAt: Now()}
-	_, err := s.db.Exec(`INSERT INTO providers (id, name, base_url, api_key, created_at) VALUES (?, ?, ?, ?, ?)`,
-		p.ID, p.Name, p.BaseURL, p.APIKey, p.CreatedAt)
+	p := &model.Provider{
+		ID: NewID(), Name: name, BaseURL: baseURL, APIKey: apiKey,
+		ModelsEndpoint: modelsEndpoint, CreatedAt: Now(),
+	}
+	_, err := s.db.Exec(
+		`INSERT INTO providers (id, name, base_url, api_key, models_endpoint, created_at) VALUES (?, ?, ?, ?, ?, ?)`,
+		p.ID, p.Name, p.BaseURL, p.APIKey, p.ModelsEndpoint, p.CreatedAt,
+	)
 	return p, err
 }
 
-func (s *Store) UpdateProvider(id, name, baseURL string, apiKey *string) (*model.Provider, error) {
+func (s *Store) UpdateProvider(id, name, baseURL, modelsEndpoint string, apiKey *string) (*model.Provider, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if apiKey != nil {
-		_, err := s.db.Exec(`UPDATE providers SET name = ?, base_url = ?, api_key = ? WHERE id = ?`, name, baseURL, *apiKey, id)
+		_, err := s.db.Exec(
+			`UPDATE providers SET name = ?, base_url = ?, models_endpoint = ?, api_key = ? WHERE id = ?`,
+			name, baseURL, modelsEndpoint, *apiKey, id,
+		)
 		if err != nil {
 			return nil, err
 		}
 	} else {
-		_, err := s.db.Exec(`UPDATE providers SET name = ?, base_url = ? WHERE id = ?`, name, baseURL, id)
+		_, err := s.db.Exec(
+			`UPDATE providers SET name = ?, base_url = ?, models_endpoint = ? WHERE id = ?`,
+			name, baseURL, modelsEndpoint, id,
+		)
 		if err != nil {
 			return nil, err
 		}

@@ -22,6 +22,17 @@ func (s *Server) discoverProviderModels(w http.ResponseWriter, r *http.Request) 
 	adapter := strings.TrimSpace(strVal(body["adapter"]))
 	providerID := strings.TrimSpace(strVal(body["providerId"]))
 	useStoredKey := boolVal(body["useStoredKey"])
+	modelsEndpoint := ""
+	modelsEndpointProvided := false
+	if raw, present := body["modelsEndpoint"]; present {
+		parsed, err := discovery.NormalizeModelsEndpoint(strVal(raw))
+		if err != nil {
+			writeJSON(w, 400, map[string]string{"error": err.Error()})
+			return
+		}
+		modelsEndpoint = parsed
+		modelsEndpointProvided = true
+	}
 
 	if providerID != "" {
 		provider, err := s.store.GetProvider(providerID)
@@ -34,6 +45,9 @@ func (s *Server) discoverProviderModels(w http.ResponseWriter, r *http.Request) 
 		}
 		if useStoredKey && apiKey == "" {
 			apiKey = provider.APIKey
+		}
+		if !modelsEndpointProvided {
+			modelsEndpoint = provider.ModelsEndpoint
 		}
 	}
 	if !isHTTPURL(baseURL) {
@@ -49,9 +63,10 @@ func (s *Server) discoverProviderModels(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	result := discovery.Discover(r.Context(), discovery.Request{
-		BaseURL: strings.TrimRight(baseURL, "/"),
-		APIKey:  apiKey,
-		Adapter: adapter,
+		BaseURL:        strings.TrimRight(baseURL, "/"),
+		APIKey:         apiKey,
+		Adapter:        adapter,
+		ModelsEndpoint: modelsEndpoint,
 	})
 	w.Header().Set("Cache-Control", "no-store")
 	writeJSON(w, 200, result)

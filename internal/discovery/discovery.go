@@ -29,9 +29,10 @@ type Model struct {
 // Request describes one discovery call. Adapter may be empty or "auto" to
 // auto-detect the endpoint format.
 type Request struct {
-	BaseURL string
-	APIKey  string
-	Adapter string
+	BaseURL        string
+	APIKey         string
+	Adapter        string
+	ModelsEndpoint string
 }
 
 // Result is the outcome of a discovery call. Supported is false when the
@@ -155,7 +156,7 @@ func Discover(ctx context.Context, req Request) Result {
 }
 
 func discoverAuto(ctx context.Context, client *http.Client, req Request) Result {
-	endpoint, err := openAI.Endpoint(req.BaseURL)
+	endpoint, err := resolveEndpoint(openAI, req)
 	if err != nil {
 		return Result{Models: []Model{}, Error: err.Error()}
 	}
@@ -193,10 +194,11 @@ func discoverAuto(ctx context.Context, client *http.Client, req Request) Result 
 		}
 	}
 
-	if isUnsupportedStatus(fetched.status) {
+	if strings.TrimSpace(req.ModelsEndpoint) == "" && isUnsupportedStatus(fetched.status) {
 		// Some providers expose a non-OpenAI /models endpoint format (for
 		// example Ollama's /api/tags). Try the native adapter when its endpoint
-		// differs from the one already attempted.
+		// differs from the one already attempted. A custom ModelsEndpoint override
+		// is authoritative and is not replaced by a fallback.
 		altEndpoint, altErr := ollama.Endpoint(req.BaseURL)
 		if altErr == nil && altEndpoint != endpoint {
 			alt := fetch(ctx, client, altEndpoint, ollama.Headers(req.APIKey))
@@ -229,7 +231,7 @@ func discoverAuto(ctx context.Context, client *http.Client, req Request) Result 
 }
 
 func queryAdapter(ctx context.Context, client *http.Client, adapter Adapter, req Request) (Result, bool) {
-	endpoint, err := adapter.Endpoint(req.BaseURL)
+	endpoint, err := resolveEndpoint(adapter, req)
 	if err != nil {
 		return Result{Models: []Model{}, Error: err.Error()}, false
 	}
@@ -355,6 +357,72 @@ func endpointURL(baseURL, suffix string) (string, error) {
 	parsed.Path = path
 	parsed.RawPath = ""
 	return parsed.String(), nil
+}
+
+// NormalizeModelsEndpoint validates an optional provider-specific models
+// endpoint override. It may be a full http(s) URL or a path relative to the
+// provider Base URL.
+func NormalizeModelsEndpoint(value string) (string, error) {
+	value = strings.TrimSpace(value)
+	if value == "" {
+		return "", nil
+	}
+	if len(value) > 500 || strings.ContainsRune(value, 0) {
+		return "", errors.New("modelsEndpoint must be 500 characters or fewer")
+	}
+	lower := strings.ToLower(value)
+	if strings.HasPrefix(lower, "http://") || strings.HasPrefix(lower, "https://") {
+		if _, err := validateBaseURL(value); err != nil {
+			return "", errors.New("modelsEndpoint must be a valid http(s) URL or path")
+		}
+		return value, nil
+	}
+	if strings.Contains(value, "://") || strings.HasPrefix(value, "//") {
+		return "", errors.New("modelsEndpoint must use http:// or https:// or be a path")
+	}
+	if strings.ContainsAny(value, " \t\r\n") || strings.ContainsRune(value, '#') {
+		return "", errors.New("modelsEndpoint must not contain whitespace or fragments")
+	}
+	return value, nil
+}
+
+func resolveEndpoint(adapter Adapter, req Request) (string, error) {
+	override := strings.TrimSpace(req.ModelsEndpoint)
+	if override == "" {
+		return adapter.Endpoint(req.BaseURL)
+	}
+	return resolveCustomEndpoint(req.BaseURL, override)
+}
+
+func resolveCustomEndpoint(baseURL, override string) (string, error) {
+	normalized, err := NormalizeModelsEndpoint(override)
+	if err != nil {
+		return "", err
+	}
+	if normalized == "" {
+		return "", errors.New("modelsEndpoint must not be empty")
+	}
+	lower := strings.ToLower(normalized)
+	if strings.HasPrefix(lower, "http://") || strings.HasPrefix(lower, "https://") {
+		return normalized, nil
+	}
+	base, err := validateBaseURL(baseURL)
+	if err != nil {
+		return "", err
+	}
+	rel, err := url.Parse(normalized)
+	if err != nil || rel.Path == "" {
+		return "", errors.New("modelsEndpoint must be a valid http(s) URL or path")
+	}
+	if strings.HasPrefix(normalized, "/") {
+		base.Path = rel.Path
+	} else {
+		base.Path = strings.TrimRight(base.Path, "/") + "/" + strings.TrimLeft(rel.Path, "/")
+	}
+	base.RawPath = ""
+	base.RawQuery = rel.RawQuery
+	base.Fragment = ""
+	return base.String(), nil
 }
 
 func ollamaEndpointURL(baseURL string) (string, error) {

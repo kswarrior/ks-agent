@@ -117,23 +117,28 @@ type SubagentRecord struct {
 }
 
 type Provider struct {
-	ID        string `json:"id"`
-	Name      string `json:"name"`
-	BaseURL   string `json:"baseUrl"`
-	APIKey    string `json:"apiKey"`
-	CreatedAt int64  `json:"createdAt"`
+	ID             string `json:"id"`
+	Name           string `json:"name"`
+	BaseURL        string `json:"baseUrl"`
+	APIKey         string `json:"apiKey"`
+	ModelsEndpoint string `json:"modelsEndpoint,omitempty"`
+	CreatedAt      int64  `json:"createdAt"`
 }
 
 type ProviderPublic struct {
-	ID        string `json:"id"`
-	Name      string `json:"name"`
-	BaseURL   string `json:"baseUrl"`
-	HasKey    bool   `json:"hasKey"`
-	CreatedAt int64  `json:"createdAt"`
+	ID             string `json:"id"`
+	Name           string `json:"name"`
+	BaseURL        string `json:"baseUrl"`
+	ModelsEndpoint string `json:"modelsEndpoint"`
+	HasKey         bool   `json:"hasKey"`
+	CreatedAt      int64  `json:"createdAt"`
 }
 
 func (p Provider) Public() ProviderPublic {
-	return ProviderPublic{ID: p.ID, Name: p.Name, BaseURL: p.BaseURL, HasKey: p.APIKey != "", CreatedAt: p.CreatedAt}
+	return ProviderPublic{
+		ID: p.ID, Name: p.Name, BaseURL: p.BaseURL, ModelsEndpoint: p.ModelsEndpoint,
+		HasKey: p.APIKey != "", CreatedAt: p.CreatedAt,
+	}
 }
 
 type ModelEntry struct {

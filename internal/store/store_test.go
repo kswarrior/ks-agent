@@ -225,7 +225,7 @@ func strPtr(value string) *string { return &value }
 
 func TestProvidersModelsAndKnowledge(t *testing.T) {
 	st := testStore(t)
-	provider, err := st.CreateProvider("mock", "http://127.0.0.1:1/v1", "secret")
+	provider, err := st.CreateProvider("mock", "http://127.0.0.1:1/v1", "secret", "")
 	if err != nil {
 		t.Fatal(err)
 	}
