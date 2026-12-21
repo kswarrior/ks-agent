@@ -923,12 +923,20 @@ func (m *Manager) toolSelectRadio(ctx context.Context, args map[string]any, _ To
 	if err := m.verificationGuard(t); err != nil {
 		return nil, err
 	}
-	spec := targetSpec(args)
+	// Only element locators belong in the resolve target; name/value/label
+	// drive the radio-group lookup below and must not be treated as a locator
+	// (otherwise __ks.resolve would match the first radio of the group).
+	elemSpec := map[string]any{}
+	for _, key := range []string{"selector", "index", "text", "exact", "role", "x", "y"} {
+		if v, ok := args[key]; ok {
+			elemSpec[key] = v
+		}
+	}
 	name := argString(args, "name")
 	value := argString(args, "value")
 	label := argString(args, "label")
-	if len(spec) == 0 && name == "" {
-		return nil, errors.New("provide a radio target (selector/text/role/label) or a radio name")
+	if len(elemSpec) == 0 && name == "" {
+		return nil, errors.New("provide a radio target (selector/text/role) or a radio group name")
 	}
 	body := `
 let el = null;
