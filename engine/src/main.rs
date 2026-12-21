@@ -224,7 +224,28 @@ async fn llm_complete(params: Value) -> Result<String, String> {
     let model_id = util::s(&model, "modelId");
     let system = util::s(&params, "system");
     let user = util::s(&params, "user");
-    llm::complete(&base_url, &api_key, &model_id, &system, &user).await
+    let content = params.get("content").and_then(Value::as_array);
+    let vision = model
+        .get("vision")
+        .and_then(Value::as_bool)
+        .or_else(|| params.get("vision").and_then(Value::as_bool))
+        .unwrap_or(false);
+    let audio = model
+        .get("audio")
+        .and_then(Value::as_bool)
+        .or_else(|| params.get("audio").and_then(Value::as_bool))
+        .unwrap_or(false);
+    llm::complete(
+        &base_url,
+        &api_key,
+        &model_id,
+        &system,
+        &user,
+        content.map(Vec::as_slice),
+        vision,
+        audio,
+    )
+    .await
 }
 
 #[allow(dead_code)]

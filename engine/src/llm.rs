@@ -568,19 +568,127 @@ fn apply_delta(
     }
 }
 
+/// Validates OpenAI-style multimodal content parts and enforces the explicit
+/// vision/audio capability flags of the selected model.
+pub fn validate_multimodal_content(
+    content: &[Value],
+    model: &str,
+    vision: bool,
+    audio: bool,
+) -> Result<(), String> {
+    if content.is_empty() {
+        return Err("multimodal content must include at least one part".to_string());
+    }
+    let mut has_payload = false;
+    for (index, part) in content.iter().enumerate() {
+        let part_type = part.get("type").and_then(Value::as_str).unwrap_or("");
+        match part_type {
+            "text" => {
+                let Some(text) = part.get("text").and_then(Value::as_str) else {
+                    return Err(format!(
+                        "content[{index}] text part requires a string text field"
+                    ));
+                };
+                if !text.trim().is_empty() {
+                    has_payload = true;
+                }
+            }
+            "image_url" => {
+                if !vision {
+                    return Err(format!(
+                        "the current model {model} does not have vision (image input) enabled. Switch to a vision-capable model, or edit the model in Settings → Providers and enable Vision, then retry. No visual details were guessed."
+                    ));
+                }
+                let url = part
+                    .get("image_url")
+                    .and_then(|value| value.get("url"))
+                    .and_then(Value::as_str)
+                    .unwrap_or("");
+                if url.is_empty()
+                    || !(url.starts_with("data:image/")
+                        || url.starts_with("http://")
+                        || url.starts_with("https://"))
+                {
+                    return Err(format!(
+                        "content[{index}] image_url must contain a data:image/... or http(s) URL"
+                    ));
+                }
+                has_payload = true;
+            }
+            "input_audio" => {
+                if !audio {
+                    return Err(format!(
+                        "the current model {model} does not have audio input enabled. Switch to an audio-capable model, or edit the model in Settings → Providers and enable Audio, or retry without audio. No audio content was guessed."
+                    ));
+                }
+                let data = part
+                    .get("input_audio")
+                    .and_then(|value| value.get("data"))
+                    .and_then(Value::as_str)
+                    .unwrap_or("");
+                if data.is_empty() {
+                    return Err(format!(
+                        "content[{index}] input_audio requires non-empty base64 data"
+                    ));
+                }
+                has_payload = true;
+            }
+            other => {
+                return Err(format!(
+                    "unsupported content part type at content[{index}]: {other:?}"
+                ));
+            }
+        }
+    }
+    if !has_payload {
+        return Err(
+            "multimodal content must include a non-empty text, image_url or input_audio part"
+                .to_string(),
+        );
+    }
+    Ok(())
+}
+
+fn response_text(content: Option<&Value>) -> String {
+    match content {
+        Some(Value::String(text)) => text.clone(),
+        Some(Value::Array(parts)) => parts
+            .iter()
+            .filter_map(|part| {
+                if part.get("type").and_then(Value::as_str) == Some("text") {
+                    part.get("text").and_then(Value::as_str)
+                } else {
+                    part.as_str()
+                }
+            })
+            .collect::<Vec<_>>()
+            .join(""),
+        _ => String::new(),
+    }
+}
+
 pub async fn complete(
     base_url: &str,
     api_key: &str,
     model: &str,
     system: &str,
     user: &str,
+    content: Option<&[Value]>,
+    vision: bool,
+    audio: bool,
 ) -> Result<String, String> {
+    let user_content = if let Some(parts) = content {
+        validate_multimodal_content(parts, model, vision, audio)?;
+        Value::Array(parts.to_vec())
+    } else {
+        Value::String(user.to_string())
+    };
     let client = reqwest::Client::new();
     let body = json!({
         "model": model,
         "messages": [
             {"role": "system", "content": system},
-            {"role": "user", "content": user}
+            {"role": "user", "content": user_content}
         ],
         "stream": false,
         "temperature": 0.2
@@ -610,22 +718,68 @@ pub async fn complete(
     if let Some(error) = parsed.get("error") {
         return Err(serde_json::to_string(error).unwrap_or_default());
     }
-    let content = parsed
-        .get("choices")
-        .and_then(Value::as_array)
-        .and_then(|list| list.first())
-        .and_then(|choice| choice.get("message"))
-        .and_then(|message| message.get("content"))
-        .and_then(Value::as_str)
-        .unwrap_or("")
-        .to_string();
-    if content.trim().is_empty() {
+    let is_multimodal = content.is_some();
+    let reply = response_text(
+        parsed
+            .get("choices")
+            .and_then(Value::as_array)
+            .and_then(|list| list.first())
+            .and_then(|choice| choice.get("message"))
+            .and_then(|message| message.get("content")),
+    );
+    if reply.trim().is_empty() {
+        if is_multimodal {
+            return Err("Model returned an empty response".to_string());
+        }
         return Err("Summary response was empty".to_string());
     }
-    Ok(content)
+    Ok(reply)
 }
 
 #[allow(dead_code)]
 pub fn truncate_stdout(text: &str, limit: usize) -> String {
     util::truncate(text, limit)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn validates_multimodal_parts_and_capabilities() {
+        let text = json!({"type": "text", "text": "Hello"});
+        assert!(validate_multimodal_content(&[text.clone()], "m", false, false).is_ok());
+
+        let image = json!({
+            "type": "image_url",
+            "image_url": {"url": "data:image/png;base64,AAAA"}
+        });
+        let err = validate_multimodal_content(&[text.clone(), image.clone()], "text-only", false, false)
+            .unwrap_err();
+        assert!(err.contains("vision (image input)"), "{err}");
+        assert!(validate_multimodal_content(&[text.clone(), image], "vision-model", true, false).is_ok());
+
+        let audio = json!({
+            "type": "input_audio",
+            "input_audio": {"data": "AAAA", "format": "wav"}
+        });
+        let err = validate_multimodal_content(&[text.clone(), audio.clone()], "no-audio", true, false)
+            .unwrap_err();
+        assert!(err.contains("audio input"), "{err}");
+        assert!(validate_multimodal_content(&[text, audio], "audio-model", true, true).is_ok());
+
+        assert!(validate_multimodal_content(&[json!({"type": "text", "text": "  "})], "m", false, false).is_err());
+        assert!(validate_multimodal_content(&[], "m", true, true).is_err());
+        assert!(validate_multimodal_content(&[json!({"type": "unknown"})], "m", true, true).is_err());
+    }
+
+    #[test]
+    fn extracts_text_from_structured_response_content() {
+        let parts = json!([
+            {"type": "text", "text": "hello "},
+            {"type": "text", "text": "world"}
+        ]);
+        assert_eq!(response_text(Some(&parts)), "hello world");
+        assert_eq!(response_text(Some(&json!("plain"))), "plain");
+    }
 }
