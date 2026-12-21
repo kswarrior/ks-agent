@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"ks-agent/internal/config"
+	"ks-agent/internal/model"
 )
 
 // TestExtensionHelperProcess is not a real test: hosts spawn this same test
@@ -109,6 +110,9 @@ func runHelperExtension() {
 			case "rpc_error":
 				fail("rpc says no")
 			case "slow":
+				if extDir != "" {
+					_ = os.WriteFile(filepath.Join(extDir, "slow.started"), []byte(name), 0o644)
+				}
 				time.Sleep(1500 * time.Millisecond)
 				reply(map[string]any{"content": "late"})
 			case "crash":
@@ -545,24 +549,6 @@ func TestCallToolIsolationLifecycleAndHooks(t *testing.T) {
 		t.Fatalf("hook data = %#v", hooks[0]["data"])
 	}
 
-	// Tool timeouts are enforced per manifest.
-	started := time.Now()
-	timeout := h.CallTool(context.Background(), "ext_mock_slow", nil, projectDir)
-	if timeout.OK || timeout.Output != "Extension mock failed: Extension request timed out after 1s (tools/call)" {
-		t.Fatalf("timeout result = %#v", timeout)
-	}
-	if elapsed := time.Since(started); elapsed < 900*time.Millisecond || elapsed > 4*time.Second {
-		t.Fatalf("timeout elapsed = %v", elapsed)
-	}
-
-	// Context cancellation aborts a pending call without killing the host.
-	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
-	cancelled := h.CallTool(ctx, "ext_mock_slow", nil, projectDir)
-	cancel()
-	if cancelled.OK || !strings.Contains(cancelled.Output, "context deadline exceeded") {
-		t.Fatalf("cancelled result = %#v", cancelled)
-	}
-
 	// If the process crashes, pending calls fail and the entry returns to
 	// stopped so the next call can respawn it.
 	crashed := h.CallTool(context.Background(), "ext_mock_crash", nil, projectDir)
@@ -605,6 +591,17 @@ func TestCallToolIsolationLifecycleAndHooks(t *testing.T) {
 	}
 	if res := h.CallTool(context.Background(), "ext_later_echo", map[string]any{"value": "after"}, projectDir); !res.OK || res.Output != fmt.Sprintf("echo:after@%s", projectDir) {
 		t.Fatalf("later call = %#v", res)
+	}
+
+	// Tool timeouts are enforced per manifest. Keep this last because the
+	// helper handles requests sequentially and sleeps past the timeout.
+	started := time.Now()
+	timeout := h.CallTool(context.Background(), "ext_mock_slow", nil, projectDir)
+	if timeout.OK || timeout.Output != "Extension mock failed: Extension request timed out after 1s (tools/call)" {
+		t.Fatalf("timeout result = %#v", timeout)
+	}
+	if elapsed := time.Since(started); elapsed < 900*time.Millisecond || elapsed > 4*time.Second {
+		t.Fatalf("timeout elapsed = %v", elapsed)
 	}
 }
 
@@ -725,6 +722,25 @@ func TestProjectPathGuardRunsBeforeSpawn(t *testing.T) {
 	}
 }
 
+func TestCallToolContextCancellation(t *testing.T) {
+	cfg := testConfig(t)
+	writeExtensionJSON(t, cfg.ExtensionsDir, "mock", mockManifest(t, "mock", []any{
+		map[string]any{"name": "slow", "description": "Slow"},
+	}, nil, 5000))
+	h := New(cfg)
+	t.Cleanup(h.StopAll)
+	projectDir := filepath.Join(cfg.Workspace, "demo")
+	if err := os.MkdirAll(projectDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+	defer cancel()
+	cancelled := h.CallTool(ctx, "ext_mock_slow", nil, projectDir)
+	if cancelled.OK || !strings.Contains(cancelled.Output, "context deadline exceeded") {
+		t.Fatalf("cancelled result = %#v", cancelled)
+	}
+}
+
 func TestStopAllRejectsPendingCall(t *testing.T) {
 	cfg := testConfig(t)
 	writeExtensionJSON(t, cfg.ExtensionsDir, "mock", mockManifest(t, "mock", []any{
@@ -736,15 +752,34 @@ func TestStopAllRejectsPendingCall(t *testing.T) {
 	if err := os.MkdirAll(projectDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	// Start the process first so the pending request is definitely writing to
-	// a live child when StopAll runs.
-	if res := h.CallTool(context.Background(), "ext_mock_slow", nil, projectDir); res.OK {
-		t.Fatalf("unexpected slow success: %#v", res)
+	results := make(chan model.ToolResult, 1)
+	go func() {
+		results <- h.CallTool(context.Background(), "ext_mock_slow", nil, projectDir)
+	}()
+	marker := filepath.Join(cfg.ExtensionsDir, "mock", "slow.started")
+	deadline := time.Now().Add(3 * time.Second)
+	for {
+		if _, err := os.Stat(marker); err == nil {
+			break
+		}
+		if time.Now().After(deadline) {
+			h.StopAll()
+			t.Fatal("slow tool did not start")
+		}
+		time.Sleep(10 * time.Millisecond)
 	}
-	// That call timed out? No: manifest timeout is 5s and helper sleeps 1.5s,
-	// so the call above would have succeeded slowly; this assertion guards the
-	// fixture instead.
-	if false {
-		_ = t
+	h.StopAll()
+	select {
+	case res := <-results:
+		if res.OK || res.Output != "Extension mock failed: Extension stopped" {
+			t.Fatalf("pending call result = %#v", res)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("pending call was not rejected by StopAll")
+	}
+	for _, item := range h.List() {
+		if item.Name == "mock" && item.Status != "stopped" {
+			t.Fatalf("mock should be stopped after StopAll: %#v", item)
+		}
 	}
 }
