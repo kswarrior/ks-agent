@@ -295,8 +295,11 @@ func fetch(ctx context.Context, client *http.Client, endpoint string, headers ht
 		if response != nil && response.Body != nil {
 			response.Body.Close()
 		}
-		if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {
+		if errors.Is(err, context.DeadlineExceeded) {
 			return fetchResult{networkErr: errors.New("Model discovery timed out. Check the Base URL and network connection.")}
+		}
+		if errors.Is(err, context.Canceled) {
+			return fetchResult{networkErr: errors.New("Model discovery was canceled.")}
 		}
 		return fetchResult{networkErr: fmt.Errorf("Could not reach provider: %w", err)}
 	}
@@ -402,7 +405,7 @@ func parseOpenAIResponse(body []byte) ([]Model, error) {
 func parseOllamaResponse(body []byte) ([]Model, error) {
 	root, ok := decodeJSONMap(body)
 	if !ok {
-		return parseListResponse(body)
+		return nil, ErrUnsupportedFormat
 	}
 	if raw, exists := root["models"]; exists {
 		items, ok := raw.([]any)
