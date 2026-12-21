@@ -844,8 +844,13 @@ func (h *Host) request(ctx context.Context, running *Running, method string, par
 	}
 	running.mu.Lock()
 	exited := running.exited
+	stopped := running.stopWanted.Load()
+	stdin := running.stdin
 	running.mu.Unlock()
-	if exited {
+	if stopped {
+		return nil, errors.New("Extension stopped")
+	}
+	if exited || stdin == nil {
 		return nil, errors.New("Extension process is not running")
 	}
 	id := h.seq.Add(1)
@@ -856,8 +861,19 @@ func (h *Host) request(ctx context.Context, running *Running, method string, par
 		return nil, err
 	}
 	payload = append(payload, '\n')
-	pending := &pendingRequest{ch: make(chan rpcOutcome, 1)}
 	timeout := time.Duration(timeoutMS) * time.Millisecond
+	pending := &pendingRequest{ch: make(chan rpcOutcome, 1)}
+
+	running.mu.Lock()
+	if running.exited || running.stopWanted.Load() {
+		stopped := running.stopWanted.Load()
+		running.mu.Unlock()
+		if stopped {
+			return nil, errors.New("Extension stopped")
+		}
+		return nil, errors.New("Extension process is not running")
+	}
+	running.pending[id] = pending
 	pending.timer = time.AfterFunc(timeout, func() {
 		running.mu.Lock()
 		current := running.pending[id]
@@ -865,19 +881,16 @@ func (h *Host) request(ctx context.Context, running *Running, method string, par
 			delete(running.pending, id)
 		}
 		running.mu.Unlock()
-		if current == pending {
-			seconds := int(math.Round(float64(timeoutMS) / 1000))
-			pending.ch <- rpcOutcome{err: fmt.Errorf("Extension request timed out after %ds (%s)", seconds, method)}
+		if current != pending {
+			return
 		}
+		if running.stopWanted.Load() {
+			pending.ch <- rpcOutcome{err: errors.New("Extension stopped")}
+			return
+		}
+		seconds := int(math.Round(float64(timeoutMS) / 1000))
+		pending.ch <- rpcOutcome{err: fmt.Errorf("Extension request timed out after %ds (%s)", seconds, method)}
 	})
-	running.mu.Lock()
-	if running.exited {
-		running.mu.Unlock()
-		pending.timer.Stop()
-		return nil, errors.New("Extension process is not running")
-	}
-	running.pending[id] = pending
-	stdin := running.stdin
 	running.mu.Unlock()
 
 	removePending := func() {
@@ -889,28 +902,9 @@ func (h *Host) request(ctx context.Context, running *Running, method string, par
 		pending.timer.Stop()
 	}
 
-	writeDeadline := time.Now().Add(timeout)
-	if deadline, ok := ctx.Deadline(); ok && deadline.Before(writeDeadline) {
-		writeDeadline = deadline
-	}
-	stopWriteWatch := context.AfterFunc(ctx, func() {
-		_ = stdin.SetWriteDeadline(time.Now())
-	})
-	running.writeMu.Lock()
-	_ = stdin.SetWriteDeadline(writeDeadline)
-	_, writeErr := stdin.Write(payload)
-	running.writeMu.Unlock()
-	stopWriteWatch()
-	if writeErr != nil {
+	if err := writeRequest(ctx, running, stdin, payload, timeout, timeoutMS, method); err != nil {
 		removePending()
-		if err := ctx.Err(); err != nil {
-			return nil, err
-		}
-		if errors.Is(writeErr, os.ErrDeadlineExceeded) {
-			seconds := int(math.Round(float64(timeoutMS) / 1000))
-			return nil, fmt.Errorf("Extension request timed out after %ds (%s)", seconds, method)
-		}
-		return nil, writeErr
+		return nil, err
 	}
 
 	select {
@@ -920,4 +914,54 @@ func (h *Host) request(ctx context.Context, running *Running, method string, par
 		removePending()
 		return nil, ctx.Err()
 	}
+}
+
+// writeRequest writes one JSON-RPC line without letting a child that stops
+// reading stdin block past the request timeout or context cancellation.
+func writeRequest(ctx context.Context, running *Running, stdin *os.File, payload []byte, timeout time.Duration, timeoutMS int, method string) error {
+	writeDeadline := time.Now().Add(timeout)
+	if deadline, ok := ctx.Deadline(); ok && deadline.Before(writeDeadline) {
+		writeDeadline = deadline
+	}
+	running.writeMu.Lock()
+	defer running.writeMu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	running.writeStateMu.Lock()
+	running.writing = true
+	if err := ctx.Err(); err != nil {
+		running.writing = false
+		running.writeStateMu.Unlock()
+		return err
+	}
+	_ = stdin.SetWriteDeadline(writeDeadline)
+	running.writeStateMu.Unlock()
+
+	stopWatch := context.AfterFunc(ctx, func() {
+		running.writeStateMu.Lock()
+		if running.writing {
+			_ = stdin.SetWriteDeadline(time.Now())
+		}
+		running.writeStateMu.Unlock()
+	})
+	_, writeErr := stdin.Write(payload)
+	running.writeStateMu.Lock()
+	running.writing = false
+	running.writeStateMu.Unlock()
+	stopWatch()
+	if writeErr == nil {
+		return nil
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if running.stopWanted.Load() {
+		return errors.New("Extension stopped")
+	}
+	if errors.Is(writeErr, os.ErrDeadlineExceeded) {
+		seconds := int(math.Round(float64(timeoutMS) / 1000))
+		return fmt.Errorf("Extension request timed out after %ds (%s)", seconds, method)
+	}
+	return writeErr
 }

@@ -88,18 +88,18 @@ func runHelperExtension() {
 			case "info":
 				wd, _ := os.Getwd()
 				info := map[string]any{
-					"name":              name,
-					"extension":         os.Getenv("KS_EXTENSION"),
-					"extensionDir":      os.Getenv("KS_EXTENSION_DIR"),
-					"home":              os.Getenv("HOME"),
-					"cwd":               wd,
-					"nodeEnv":           os.Getenv("NODE_ENV"),
-					"lang":              os.Getenv("LANG"),
-					"hasPath":           os.Getenv("PATH") != "",
-					"secret":            os.Getenv("SECRET_API_KEY"),
-					"providerKey":       os.Getenv("OPENAI_API_KEY"),
-					"projectPath":       projectPath,
-					"args":              args,
+					"name":         name,
+					"extension":    os.Getenv("KS_EXTENSION"),
+					"extensionDir": os.Getenv("KS_EXTENSION_DIR"),
+					"home":         os.Getenv("HOME"),
+					"cwd":          wd,
+					"nodeEnv":      os.Getenv("NODE_ENV"),
+					"lang":         os.Getenv("LANG"),
+					"hasPath":      os.Getenv("PATH") != "",
+					"secret":       os.Getenv("SECRET_API_KEY"),
+					"providerKey":  os.Getenv("OPENAI_API_KEY"),
+					"projectPath":  projectPath,
+					"args":         args,
 				}
 				data, _ := json.Marshal(info)
 				reply(map[string]any{"content": []any{map[string]any{"type": "text", "text": string(data)}}})
@@ -118,7 +118,7 @@ func runHelperExtension() {
 			case "crash":
 				os.Exit(2)
 			case "big":
-				reply(map[string]any{"content": strings.Repeat("x", 60_000)})
+				reply(map[string]any{"content": strings.Repeat("x", 120_000)})
 			case "auto":
 				reply(map[string]any{"content": fmt.Sprintf("auto:%v@%s", args["value"], projectPath)})
 			case "fresh":
@@ -348,6 +348,10 @@ func TestDiscoveryListAndToolDefs(t *testing.T) {
 		t.Fatal(err)
 	}
 	writeExtensionJSON(t, extDir, "invalid", map[string]any{"name": "Bad Name", "command": "x"})
+	writeExtensionJSON(t, extDir, "badhook", map[string]any{"name": "badhook", "command": []any{}, "hooks": []any{"badhook.only"}})
+	if err := os.MkdirAll(filepath.Join(extDir, "dir-manifest", "extension.json"), 0o755); err != nil {
+		t.Fatal(err)
+	}
 	writeExtensionJSON(t, extDir, "mock", mockManifest(t, "mock", []any{
 		map[string]any{"name": "echo", "description": "Echo", "parameters": map[string]any{"type": "object"}},
 		map[string]any{"name": "do.thing", "description": "Dotted"},
@@ -367,11 +371,11 @@ func TestDiscoveryListAndToolDefs(t *testing.T) {
 		}
 		byName[item.Name] = m
 	}
-	wantNames := []string{"broken", "invalid", "mock"}
+	wantNames := []string{"badhook", "broken", "dir-manifest", "invalid", "mock"}
 	if !slices.Equal(names, wantNames) {
 		t.Fatalf("extension names = %v, want %v", names, wantNames)
 	}
-	for _, bad := range []string{"broken", "invalid"} {
+	for _, bad := range []string{"badhook", "broken", "dir-manifest", "invalid"} {
 		if byName[bad]["status"] != "error" || byName[bad]["error"] == "" {
 			t.Fatalf("%s entry = %#v", bad, byName[bad])
 		}
@@ -409,6 +413,12 @@ func TestDiscoveryListAndToolDefs(t *testing.T) {
 	}
 	if _, _, ok := h.FindTool("ext_broken_echo"); ok {
 		t.Fatal("invalid extension should not expose tools")
+	}
+	h.RunHook(context.Background(), "badhook.only", cfg.Workspace, nil)
+	for _, item := range h.List() {
+		if item.Name == "badhook" && item.Status != "error" {
+			t.Fatalf("invalid extension hook should be skipped: %#v", item)
+		}
 	}
 
 	// When ExtensionsDir is empty (hand-built configs), fall back to
@@ -687,11 +697,11 @@ func TestProjectPathGuardRunsBeforeSpawn(t *testing.T) {
 	cfg := testConfig(t)
 	extDir := cfg.ExtensionsDir
 	writeExtensionJSON(t, extDir, "guard", map[string]any{
-		"name":    "guard",
-		"command": filepath.Join(cfg.Root, "missing-extension-binary"),
+		"name":      "guard",
+		"command":   filepath.Join(cfg.Root, "missing-extension-binary"),
 		"timeoutMs": 1000,
-		"tools":   []any{map[string]any{"name": "ping", "description": "Ping"}},
-		"hooks":   []any{"project.open"},
+		"tools":     []any{map[string]any{"name": "ping", "description": "Ping"}},
+		"hooks":     []any{"project.open"},
 	})
 
 	h := New(cfg)
@@ -738,6 +748,52 @@ func TestCallToolContextCancellation(t *testing.T) {
 	cancelled := h.CallTool(ctx, "ext_mock_slow", nil, projectDir)
 	if cancelled.OK || !strings.Contains(cancelled.Output, "context deadline exceeded") {
 		t.Fatalf("cancelled result = %#v", cancelled)
+	}
+}
+
+func TestWriteTimeoutForUnresponsiveExtension(t *testing.T) {
+	cfg := testConfig(t)
+	writeExtensionJSON(t, cfg.ExtensionsDir, "mock", mockManifest(t, "mock", []any{
+		map[string]any{"name": "slow", "description": "Slow"},
+		map[string]any{"name": "echo", "description": "Echo"},
+	}, nil, 1000))
+	h := New(cfg)
+	t.Cleanup(h.StopAll)
+	projectDir := filepath.Join(cfg.Workspace, "demo")
+	if err := os.MkdirAll(projectDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	slowResult := make(chan model.ToolResult, 1)
+	go func() {
+		slowResult <- h.CallTool(context.Background(), "ext_mock_slow", nil, projectDir)
+	}()
+	marker := filepath.Join(cfg.ExtensionsDir, "mock", "slow.started")
+	deadline := time.Now().Add(3 * time.Second)
+	for {
+		if _, err := os.Stat(marker); err == nil {
+			break
+		}
+		if time.Now().After(deadline) {
+			h.StopAll()
+			t.Fatal("slow tool did not start")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	// The child is sleeping inside tools/call and no longer reads stdin. A
+	// large follow-up call must time out instead of blocking on the pipe.
+	started := time.Now()
+	res := h.CallTool(context.Background(), "ext_mock_echo", map[string]any{"value": strings.Repeat("z", 1<<20)}, projectDir)
+	if res.OK || res.Output != "Extension mock failed: Extension request timed out after 1s (tools/call)" {
+		t.Fatalf("blocked write result = %#v", res)
+	}
+	if elapsed := time.Since(started); elapsed < 700*time.Millisecond || elapsed > 4*time.Second {
+		t.Fatalf("blocked write elapsed = %v", elapsed)
+	}
+	h.StopAll()
+	select {
+	case <-slowResult:
+	case <-time.After(2 * time.Second):
+		t.Fatal("slow call was not released by StopAll")
 	}
 }
 
