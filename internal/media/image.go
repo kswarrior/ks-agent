@@ -501,9 +501,15 @@ func imageURLPart(dataURL, detail string) map[string]any {
 }
 
 func imageToDataURL(img image.Image, maxDim int) (string, int, int, error) {
-	const maxPayload = 6 << 20
+	return encodeImageForModel(img, maxDim, 6<<20)
+}
+
+func encodeImageForModel(img image.Image, maxDim int, maxPayload int) (string, int, int, error) {
+	if maxPayload < 128<<10 {
+		maxPayload = 128 << 10
+	}
 	currentDim := maxDim
-	for attempt := 0; attempt < 3; attempt++ {
+	for attempt := 0; attempt < 6; attempt++ {
 		scaled := scaleToBounds(img, currentDim, currentDim)
 		width, height := scaled.Bounds().Dx(), scaled.Bounds().Dy()
 		hasAlpha := imageHasAlpha(scaled)
@@ -519,18 +525,44 @@ func imageToDataURL(img image.Image, maxDim int) (string, int, int, error) {
 				return "", 0, 0, fmt.Errorf("cannot encode image for model input: %w", err)
 			}
 		}
-		if buffer.Len() <= maxPayload || currentDim <= 512 {
-			if buffer.Len() > maxPayload {
-				return "", 0, 0, errors.New("image is too large to send to the model even after resizing")
-			}
+		if buffer.Len() <= maxPayload {
 			return "data:" + mime + ";base64," + base64.StdEncoding.EncodeToString(buffer.Bytes()), width, height, nil
 		}
-		currentDim /= 2
-		if currentDim < 512 {
-			currentDim = 512
+		nextDim := currentDim * 3 / 4
+		if nextDim >= currentDim {
+			nextDim = currentDim - 64
 		}
+		if nextDim < 256 {
+			return "", 0, 0, errors.New("image is too large to send to the model even after resizing")
+		}
+		currentDim = nextDim
 	}
 	return "", 0, 0, errors.New("image is too large to send to the model")
+}
+
+// encodeFramesForModel encodes several frames with a shared payload budget and
+// returns image_url content parts in order.
+func encodeFramesForModel(frames []image.Image, maxDim int, detail string) ([]map[string]any, error) {
+	if len(frames) == 0 {
+		return nil, errors.New("no frames to analyze")
+	}
+	const totalRawBudget = 12 << 20
+	perFrameBudget := totalRawBudget / len(frames)
+	if perFrameBudget > 4<<20 {
+		perFrameBudget = 4 << 20
+	}
+	if perFrameBudget < 256<<10 {
+		perFrameBudget = 256 << 10
+	}
+	parts := make([]map[string]any, 0, len(frames))
+	for _, frame := range frames {
+		dataURL, _, _, err := encodeImageForModel(frame, maxDim, perFrameBudget)
+		if err != nil {
+			return nil, err
+		}
+		parts = append(parts, imageURLPart(dataURL, detail))
+	}
+	return parts, nil
 }
 
 func imageBytesToDataURL(data []byte, mime string) string {
