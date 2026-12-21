@@ -86,6 +86,13 @@ KS_MAX_HISTORY_MESSAGES=0
 KS_PREVIEW_BIND=0.0.0.0
 KS_PROVIDER_RETRIES=3
 KS_PROVIDER_RETRY_DELAY_MS=1000
+KS_BROWSER_BIN=/usr/bin/chromium          # optional explicit Chromium/Chrome executable
+KS_BROWSER_PROFILE_DIR=/data/browser/profile
+KS_BROWSER_HEADLESS=1                     # 0/false for a visible window (human verification)
+KS_BROWSER_IDLE_TIMEOUT_SEC=1800
+KS_BROWSER_DOWNLOAD_DIR=/data/browser/downloads
+KS_BROWSER_UPLOAD_DIRS=/data/uploads      # path-list separated extra approved upload dirs
+KS_BROWSER_NO_SANDBOX=1                   # auto-enabled when running as root on Linux
 ```
 
 Previews are proxied through the agent's own origin at
@@ -105,6 +112,12 @@ enough. `KS_PREVIEW_BIND` controls the optional direct proxy bind address.
 - Builtin tools: file read/write/edit/patch, directory tree, glob, grep, find,
   git (init/status/diff/log/branch/commit/push/pull), shell with path jail,
   webfetch/websearch, plan/task updates, previews, skills, questions, MCP tools
+- AI browser: native Chromium/Chrome control over CDP (no Node browser runtime
+  and no search API keys) with persistent profiles, multi-tab/window support,
+  Google/Bing search + pagination, page reading/summaries, forms, uploads and
+  downloads, screenshots with inline vision analysis, cookies/storage/session
+  save-restore, console/network/dialog inspection, emulation, and human
+  verification handling
 - Provider presets with automatic model discovery (OpenAI-compatible, Ollama,
   and plain model-list adapters), manual Model ID fallback, auto-titled chats,
   message model/duration footer, context meter, and an in-app terminal backed by
@@ -131,6 +144,65 @@ enough. `KS_PREVIEW_BIND` controls the optional direct proxy bind address.
   the project and asks the configured model through the Rust engine, then saves
   a generated project summary. Only enabled and chat-enabled entries are
   injected into the system prompt.
+
+## AI browser
+
+The Go server launches a real Chromium/Chrome process lazily on the first
+`browser_*` tool call and talks to it through the DevTools Protocol over the
+existing WebSocket dependency. No extra browser service, Node runtime or search
+API keys are required. The persistent profile keeps logins and cookies between
+runs, and an idle reaper closes Chromium after `KS_BROWSER_IDLE_TIMEOUT_SEC`
+seconds without browser activity. If no browser is installed, `browser_install`
+can run the platform package manager after explicit user confirmation.
+
+Tool groups (all named `browser_*`):
+
+- Lifecycle: `browser_launch`, `browser_close`, `browser_status`, `browser_install`
+- Navigation: `browser_navigate`, `browser_back`, `browser_forward`,
+  `browser_reload`, `browser_stop`, `browser_scroll`, `browser_wait`,
+  `browser_wait_for`
+- Search: `browser_search` (Google or Bing), `browser_search_google`,
+  `browser_search_bing`, `browser_search_next`, `browser_search_prev`,
+  `browser_open_result`
+- Reading: `browser_snapshot`, `browser_read_page`, `browser_summarize_page`,
+  `browser_get_text`, `browser_get_html`, `browser_get_dom`, `browser_query`,
+  `browser_get_attributes`, `browser_get_page_info`, `browser_find_text`,
+  `browser_evaluate`
+- Interaction/forms: `browser_click`, `browser_double_click`,
+  `browser_right_click`, `browser_hover`, `browser_mouse_move`, `browser_drag`,
+  `browser_type`, `browser_press_key`, `browser_select_option`,
+  `browser_fill_form`, `browser_submit_form`, `browser_upload_file`,
+  `browser_download`, `browser_downloads`
+- Screenshots/vision: `browser_screenshot`, `browser_screenshot_element`,
+  `browser_analyze_screenshot` (requires a Vision-enabled model; screenshots are
+  saved in the project and render inline in chat)
+- Tabs/windows: `browser_tabs`, `browser_tab_new`, `browser_tab_switch`,
+  `browser_tab_close`, `browser_window_new`, `browser_window_resize`
+- Storage/sessions: `browser_cookies_get`, `browser_cookies_set`,
+  `browser_cookies_clear`, `browser_storage_get`, `browser_storage_set`,
+  `browser_session_save`, `browser_session_restore`, `browser_clear_data`
+- Events/emulation: `browser_console`, `browser_errors`, `browser_network`,
+  `browser_dialogs`, `browser_handle_dialog`, `browser_verification_status`,
+  `browser_verification_resume`, `browser_set_viewport`,
+  `browser_set_user_agent`, `browser_emulate_media`, `browser_performance`
+
+Safety and human verification:
+
+- Consequential actions (purchases/payments, deletions, important form
+  submissions, sensitive-field input, clearing cookies/data/storage, browser
+  installation, downloads/uploads outside approved directories) create an
+  interactive confirmation card and pause until the user explicitly approves.
+- Downloads/upload paths are restricted to the project root, download root and
+  `KS_BROWSER_UPLOAD_DIRS` unless the user confirms an outside location.
+- Cookie values, passwords, auth tokens and session secrets are redacted or
+  masked in every tool result. Saved session files are `0600` and stay under the
+  profile config directory by default.
+- CAPTCHA, Cloudflare/access challenges, OTP and login verification are detected
+  and pause automation; the agent never solves or bypasses them. In a headless
+  environment `browser_verification_resume` with `headed=true` restarts Chromium
+  in a visible window, the user completes verification manually, and resumption
+  continues only after `browser_verification_resume` confirms the challenge is
+  gone.
 
 ## Data and backups
 
