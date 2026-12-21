@@ -1293,7 +1293,7 @@ return {
 		var res map[string]any
 		if err := m.evalScript(ctx, t, map[string]any{"locator": item.locator, "values": values}, fillBody, &res); err != nil {
 			if i == 0 {
-				return nil, fmt.Errorf("fields[0]: %w", i, err)
+				return nil, fmt.Errorf("fields[%d]: %w", i, err)
 			}
 			return nil, fmt.Errorf("fields[%d]: %w (previous %d field(s) were filled)", i, err, i)
 		}

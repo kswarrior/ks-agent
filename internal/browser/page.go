@@ -970,9 +970,17 @@ const walk = (el, level) => {
   const role = el.getAttribute('role'); if (role) node.role = role;
   if (el.getAttribute('aria-label')) node.ariaLabel = el.getAttribute('aria-label');
   if (args.include_text && ['A','BUTTON','H1','H2','H3','H4','H5','H6','LABEL','SUMMARY','OPTION','INPUT','TEXTAREA','SELECT','P','LI','TD','TH','SPAN'].includes(el.tagName)) {
-    const ownText = el.tagName === 'INPUT' ? (el.getAttribute('aria-label') || el.value || '') : el.innerText;
+    let ownText = '';
+    if (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA') {
+      // Never expose current form values (they may contain passwords, card
+      // numbers or tokens); show only descriptive attributes.
+      ownText = el.getAttribute('aria-label') || el.getAttribute('placeholder') || el.getAttribute('title') || '';
+      if (!ownText && el.labels && el.labels.length) ownText = Array.from(el.labels).map((label) => label.innerText || '').join(' ');
+    } else {
+      ownText = el.innerText;
+    }
     const text = __ks.clean(ownText).slice(0, 140);
-    if (text && !['password'].includes((el.getAttribute('type') || '').toLowerCase())) node.text = text;
+    if (text) node.text = text;
   }
   if (level < maxDepth && el.children && el.children.length) {
     const children = [];

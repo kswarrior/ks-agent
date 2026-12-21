@@ -39,10 +39,16 @@ func sensitiveKey(key string) bool {
 	normalized := strings.ToLower(strings.TrimSpace(key))
 	normalized = strings.ReplaceAll(normalized, "-", "_")
 	switch normalized {
-	case "password", "passwd", "passcode", "pwd", "secret", "token", "access_token", "refresh_token", "id_token", "auth_token", "authorization", "api_key", "apikey", "client_secret", "cookie", "cookies", "set_cookie", "session_secret", "sessionid", "session_id", "private_key", "credit_card", "card_number", "cvv", "cvc", "ssn":
+	case "password", "passwd", "passcode", "pwd", "secret", "token", "access_token", "refresh_token", "id_token", "auth_token", "authorization", "api_key", "apikey", "client_secret", "cookie", "set_cookie", "session_secret", "sessionid", "session_id", "private_key", "credit_card", "card_number", "cvv", "cvc", "ssn":
 		return true
 	}
-	if strings.HasSuffix(normalized, "_password") || strings.HasSuffix(normalized, "_secret") || strings.HasSuffix(normalized, "_token") || strings.HasPrefix(normalized, "password_") {
+	if strings.HasSuffix(normalized, "_password") || strings.HasSuffix(normalized, "_secret") ||
+		strings.HasSuffix(normalized, "_token") || strings.HasPrefix(normalized, "password_") ||
+		strings.HasSuffix(normalized, "password") || strings.HasSuffix(normalized, "secret") ||
+		strings.HasSuffix(normalized, "token") || strings.HasSuffix(normalized, "apikey") ||
+		strings.HasSuffix(normalized, "api_key") || strings.HasSuffix(normalized, "sessionid") ||
+		strings.HasSuffix(normalized, "session_id") || strings.HasPrefix(normalized, "secret_") ||
+		strings.HasPrefix(normalized, "token_") {
 		return true
 	}
 	return false

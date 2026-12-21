@@ -260,16 +260,6 @@ func extractiveSummary(text, focus string, maxChars int, detailed bool) string {
 	for _, idx := range chosen {
 		picked[idx] = true
 	}
-	var parts []string
-	for idx := range picked {
-		if idx >= 0 && idx < len(sentences) {
-			parts = append(parts, sentences[idx])
-		}
-	}
-	// Ensure document order regardless of map iteration.
-	sort.SliceStable(parts, func(i, j int) bool {
-		return false
-	})
 	var ordered []string
 	for idx := 0; idx < len(sentences); idx++ {
 		if picked[idx] {
@@ -278,7 +268,7 @@ func extractiveSummary(text, focus string, maxChars int, detailed bool) string {
 	}
 	summary := strings.Join(ordered, " ")
 	if summary == "" {
-		summary = strings.Join(parts, " ")
+		summary = truncateAtWord(text, maxChars)
 	}
 	return truncateAtWord(summary, maxChars)
 }
