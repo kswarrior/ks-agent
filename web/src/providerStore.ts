@@ -15,6 +15,7 @@ interface StoredProvider {
   id: string
   name: string
   baseUrl: string
+  modelsEndpoint: string
   apiKey: string
   createdAt: number
 }
@@ -67,9 +68,12 @@ function trimBaseUrl(value: string): string {
 }
 
 function readProviders(): StoredProvider[] {
-  return readArray<StoredProvider>(PROVIDERS_KEY).filter(
-    (entry) => entry && typeof entry.id === 'string' && typeof entry.baseUrl === 'string'
-  )
+  return readArray<StoredProvider>(PROVIDERS_KEY)
+    .filter((entry) => entry && typeof entry.id === 'string' && typeof entry.baseUrl === 'string')
+    .map((entry) => ({
+      ...entry,
+      modelsEndpoint: typeof entry.modelsEndpoint === 'string' ? entry.modelsEndpoint : ''
+    }))
 }
 
 function readModels(): ModelEntry[] {
@@ -83,6 +87,7 @@ function providerPublic(provider: StoredProvider): ProviderPublic {
     id: provider.id,
     name: provider.name,
     baseUrl: provider.baseUrl,
+    modelsEndpoint: provider.modelsEndpoint,
     hasKey: Boolean(provider.apiKey),
     createdAt: provider.createdAt
   }
@@ -109,6 +114,7 @@ export async function setBrowserProviderStorage(
           id: provider.id,
           name: provider.name,
           baseUrl: provider.baseUrl,
+          modelsEndpoint: provider.modelsEndpoint ?? '',
           apiKey: '',
           createdAt: provider.createdAt
         }))
@@ -138,11 +144,13 @@ export async function setBrowserProviderStorage(
         if (
           provider.apiKey ||
           existing.name !== provider.name ||
-          trimBaseUrl(existing.baseUrl) !== trimBaseUrl(provider.baseUrl)
+          trimBaseUrl(existing.baseUrl) !== trimBaseUrl(provider.baseUrl) ||
+          (existing.modelsEndpoint ?? '') !== provider.modelsEndpoint
         ) {
           await api.updateProvider(existing.id, {
             name: provider.name,
             baseUrl: provider.baseUrl,
+            modelsEndpoint: provider.modelsEndpoint,
             ...(provider.apiKey ? { apiKey: provider.apiKey } : {})
           })
         }
@@ -150,6 +158,7 @@ export async function setBrowserProviderStorage(
         const created = await api.createProvider({
           name: provider.name,
           baseUrl: provider.baseUrl,
+          modelsEndpoint: provider.modelsEndpoint,
           apiKey: provider.apiKey
         })
         idMap.set(provider.id, created.id)
@@ -181,12 +190,18 @@ export async function listProviders(): Promise<ProviderPublic[]> {
     .map(providerPublic)
 }
 
-export async function createProvider(body: { name: string; baseUrl: string; apiKey: string }): Promise<ProviderPublic> {
+export async function createProvider(body: {
+  name: string
+  baseUrl: string
+  apiKey: string
+  modelsEndpoint?: string
+}): Promise<ProviderPublic> {
   if (!isBrowserProviderStorage()) return api.createProvider(body)
   const provider: StoredProvider = {
     id: newLocalId('provider'),
     name: body.name.trim(),
     baseUrl: trimBaseUrl(body.baseUrl),
+    modelsEndpoint: body.modelsEndpoint?.trim() ?? '',
     apiKey: body.apiKey.trim(),
     createdAt: Date.now()
   }
@@ -196,7 +211,7 @@ export async function createProvider(body: { name: string; baseUrl: string; apiK
 
 export async function updateProvider(
   id: string,
-  body: { name?: string; baseUrl?: string; apiKey?: string }
+  body: { name?: string; baseUrl?: string; apiKey?: string; modelsEndpoint?: string }
 ): Promise<ProviderPublic> {
   if (!isBrowserProviderStorage()) return api.updateProvider(id, body)
   const providers = readProviders()
@@ -207,6 +222,8 @@ export async function updateProvider(
     ...current,
     name: body.name?.trim() || current.name,
     baseUrl: body.baseUrl !== undefined ? trimBaseUrl(body.baseUrl) : current.baseUrl,
+    modelsEndpoint:
+      body.modelsEndpoint !== undefined ? body.modelsEndpoint.trim() : current.modelsEndpoint,
     apiKey: body.apiKey !== undefined ? body.apiKey.trim() : current.apiKey
   }
   providers[index] = updated
@@ -234,6 +251,7 @@ export async function discoverModels(
     apiKey?: string
     useStoredKey?: boolean
     adapter?: string
+    modelsEndpoint?: string
   },
   signal?: AbortSignal
 ): Promise<ProviderDiscoveryResult> {
@@ -241,6 +259,7 @@ export async function discoverModels(
     const body: ProviderDiscoveryRequest = { baseUrl: input.baseUrl.trim() }
     if (input.providerId) body.providerId = input.providerId
     if (input.adapter) body.adapter = input.adapter
+    if (input.modelsEndpoint !== undefined) body.modelsEndpoint = input.modelsEndpoint.trim()
     const apiKey = input.apiKey?.trim() ?? ''
     if (apiKey) body.apiKey = apiKey
     else if (input.providerId && input.useStoredKey) body.useStoredKey = true
@@ -249,14 +268,17 @@ export async function discoverModels(
 
   let baseUrl = input.baseUrl.trim()
   let apiKey = input.apiKey?.trim() ?? ''
+  let modelsEndpoint = input.modelsEndpoint
   if (input.providerId) {
     const stored = readProviders().find((provider) => provider.id === input.providerId)
     if (!baseUrl && stored) baseUrl = trimBaseUrl(stored.baseUrl)
     if (!apiKey && input.useStoredKey && stored) apiKey = stored.apiKey.trim()
+    if (modelsEndpoint === undefined) modelsEndpoint = stored?.modelsEndpoint ?? ''
   }
   const body: ProviderDiscoveryRequest = { baseUrl }
   if (apiKey) body.apiKey = apiKey
   if (input.adapter) body.adapter = input.adapter
+  if (modelsEndpoint && modelsEndpoint.trim()) body.modelsEndpoint = modelsEndpoint.trim()
   return api.discoverProviderModels(body, signal)
 }
 

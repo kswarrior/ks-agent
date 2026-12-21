@@ -28,6 +28,7 @@ type SettingsView =
   | 'provider-picker'
   | 'add-provider'
   | 'edit-provider'
+  | 'discover-models'
   | 'add-model'
   | 'edit-model'
 
@@ -217,6 +218,15 @@ function isValidHttpUrl(value: string): boolean {
   return /^https?:\/\/\S+$/i.test(value.trim())
 }
 
+function isValidModelsEndpoint(value: string): boolean {
+  const trimmed = value.trim()
+  if (!trimmed) return true
+  if (trimmed.length > 500 || /\s/.test(trimmed) || trimmed.includes('#')) return false
+  if (/^https?:\/\//i.test(trimmed)) return true
+  if (/^[a-z][a-z0-9+.-]*:\/\//i.test(trimmed)) return false
+  return !trimmed.startsWith('//')
+}
+
 function deriveProviderName(baseUrl: string): string {
   try {
     const parsed = new URL(baseUrl.trim())
@@ -232,13 +242,16 @@ function discoveryRequestKey(input: {
   apiKey: string
   useStoredKey: boolean
   adapter: string
+  modelsEndpoint: string
 }): string {
+  const modelsEndpoint = input.modelsEndpoint.trim()
   const raw = [
     input.providerId ?? '',
     normalizeBaseUrl(input.baseUrl),
     input.useStoredKey ? 'saved' : 'direct',
     input.apiKey.trim(),
-    input.adapter
+    input.adapter,
+    modelsEndpoint
   ].join('\n')
   let hash = 2166136261
   for (let index = 0; index < raw.length; index += 1) {
@@ -250,6 +263,7 @@ function discoveryRequestKey(input: {
     normalizeBaseUrl(input.baseUrl),
     input.useStoredKey ? 'saved' : 'direct',
     input.adapter,
+    modelsEndpoint,
     (hash >>> 0).toString(16)
   ].join('|')
 }
@@ -268,7 +282,8 @@ function useProviderModelDiscovery({
   baseUrl,
   apiKey,
   useStoredKey,
-  adapter
+  adapter,
+  modelsEndpoint
 }: {
   enabled: boolean
   providerId: string | null
@@ -276,6 +291,7 @@ function useProviderModelDiscovery({
   apiKey: string
   useStoredKey: boolean
   adapter: string
+  modelsEndpoint: string
 }): {
   state: ModelDiscoveryState
   requestKey: string
@@ -285,7 +301,15 @@ function useProviderModelDiscovery({
   const [rawState, setRawState] = useState<ModelDiscoveryState>(() => idleDiscoveryState())
   const [reloadToken, setReloadToken] = useState(0)
   const normalizedBaseUrl = normalizeBaseUrl(baseUrl)
-  const requestKey = discoveryRequestKey({ providerId, baseUrl, apiKey, useStoredKey, adapter })
+  const normalizedModelsEndpoint = modelsEndpoint.trim()
+  const requestKey = discoveryRequestKey({
+    providerId,
+    baseUrl,
+    apiKey,
+    useStoredKey,
+    adapter,
+    modelsEndpoint: normalizedModelsEndpoint
+  })
   const validUrl = isValidHttpUrl(normalizedBaseUrl)
 
   useEffect(() => {
@@ -300,7 +324,14 @@ function useProviderModelDiscovery({
     setRawState(loadingDiscoveryState(requestKey))
     const timer = window.setTimeout(() => {
       void discoverModels(
-        { providerId, baseUrl: normalizedBaseUrl, apiKey, useStoredKey, adapter },
+        {
+          providerId,
+          baseUrl: normalizedBaseUrl,
+          apiKey,
+          useStoredKey,
+          adapter,
+          modelsEndpoint: normalizedModelsEndpoint
+        },
         controller.signal
       )
         .then((result) => {
@@ -354,7 +385,18 @@ function useProviderModelDiscovery({
       window.clearTimeout(timer)
       controller.abort()
     }
-  }, [enabled, validUrl, requestKey, providerId, normalizedBaseUrl, apiKey, useStoredKey, adapter, reloadToken])
+  }, [
+    enabled,
+    validUrl,
+    requestKey,
+    providerId,
+    normalizedBaseUrl,
+    apiKey,
+    useStoredKey,
+    adapter,
+    normalizedModelsEndpoint,
+    reloadToken
+  ])
 
   const state: ModelDiscoveryState =
     !enabled || !validUrl

@@ -367,11 +367,15 @@ export async function pollChatEvents(
 }
 
 export const listProviders = () => req<ProviderPublic[]>('/api/providers')
-export const createProvider = (body: { name: string; baseUrl: string; apiKey: string }) =>
-  req<ProviderPublic>('/api/providers', json('POST', body))
+export const createProvider = (body: {
+  name: string
+  baseUrl: string
+  apiKey: string
+  modelsEndpoint?: string
+}) => req<ProviderPublic>('/api/providers', json('POST', body))
 export const updateProvider = (
   id: string,
-  body: { name?: string; baseUrl?: string; apiKey?: string }
+  body: { name?: string; baseUrl?: string; apiKey?: string; modelsEndpoint?: string }
 ) => req<ProviderPublic>(`/api/providers/${encodeURIComponent(id)}`, json('PATCH', body))
 export const deleteProvider = (id: string) => req<{ ok: true }>(`/api/providers/${id}`, { method: 'DELETE' })
 export const discoverProviderModels = (body: ProviderDiscoveryRequest, signal?: AbortSignal) =>

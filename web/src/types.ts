@@ -104,6 +104,7 @@ export interface ProviderPublic {
   id: string
   name: string
   baseUrl: string
+  modelsEndpoint: string
   hasKey: boolean
   createdAt: number
 }
@@ -129,6 +130,7 @@ export interface ProviderDiscoveryRequest {
   apiKey?: string
   useStoredKey?: boolean
   adapter?: string
+  modelsEndpoint?: string
 }
 
 export interface ProviderDiscoveryResult {
