@@ -77,9 +77,11 @@ func TestExtendedManagementAndNavigation(t *testing.T) {
 	confirm := &confirmRecorder{}
 	opts := ToolOptions{ProjectRoot: project, Confirm: confirm.Confirm}
 
+	// browser_get_info works before launch (like browser_status) and must not
+	// auto-start the browser.
 	info := callTool(t, m, opts, "browser_get_info", nil)
-	if info["running"] != true {
-		t.Fatalf("browser_get_info should launch/report running: %#v", info)
+	if _, ok := info["running"]; !ok {
+		t.Fatalf("browser_get_info missing running: %#v", info)
 	}
 	if _, ok := info["zoom"]; !ok {
 		t.Fatalf("browser_get_info missing zoom: %#v", info)
@@ -90,6 +92,9 @@ func TestExtendedManagementAndNavigation(t *testing.T) {
 		t.Fatalf("set_zoom failed: %#v", zoom)
 	}
 	info2 := callTool(t, m, opts, "browser_get_info", nil)
+	if info2["running"] != true {
+		t.Fatalf("browser should be running after set_zoom: %#v", info2)
+	}
 	if toFloat(info2["zoom"]) != 1.5 {
 		t.Fatalf("zoom not persisted in status: %#v", info2)
 	}
