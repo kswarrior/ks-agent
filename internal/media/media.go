@@ -141,6 +141,19 @@ func (v VisionModel) requireVision() error {
 	return nil
 }
 
+func (v VisionModel) requireAudio() error {
+	if !v.Audio {
+		return fmt.Errorf(
+			"the current model %s does not have audio input enabled. Switch to an audio-capable model, or edit the model in Settings → Providers and enable Audio, or call video_analyze with audio=false. No audio content was guessed.",
+			v.label(),
+		)
+	}
+	if v.Caller == nil {
+		return errors.New("audio analysis is unavailable because this run has no model connection")
+	}
+	return nil
+}
+
 // Handle dispatches one media tool call. root is the project root.
 func Handle(ctx context.Context, root, name string, args map[string]any, vision VisionModel) (string, error) {
 	switch name {
