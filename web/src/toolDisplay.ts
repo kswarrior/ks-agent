@@ -50,6 +50,77 @@ const TOOL_META: Record<string, ToolMeta> = {
   video_preview: { action: 'Video preview', running: 'Building video preview' },
   display_video: { action: 'Show video', running: 'Showing video' },
   video_analyze: { action: 'Analyze video', running: 'Analyzing video' },
+  browser_launch: { action: 'Browser', running: 'Launching browser' },
+  browser_close: { action: 'Close browser', running: 'Closing browser' },
+  browser_status: { action: 'Browser status', running: 'Checking browser' },
+  browser_install: { action: 'Install browser', running: 'Installing browser' },
+  browser_navigate: { action: 'Navigate', running: 'Navigating' },
+  browser_back: { action: 'Back', running: 'Going back' },
+  browser_forward: { action: 'Forward', running: 'Going forward' },
+  browser_reload: { action: 'Reload', running: 'Reloading' },
+  browser_stop: { action: 'Stop', running: 'Stopping load' },
+  browser_scroll: { action: 'Scroll', running: 'Scrolling' },
+  browser_wait: { action: 'Wait', running: 'Waiting' },
+  browser_wait_for: { action: 'Wait for', running: 'Waiting' },
+  browser_search: { action: 'Web search', running: 'Searching' },
+  browser_search_google: { action: 'Google', running: 'Searching Google' },
+  browser_search_bing: { action: 'Bing', running: 'Searching Bing' },
+  browser_search_next: { action: 'Next results', running: 'Loading next results' },
+  browser_search_prev: { action: 'Previous results', running: 'Loading previous results' },
+  browser_open_result: { action: 'Open result', running: 'Opening result' },
+  browser_snapshot: { action: 'Snapshot', running: 'Inspecting page' },
+  browser_read_page: { action: 'Read page', running: 'Reading page' },
+  browser_summarize_page: { action: 'Summarize', running: 'Summarizing page' },
+  browser_get_text: { action: 'Page text', running: 'Reading text' },
+  browser_get_html: { action: 'Page HTML', running: 'Reading HTML' },
+  browser_get_dom: { action: 'Page DOM', running: 'Reading DOM' },
+  browser_query: { action: 'Query', running: 'Querying page' },
+  browser_get_attributes: { action: 'Attributes', running: 'Inspecting element' },
+  browser_get_page_info: { action: 'Page info', running: 'Reading page info' },
+  browser_find_text: { action: 'Find text', running: 'Finding text' },
+  browser_evaluate: { action: 'Evaluate JS', running: 'Running script' },
+  browser_click: { action: 'Click', running: 'Clicking' },
+  browser_double_click: { action: 'Double click', running: 'Double-clicking' },
+  browser_right_click: { action: 'Right click', running: 'Right-clicking' },
+  browser_hover: { action: 'Hover', running: 'Hovering' },
+  browser_mouse_move: { action: 'Mouse move', running: 'Moving mouse' },
+  browser_drag: { action: 'Drag', running: 'Dragging' },
+  browser_type: { action: 'Type', running: 'Typing' },
+  browser_press_key: { action: 'Press key', running: 'Pressing key' },
+  browser_select_option: { action: 'Select option', running: 'Selecting option' },
+  browser_fill_form: { action: 'Fill form', running: 'Filling form' },
+  browser_submit_form: { action: 'Submit form', running: 'Submitting form' },
+  browser_upload_file: { action: 'Upload', running: 'Uploading file' },
+  browser_download: { action: 'Download', running: 'Downloading' },
+  browser_downloads: { action: 'Downloads', running: 'Listing downloads' },
+  browser_screenshot: { action: 'Screenshot', running: 'Taking screenshot' },
+  browser_screenshot_element: { action: 'Element shot', running: 'Capturing element' },
+  browser_analyze_screenshot: { action: 'Analyze screen', running: 'Analyzing screenshot' },
+  browser_tabs: { action: 'Tabs', running: 'Listing tabs' },
+  browser_tab_new: { action: 'New tab', running: 'Opening tab' },
+  browser_tab_switch: { action: 'Switch tab', running: 'Switching tab' },
+  browser_tab_close: { action: 'Close tab', running: 'Closing tab' },
+  browser_window_new: { action: 'New window', running: 'Opening window' },
+  browser_window_resize: { action: 'Resize window', running: 'Resizing window' },
+  browser_cookies_get: { action: 'Cookies', running: 'Reading cookies' },
+  browser_cookies_set: { action: 'Set cookies', running: 'Setting cookies' },
+  browser_cookies_clear: { action: 'Clear cookies', running: 'Clearing cookies' },
+  browser_storage_get: { action: 'Site storage', running: 'Reading storage' },
+  browser_storage_set: { action: 'Set storage', running: 'Writing storage' },
+  browser_session_save: { action: 'Save session', running: 'Saving session' },
+  browser_session_restore: { action: 'Restore session', running: 'Restoring session' },
+  browser_clear_data: { action: 'Clear data', running: 'Clearing data' },
+  browser_console: { action: 'Console', running: 'Reading console' },
+  browser_errors: { action: 'Page errors', running: 'Reading errors' },
+  browser_network: { action: 'Network', running: 'Reading network' },
+  browser_dialogs: { action: 'Dialogs', running: 'Checking dialogs' },
+  browser_handle_dialog: { action: 'Handle dialog', running: 'Handling dialog' },
+  browser_verification_status: { action: 'Verification', running: 'Checking verification' },
+  browser_verification_resume: { action: 'Resume browser', running: 'Resuming after verification' },
+  browser_set_viewport: { action: 'Viewport', running: 'Setting viewport' },
+  browser_set_user_agent: { action: 'User agent', running: 'Setting user agent' },
+  browser_emulate_media: { action: 'Emulate media', running: 'Emulating media' },
+  browser_performance: { action: 'Performance', running: 'Reading performance' },
   'tool result': { action: 'Result', running: 'Working' }
 }
 
@@ -243,6 +314,147 @@ export function describeTool(
         primary: path === '/' || (rootPath && path === trimRoot(rootPath)) ? 'project root' : baseName(path),
         detail: path || displayPath('.', rootPath)
       }
+    case 'browser_navigate':
+      return { primary: argsString(args, 'url') || argsString(args, 'href'), detail: '' }
+    case 'browser_search':
+    case 'browser_search_google':
+    case 'browser_search_bing': {
+      const query = argsString(args, 'query') || argsString(args, 'q')
+      const queries = Array.isArray(args.queries)
+        ? args.queries.filter((value): value is string => typeof value === 'string' && value.trim().length > 0)
+        : []
+      const engine = argsString(args, 'engine') || (name === 'browser_search_bing' ? 'bing' : 'google')
+      return {
+        primary: query || queries.join(' · '),
+        detail: queries.length > 1 ? `${queries.length} queries · ${engine}` : name === 'browser_search' ? engine : ''
+      }
+    }
+    case 'browser_open_result': {
+      const url = argsString(args, 'url') || argsString(args, 'href')
+      if (url) return { primary: url, detail: '' }
+      if (args.index !== undefined) return { primary: `result #${Number(args.index) + 1}`, detail: '' }
+      return { primary: `result #${args.rank === undefined ? 1 : Number(args.rank)}`, detail: '' }
+    }
+    case 'browser_click':
+    case 'browser_double_click':
+    case 'browser_right_click':
+    case 'browser_hover':
+    case 'browser_get_attributes':
+    case 'browser_screenshot_element': {
+      const primary = argsString(args, 'selector') || argsString(args, 'text') || argsString(args, 'label') || argsString(args, 'name') || argsString(args, 'role')
+      if (!primary && args.x !== undefined && args.y !== undefined) return { primary: `(${args.x}, ${args.y})`, detail: '' }
+      return { primary, detail: argsString(args, 'selector') && argsString(args, 'text') ? argsString(args, 'text') : '' }
+    }
+    case 'browser_type': {
+      const target = argsString(args, 'selector') || argsString(args, 'label') || argsString(args, 'placeholder') || argsString(args, 'name') || argsString(args, 'role')
+      const text = argsString(args, 'text') || argsString(args, 'value')
+      return { primary: target || 'focused field', detail: text ? (text.length > 48 ? `${text.slice(0, 48)}…` : text) : '' }
+    }
+    case 'browser_press_key':
+      return { primary: argsString(args, 'key') || argsString(args, 'combo'), detail: '' }
+    case 'browser_select_option': {
+      const target = argsString(args, 'selector') || argsString(args, 'label') || argsString(args, 'name')
+      const value = argsString(args, 'value') || argsString(args, 'option_label') || argsString(args, 'value_label')
+      return { primary: target, detail: value }
+    }
+    case 'browser_fill_form': {
+      const fields = Array.isArray(args.fields) ? args.fields : []
+      if (!fields.length) {
+        const target = argsString(args, 'selector') || argsString(args, 'label') || argsString(args, 'placeholder') || argsString(args, 'name')
+        return { primary: target, detail: argsString(args, 'value') }
+      }
+      const labels = fields
+        .map((entry) => {
+          if (!entry || typeof entry !== 'object') return ''
+          const field = entry as Record<string, unknown>
+          return argsString(field, 'label') || argsString(field, 'name') || argsString(field, 'selector') || argsString(field, 'placeholder')
+        })
+        .filter(Boolean)
+      return { primary: `${fields.length} field${fields.length === 1 ? '' : 's'}`, detail: labels.join(', ') }
+    }
+    case 'browser_submit_form':
+      return { primary: argsString(args, 'form_selector') || argsString(args, 'selector') || 'form', detail: argsString(args, 'button') || argsString(args, 'button_text') }
+    case 'browser_scroll':
+      return { primary: argsString(args, 'direction') || (argsString(args, 'selector') || argsString(args, 'text') ? 'into view' : 'down'), detail: argsString(args, 'selector') || argsString(args, 'text') }
+    case 'browser_find_text':
+      return { primary: argsString(args, 'text') || argsString(args, 'query'), detail: '' }
+    case 'browser_query':
+      return { primary: argsString(args, 'selector') || argsString(args, 'text') || argsString(args, 'role'), detail: argsString(args, 'selector') && argsString(args, 'text') ? argsString(args, 'text') : '' }
+    case 'browser_evaluate': {
+      const expression = argsString(args, 'expression') || argsString(args, 'script')
+      const compact = expression.replace(/\s+/g, ' ')
+      return { primary: compact.length > 80 ? `${compact.slice(0, 80)}…` : compact, detail: '' }
+    }
+    case 'browser_upload_file': {
+      const list = Array.isArray(args.paths)
+        ? args.paths.filter((value): value is string => typeof value === 'string')
+        : Array.isArray(args.files)
+          ? args.files.filter((value): value is string => typeof value === 'string')
+          : [argsString(args, 'path') || argsString(args, 'file')].filter(Boolean)
+      return { primary: list.map((file) => baseName(file)).join(', '), detail: argsString(args, 'selector') || argsString(args, 'label') || argsString(args, 'name') }
+    }
+    case 'browser_download':
+      return {
+        primary: argsString(args, 'url') || argsString(args, 'href') || argsString(args, 'selector') || argsString(args, 'text') || argsString(args, 'filename') || 'download',
+        detail: argsString(args, 'path') || argsString(args, 'filename')
+      }
+    case 'browser_tab_new':
+    case 'browser_window_new':
+      return { primary: argsString(args, 'url') || 'about:blank', detail: '' }
+    case 'browser_tab_switch':
+    case 'browser_tab_close':
+      return { primary: argsString(args, 'tab_id') || (args.index !== undefined ? `tab #${String(args.index)}` : ''), detail: '' }
+    case 'browser_cookies_get':
+    case 'browser_cookies_clear':
+      return { primary: argsString(args, 'url') || argsString(args, 'domain') || argsString(args, 'name') || 'all cookies', detail: '' }
+    case 'browser_cookies_set': {
+      const cookies = Array.isArray(args.cookies) ? args.cookies.length : 1
+      return { primary: argsString(args, 'name') || `${cookies} cookie${cookies === 1 ? '' : 's'}`, detail: argsString(args, 'domain') || argsString(args, 'url') }
+    }
+    case 'browser_storage_get':
+    case 'browser_storage_set':
+      return { primary: argsString(args, 'type') || (args.session ? 'session' : args.local ? 'local' : 'storage'), detail: argsString(args, 'key') || argsString(args, 'prefix') || '' }
+    case 'browser_session_save':
+    case 'browser_session_restore':
+      return { primary: argsString(args, 'name') || argsString(args, 'path') || 'session', detail: '' }
+    case 'browser_clear_data': {
+      const types = Array.isArray(args.types)
+        ? args.types.filter((value): value is string => typeof value === 'string')
+        : [argsString(args, 'type') || 'all']
+      return { primary: types.join(', '), detail: argsString(args, 'origin') || argsString(args, 'url') }
+    }
+    case 'browser_handle_dialog':
+      return { primary: args.accept === false ? 'Dismiss' : 'Accept', detail: argsString(args, 'prompt_text') || argsString(args, 'text') }
+    case 'browser_screenshot':
+      return { primary: argsString(args, 'path') || argsString(args, 'filename') || (args.full_page || args.fullpage ? 'full page' : 'viewport'), detail: argsString(args, 'format') || 'png' }
+    case 'browser_analyze_screenshot': {
+      const prompt = argsString(args, 'prompt') || argsString(args, 'question') || argsString(args, 'focus')
+      const target = argsString(args, 'selector') || argsString(args, 'text') || 'viewport'
+      return { primary: target, detail: prompt.length > 60 ? `${prompt.slice(0, 60)}…` : prompt }
+    }
+    case 'browser_set_viewport':
+      return { primary: args.width !== undefined || args.height !== undefined ? `${args.width ?? '?'}×${args.height ?? '?'}` : 'viewport', detail: args.device_scale_factor !== undefined ? `${String(args.device_scale_factor)}x` : '' }
+    case 'browser_set_user_agent':
+      return { primary: args.reset ? 'Reset to default' : argsString(args, 'user_agent') || argsString(args, 'userAgent') || argsString(args, 'ua') || 'user agent', detail: '' }
+    case 'browser_emulate_media':
+      return { primary: argsString(args, 'media') || 'screen', detail: argsString(args, 'color_scheme') || argsString(args, 'reduced_motion') || '' }
+    case 'browser_wait':
+      return { primary: `${args.ms ?? args.milliseconds ?? 500} ms`, detail: '' }
+    case 'browser_wait_for':
+      return { primary: argsString(args, 'selector') || argsString(args, 'text') || argsString(args, 'url_contains') || argsString(args, 'load_state') || argsString(args, 'function') || 'condition', detail: argsString(args, 'state') || '' }
+    case 'browser_mouse_move':
+      return { primary: `(${args.x ?? 0}, ${args.y ?? 0})`, detail: '' }
+    case 'browser_drag':
+      return {
+        primary: argsString(args, 'from_selector') || argsString(args, 'from_text') || argsString(args, 'selector') || argsString(args, 'text') || `(${args.from_x ?? 0}, ${args.from_y ?? 0})`,
+        detail: argsString(args, 'to_selector') || argsString(args, 'to_text') || argsString(args, 'target_selector') || `(${args.to_x ?? 0}, ${args.to_y ?? 0})`
+      }
+    case 'browser_read_page':
+    case 'browser_summarize_page':
+    case 'browser_get_text':
+    case 'browser_get_html':
+    case 'browser_get_dom':
+      return { primary: argsString(args, 'selector') || 'page', detail: argsString(args, 'focus') || argsString(args, 'question') || '' }
     default:
       if (!path) return { primary: '', detail: '' }
       return { primary: baseName(path), detail: path }
