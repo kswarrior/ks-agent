@@ -109,6 +109,80 @@ var toolNames = []string{
 	"browser_set_user_agent",
 	"browser_emulate_media",
 	"browser_performance",
+	// Extended surface (management, navigation, input, reading, search
+	// aliases, forms, files/visual, tabs/windows, sessions, waits/events).
+	"browser_restart",
+	"browser_get_info",
+	"browser_set_zoom",
+	"browser_wait_for_load",
+	"browser_open",
+	"browser_go_to_url",
+	"browser_get_url",
+	"browser_get_title",
+	"browser_get_history",
+	"browser_move_mouse",
+	"browser_drag_and_drop",
+	"browser_scroll_to_element",
+	"browser_key_combination",
+	"browser_clear_input",
+	"browser_focus",
+	"browser_blur",
+	"browser_get_page_text",
+	"browser_get_page_html",
+	"browser_get_accessibility_tree",
+	"browser_find_element",
+	"browser_get_element_info",
+	"browser_get_element_attributes",
+	"browser_get_links",
+	"browser_get_images",
+	"browser_get_tables",
+	"browser_get_metadata",
+	"browser_extract_data",
+	"browser_extract_structured_data",
+	"browser_get_search_results",
+	"browser_extract_search_links",
+	"browser_next_results_page",
+	"browser_prev_results_page",
+	"browser_open_search_result",
+	"browser_check_checkbox",
+	"browser_uncheck_checkbox",
+	"browser_select_radio",
+	"browser_download_file",
+	"browser_get_downloads",
+	"browser_wait_for_download",
+	"browser_print_page",
+	"browser_save_page",
+	"browser_screenshot_full_page",
+	"browser_get_visible_elements",
+	"browser_inspect_visual_layout",
+	"browser_compare_screenshots",
+	"browser_new_tab",
+	"browser_close_tab",
+	"browser_switch_tab",
+	"browser_list_tabs",
+	"browser_duplicate_tab",
+	"browser_new_window",
+	"browser_close_window",
+	"browser_get_active_tab",
+	"browser_save_session",
+	"browser_restore_session",
+	"browser_clear_session",
+	"browser_get_cookies",
+	"browser_set_cookie",
+	"browser_clear_cookies",
+	"browser_get_local_storage",
+	"browser_get_session_storage",
+	"browser_wait_for_element",
+	"browser_wait_for_text",
+	"browser_wait_for_navigation",
+	"browser_wait_for_popup",
+	"browser_accept_dialog",
+	"browser_dismiss_dialog",
+	"browser_get_console_logs",
+	"browser_get_page_errors",
+	"browser_get_network_requests",
+	"browser_get_page_performance",
+	"browser_evaluate_readonly",
 }
 
 // ToolNames returns all browser tool names in definition order.
@@ -178,7 +252,7 @@ func (m *Manager) executeTool(ctx context.Context, name string, args map[string]
 		args = map[string]any{}
 	}
 	switch name {
-	case "browser_status":
+	case "browser_status", "browser_get_info":
 		return m.toolStatus(ctx), nil
 	case "browser_close":
 		return m.toolClose(ctx), nil
@@ -186,6 +260,8 @@ func (m *Manager) executeTool(ctx context.Context, name string, args map[string]
 		return m.toolInstall(ctx, opts)
 	case "browser_launch":
 		return m.toolLaunch(ctx, args, opts)
+	case "browser_restart":
+		return m.toolRestart(ctx, args)
 	}
 	if err := m.ensureStarted(ctx); err != nil {
 		return nil, err
