@@ -146,6 +146,12 @@ type ModelEntry struct {
 	ProviderName  string `json:"providerName,omitempty"`
 }
 
+// ModelSeed describes a model to add to a provider during discovery sync.
+type ModelSeed struct {
+	ModelID string
+	Name    string
+}
+
 type ExtensionTool struct {
 	Name        string         `json:"name"`
 	Description string         `json:"description"`

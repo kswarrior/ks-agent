@@ -292,7 +292,10 @@ func fetch(ctx context.Context, client *http.Client, endpoint string, headers ht
 	}
 	response, err := client.Do(request)
 	if err != nil {
-		if errors.Is(err, context.DeadlineExceeded) {
+		if response != nil && response.Body != nil {
+			response.Body.Close()
+		}
+		if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {
 			return fetchResult{networkErr: errors.New("Model discovery timed out. Check the Base URL and network connection.")}
 		}
 		return fetchResult{networkErr: fmt.Errorf("Could not reach provider: %w", err)}
@@ -554,16 +557,12 @@ func isUnsupportedStatus(status int) bool {
 	}
 }
 
-func applyStatusText(status int) string {
+func statusLabel(status int) string {
 	text := http.StatusText(status)
 	if text == "" {
 		return fmt.Sprintf("HTTP %d", status)
 	}
 	return fmt.Sprintf("%d %s", status, text)
-}
-
-func statusLabel(status int) string {
-	return applyStatusText(status)
 }
 
 func formatHTTPError(status int, body []byte) string {
@@ -634,5 +633,9 @@ func scrubSecret(text, secret string) string {
 	if secret == "" {
 		return text
 	}
-	return strings.ReplaceAll(text, secret, "[redacted]")
+	text = strings.ReplaceAll(text, secret, "[redacted]")
+	if encoded := url.QueryEscape(secret); encoded != secret {
+		text = strings.ReplaceAll(text, encoded, "[redacted]")
+	}
+	return text
 }

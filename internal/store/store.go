@@ -1033,6 +1033,72 @@ func (s *Store) CreateModel(providerID, name, modelID string, contextWindow int6
 	return m, err
 }
 
+// AddProviderModels inserts discovered models for a provider, skipping model
+// ids that are already registered under it. Existing models are left untouched.
+func (s *Store) AddProviderModels(providerID string, seeds []model.ModelSeed) (int, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	tx, err := s.db.Begin()
+	if err != nil {
+		return 0, err
+	}
+	defer tx.Rollback()
+	var providerCount int
+	if err := tx.QueryRow(`SELECT COUNT(*) FROM providers WHERE id = ?`, providerID).Scan(&providerCount); err != nil {
+		return 0, err
+	}
+	if providerCount == 0 {
+		return 0, apperr.NotFound("provider not found")
+	}
+	rows, err := tx.Query(`SELECT model_id FROM models WHERE provider_id = ?`, providerID)
+	if err != nil {
+		return 0, err
+	}
+	existing := map[string]struct{}{}
+	for rows.Next() {
+		var modelID string
+		if err := rows.Scan(&modelID); err != nil {
+			rows.Close()
+			return 0, err
+		}
+		existing[modelID] = struct{}{}
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return 0, err
+	}
+	rows.Close()
+	now := Now()
+	added := 0
+	for _, seed := range seeds {
+		modelID := strings.TrimSpace(seed.ModelID)
+		if modelID == "" || len(modelID) > 500 || strings.ContainsRune(modelID, 0) {
+			continue
+		}
+		if _, exists := existing[modelID]; exists {
+			continue
+		}
+		name := strings.TrimSpace(seed.Name)
+		if name == "" || len(name) > 100 || strings.ContainsRune(name, 0) {
+			name = modelID
+			if len(name) > 100 {
+				name = strings.TrimSpace(name[:100])
+			}
+		}
+		entryID := NewID()
+		if _, err := tx.Exec(`INSERT INTO models (id, provider_id, name, model_id, context_window, created_at) VALUES (?, ?, ?, ?, ?, ?)`,
+			entryID, providerID, name, modelID, 128000, now+int64(added)); err != nil {
+			return 0, err
+		}
+		existing[modelID] = struct{}{}
+		added++
+	}
+	if err := tx.Commit(); err != nil {
+		return 0, err
+	}
+	return added, nil
+}
+
 func (s *Store) UpdateModel(id, providerID, name, modelID string, contextWindow int64) (*model.ModelEntry, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
