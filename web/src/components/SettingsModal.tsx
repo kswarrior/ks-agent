@@ -2292,14 +2292,12 @@ export function SettingsModal({
             {providers.map((provider) => (
               <div className="settings-card provider-card" key={provider.id}>
                 <div className="settings-card-main">
-                  <strong>{provider.name}</strong>
+                  <strong title={provider.name}>{provider.name}</strong>
                   <span
                     className="muted small"
-                    title={
-                      provider.modelsEndpoint
-                        ? `Models endpoint: ${provider.modelsEndpoint}`
-                        : undefined
-                    }
+                    title={`${provider.baseUrl}${
+                      provider.modelsEndpoint ? ` · models: ${provider.modelsEndpoint}` : ''
+                    } · ${provider.hasKey ? 'key saved' : 'no key'}`}
                   >
                     {provider.baseUrl}
                     {provider.modelsEndpoint ? ` · models: ${provider.modelsEndpoint}` : ''} ·{' '}
@@ -2406,8 +2404,11 @@ export function SettingsModal({
             {models.map((model) => (
               <div className="settings-card model-card" key={model.id}>
                 <div className="settings-card-main">
-                  <strong>{model.name}</strong>
-                  <span className="muted small">
+                  <strong title={model.name}>{model.name}</strong>
+                  <span
+                    className="muted small"
+                    title={`${model.modelId} · ${model.providerName ?? 'provider'} · ${model.contextWindow.toLocaleString()} tokens`}
+                  >
                     {model.modelId} · {model.providerName ?? 'provider'} · {model.contextWindow.toLocaleString()} tokens
                   </span>
                 </div>
