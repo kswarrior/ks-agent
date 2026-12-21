@@ -7,8 +7,6 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
-	"path/filepath"
-	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -142,6 +140,9 @@ type tab struct {
 	loadAt     int64
 	search     *SearchState
 	lastActive time.Time
+	lastNetAt  int64
+	lastStatus int
+	crashed    string
 }
 
 func (t *tab) setLocation(url, title string) {
@@ -223,8 +224,8 @@ type Manager struct {
 	downloadOrder  []string
 	lastDownloadID string
 
-	verification     *Verification
-	verificationTab  string
+	verification    *Verification
+	verificationTab string
 }
 
 func New(cfg *config.Config) *Manager {
@@ -541,9 +542,6 @@ func (m *Manager) attachTargetLocked(ctx context.Context, info targetInfo) (*tab
 	m.tabs = append(m.tabs, t)
 	m.tabsByID[t.id] = t
 	m.bySession[t.sessionID] = t
-	viewport := m.viewport
-	ua := m.userAgent
-	zoom := m.zoom
 	m.mu.Unlock()
 
 	for _, method := range []string{"Page.enable", "Runtime.enable", "Network.enable", "DOM.enable", "Log.enable", "Accessibility.enable", "Page.setLifecycleEventsEnabled"} {
@@ -554,15 +552,6 @@ func (m *Manager) attachTargetLocked(ctx context.Context, info targetInfo) (*tab
 		_ = m.tabCall(ctx, t, method, params, nil)
 	}
 	_ = m.applySettingsToTab(ctx, t)
-	_ = m.tabCall(ctx, t, "Emulation.setDeviceMetricsOverride", viewportParams(viewport), nil)
-	if ua != "" {
-		_ = m.tabCall(ctx, t, "Network.setUserAgentOverride", map[string]any{
-			"userAgent": ua, "acceptLanguage": "en-US,en;q=0.9", "platform": "Linux x86_64",
-		}, nil)
-	}
-	if zoom > 0 && zoom != 1 {
-		_ = m.tabCall(ctx, t, "Emulation.setPageScaleFactor", map[string]any{"pageScaleFactor": zoom}, nil)
-	}
 	var win struct {
 		WindowID int64 `json:"windowId"`
 	}
@@ -755,6 +744,44 @@ func (m *Manager) handleEvent(method, sessionID string, raw json.RawMessage) {
 	case "Browser.downloadWillBegin", "Browser.downloadProgress":
 		m.handleDownloadEvent(method, raw)
 		return
+	case "Target.targetDestroyed":
+		var ev struct {
+			TargetID string `json:"targetId"`
+		}
+		if json.Unmarshal(raw, &ev) == nil && ev.TargetID != "" {
+			m.removeTabByID(ev.TargetID)
+		}
+		return
+	case "Target.targetInfoChanged":
+		var ev struct {
+			TargetInfo targetInfo `json:"targetInfo"`
+		}
+		if json.Unmarshal(raw, &ev) == nil && ev.TargetInfo.TargetID != "" {
+			m.mu.Lock()
+			if t := m.tabsByID[ev.TargetInfo.TargetID]; t != nil {
+				if ev.TargetInfo.URL != "" {
+					t.setLocation(ev.TargetInfo.URL, ev.TargetInfo.Title)
+				}
+			}
+			m.mu.Unlock()
+		}
+		return
+	case "Target.targetCrashed":
+		var ev struct {
+			TargetID  string `json:"targetId"`
+			Status    string `json:"status"`
+			ErrorCode int    `json:"errorCode"`
+		}
+		if json.Unmarshal(raw, &ev) == nil {
+			m.mu.Lock()
+			if t := m.tabsByID[ev.TargetID]; t != nil {
+				t.mu.Lock()
+				t.crashed = ev.Status
+				t.mu.Unlock()
+			}
+			m.mu.Unlock()
+		}
+		return
 	}
 	m.mu.Lock()
 	t := m.bySession[sessionID]
@@ -826,8 +853,10 @@ func (m *Manager) handleEvent(method, sessionID string, raw json.RawMessage) {
 			t.mu.Unlock()
 		}
 	case "Page.loadEventFired":
+		now := time.Now().UnixMilli()
 		t.mu.Lock()
-		t.loadAt = time.Now().UnixMilli()
+		t.loadAt = now
+		t.lastNetAt = now
 		t.mu.Unlock()
 	case "Page.lifecycleEvent":
 		var ev struct {
@@ -841,12 +870,12 @@ func (m *Manager) handleEvent(method, sessionID string, raw json.RawMessage) {
 
 func remoteObjectText(raw json.RawMessage) string {
 	var obj struct {
-		Type        string          `json:"type"`
-		Subtype     string          `json:"subtype"`
-		Value       json.RawMessage `json:"value"`
-		Description string          `json:"description"`
-		Unserializable bool         `json:"unserializableValue"`
-		ClassName   string          `json:"className"`
+		Type           string          `json:"type"`
+		Subtype        string          `json:"subtype"`
+		Value          json.RawMessage `json:"value"`
+		Description    string          `json:"description"`
+		Unserializable string          `json:"unserializableValue"`
+		ClassName      string          `json:"className"`
 	}
 	if json.Unmarshal(raw, &obj) != nil {
 		return ""
@@ -863,6 +892,9 @@ func remoteObjectText(raw json.RawMessage) string {
 			return s
 		}
 		return string(obj.Value)
+	}
+	if obj.Unserializable != "" {
+		return obj.Unserializable
 	}
 	if obj.Description != "" {
 		return obj.Description
@@ -954,13 +986,13 @@ func (m *Manager) handleExceptionEvent(t *tab, params map[string]json.RawMessage
 func (m *Manager) handleLogEntry(t *tab, params map[string]json.RawMessage) {
 	var ev struct {
 		Entry struct {
-			Source       string `json:"source"`
-			Level        string `json:"level"`
-			Text         string `json:"text"`
-			URL          string `json:"url"`
-			LineNumber   int    `json:"lineNumber"`
-			Timestamp    float64 `json:"timestamp"`
-			NetworkRequestID string `json:"networkRequestId"`
+			Source           string  `json:"source"`
+			Level            string  `json:"level"`
+			Text             string  `json:"text"`
+			URL              string  `json:"url"`
+			LineNumber       int     `json:"lineNumber"`
+			Timestamp        float64 `json:"timestamp"`
+			NetworkRequestID string  `json:"networkRequestId"`
 		} `json:"entry"`
 	}
 	if json.Unmarshal(mustJSON(params), &ev) != nil {
@@ -1010,6 +1042,7 @@ func (m *Manager) handleRequestEvent(t *tab, params map[string]json.RawMessage) 
 	now := time.Now().UnixMilli()
 	t.mu.Lock()
 	defer t.mu.Unlock()
+	t.lastNetAt = now
 	if existing := t.network[ev.RequestID]; existing != nil {
 		existing.URL = ev.Request.URL
 		existing.Method = ev.Request.Method
@@ -1047,12 +1080,16 @@ func (m *Manager) handleResponseEvent(t *tab, params map[string]json.RawMessage)
 	}
 	t.mu.Lock()
 	defer t.mu.Unlock()
+	t.lastNetAt = time.Now().UnixMilli()
 	if req := t.network[ev.RequestID]; req != nil {
 		req.Status = ev.Response.Status
 		req.StatusText = ev.Response.StatusText
 		req.MimeType = ev.Response.MimeType
 		if ev.Type != "" {
 			req.ResourceType = ev.Type
+		}
+		if req.ResourceType == "Document" && ev.Response.Status > 0 {
+			t.lastStatus = ev.Response.Status
 		}
 	}
 }
@@ -1069,6 +1106,7 @@ func (m *Manager) handleLoadingFinished(t *tab, params map[string]json.RawMessag
 	now := time.Now().UnixMilli()
 	t.mu.Lock()
 	defer t.mu.Unlock()
+	t.lastNetAt = now
 	if req := t.network[ev.RequestID]; req != nil {
 		req.FinishedAt = now
 		req.EncodedDataLength = ev.EncodedDataLength
@@ -1090,6 +1128,7 @@ func (m *Manager) handleLoadingFailed(t *tab, params map[string]json.RawMessage)
 	now := time.Now().UnixMilli()
 	t.mu.Lock()
 	defer t.mu.Unlock()
+	t.lastNetAt = now
 	if req := t.network[ev.RequestID]; req != nil {
 		req.Failed = true
 		req.ErrorText = ev.ErrorText
@@ -1156,6 +1195,3 @@ func mustJSON(params map[string]json.RawMessage) json.RawMessage {
 	data, _ := json.Marshal(params)
 	return data
 }
-
-var _ = filepath.Join
-var _ = regexp.MustCompile
