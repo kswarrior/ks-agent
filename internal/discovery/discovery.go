@@ -181,7 +181,7 @@ func discoverAuto(ctx context.Context, client *http.Client, req Request) Result 
 			}
 		}
 		message := "Provider returned an unrecognized models response."
-		if detail := extractErrorDetail(fetched.body); detail != "" {
+		if detail := extractErrorDetail(fetched.body, req.APIKey); detail != "" {
 			message += ": " + detail
 		}
 		return Result{
@@ -204,7 +204,7 @@ func discoverAuto(ctx context.Context, client *http.Client, req Request) Result 
 				if models, parseErr := ollama.Parse(alt.body); parseErr == nil {
 					return Result{Supported: true, Adapter: ollama.ID, Models: normalizeModels(models), UpstreamStatus: alt.status}
 				}
-				if detail := extractErrorDetail(alt.body); detail != "" {
+				if detail := extractErrorDetail(alt.body, req.APIKey); detail != "" {
 					message := "Model discovery failed (" + statusLabel(alt.status) + "): " + detail
 					return Result{Supported: false, Models: []Model{}, Error: scrubSecret(message, req.APIKey), UpstreamStatus: alt.status}
 				}
@@ -214,7 +214,7 @@ func discoverAuto(ctx context.Context, client *http.Client, req Request) Result 
 			Supported:      false,
 			Adapter:        openAI.ID,
 			Models:         []Model{},
-			Error:          scrubSecret(formatHTTPError(fetched.status, fetched.body), req.APIKey),
+			Error:          scrubSecret(formatHTTPError(fetched.status, fetched.body, req.APIKey), req.APIKey),
 			UpstreamStatus: fetched.status,
 		}
 	}
@@ -223,7 +223,7 @@ func discoverAuto(ctx context.Context, client *http.Client, req Request) Result 
 		Supported:      true,
 		Adapter:        openAI.ID,
 		Models:         []Model{},
-		Error:          scrubSecret(formatHTTPError(fetched.status, fetched.body), req.APIKey),
+		Error:          scrubSecret(formatHTTPError(fetched.status, fetched.body, req.APIKey), req.APIKey),
 		UpstreamStatus: fetched.status,
 	}
 }
@@ -248,14 +248,14 @@ func queryAdapter(ctx context.Context, client *http.Client, adapter Adapter, req
 			Supported:      !unsupported,
 			Adapter:        adapter.ID,
 			Models:         []Model{},
-			Error:          scrubSecret(formatHTTPError(fetched.status, fetched.body), req.APIKey),
+			Error:          scrubSecret(formatHTTPError(fetched.status, fetched.body, req.APIKey), req.APIKey),
 			UpstreamStatus: fetched.status,
 		}, unsupported
 	}
 	models, parseErr := adapter.Parse(fetched.body)
 	if parseErr != nil {
 		message := "Provider returned an unrecognized models response."
-		if detail := extractErrorDetail(fetched.body); detail != "" {
+		if detail := extractErrorDetail(fetched.body, req.APIKey); detail != "" {
 			message += ": " + detail
 		}
 		return Result{
@@ -580,44 +580,53 @@ func statusLabel(status int) string {
 	return fmt.Sprintf("%d %s", status, text)
 }
 
-func formatHTTPError(status int, body []byte) string {
+func formatHTTPError(status int, body []byte, secret string) string {
 	message := "Model discovery failed (" + statusLabel(status) + ")"
-	if detail := extractErrorDetail(body); detail != "" {
+	if detail := extractErrorDetail(body, secret); detail != "" {
 		message += ": " + detail
 	}
 	return message
 }
 
-func extractErrorDetail(body []byte) string {
+func extractErrorDetail(body []byte, secret string) string {
+	detail := func(value string) string {
+		// Scrub before truncating so a cut-off secret cannot leak a prefix.
+		return truncate(scrubSecret(cleanText(value), secret), 300)
+	}
 	var root any
 	if json.Unmarshal(body, &root) == nil {
-		if object, ok := root.(map[string]any); ok {
+		switch object := root.(type) {
+		case map[string]any:
 			if raw, exists := object["error"]; exists {
 				switch value := raw.(type) {
 				case string:
-					if text := cleanText(value); text != "" {
-						return truncate(text, 300)
+					if text := detail(value); text != "" {
+						return text
 					}
 				case map[string]any:
 					for _, key := range []string{"message", "detail", "description", "title", "code"} {
-						if text := cleanText(stringField(value, key)); text != "" {
-							return truncate(text, 300)
+						if text := detail(stringField(value, key)); text != "" {
+							return text
 						}
 					}
 				}
 			}
 			for _, key := range []string{"message", "detail", "msg", "error_description"} {
-				if text := cleanText(stringField(object, key)); text != "" {
-					return truncate(text, 300)
+				if text := detail(stringField(object, key)); text != "" {
+					return text
 				}
+			}
+		case string:
+			if text := detail(object); text != "" {
+				return text
 			}
 		}
 	}
-	text := cleanText(string(body))
+	text := detail(string(body))
 	if text == "" || strings.HasPrefix(text, "<") {
 		return ""
 	}
-	return truncate(text, 300)
+	return text
 }
 
 func cleanText(value string) string {
