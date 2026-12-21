@@ -24,6 +24,7 @@ import {
   absolutePath,
   argsString,
   describeTool,
+  parseMediaMarkers,
   parseToolArgs,
   shortenPath,
   toolLabel
@@ -31,6 +32,7 @@ import {
 import { formatDuration } from '../format'
 import { AgentModeMenu, AgentModeSubpage } from './AgentModeMenu'
 import { Markdown } from './Markdown'
+import { MediaGallery } from './MediaMarkers'
 import { MessageFooter } from './MessageFooter'
 import { QuestionList } from './QuestionCard'
 import { StepMenu } from './StepMenu'
@@ -415,7 +417,8 @@ function ToolCard({
   ok,
   durationMs,
   running,
-  rootPath = ''
+  rootPath = '',
+  projectId
 }: {
   name: string
   args: string
@@ -425,6 +428,7 @@ function ToolCard({
   durationMs?: number
   running?: boolean
   rootPath?: string
+  projectId?: string
 }) {
   const parsedArgs = parseToolArgs(args)
   const skillName = name === 'use_skill' ? argsString(parsedArgs, 'name') : ''
@@ -460,6 +464,10 @@ function ToolCard({
     'move_file'
   ].includes(name)
   const skillOutput = name === 'use_skill' ? parseSkillOutput(output) : null
+  const parsedMediaOutput = parseMediaMarkers(output)
+  const mediaMarkers = parsedMediaOutput.markers
+  const displayOutput = mediaMarkers.length > 0 ? parsedMediaOutput.text : output
+  const suppressEmptyOutput = mediaMarkers.length > 0 && !displayOutput
   const editStartLine = changedLine(output)
   const addedLines = content ? splitLines(content).length : 0
   const [outputView, setOutputView] = useState<'terminal' | 'markdown'>('terminal')
@@ -563,7 +571,10 @@ function ToolCard({
           </div>
         )}
 
+        {mediaMarkers.length > 0 && <MediaGallery markers={mediaMarkers} projectId={projectId} />}
+
         {output !== undefined &&
+          !suppressEmptyOutput &&
           (skillOutput ? (
             <>
               <div className="tool-label">skill instructions</div>
@@ -575,7 +586,7 @@ function ToolCard({
               </div>
             </>
           ) : isMetadataResult ? (
-            <div className={`tool-note ${ok === false ? 'error' : 'ok'}`}>{output || '(empty)'}</div>
+            <div className={`tool-note ${ok === false ? 'error' : 'ok'}`}>{displayOutput || '(empty)'}</div>
           ) : (
             <>
               <div className="tool-output-head">
@@ -601,10 +612,14 @@ function ToolCard({
               </div>
               {outputView === 'markdown' ? (
                 <div className="tool-markdown">
-                  <Markdown text={output || '(empty)'} />
+                  <Markdown text={displayOutput || '(empty)'} />
                 </div>
               ) : (
-                <TerminalOutput text={output || '(empty)'} className="tool-output" error={ok === false} />
+                <TerminalOutput
+                  text={displayOutput || '(empty)'}
+                  className="tool-output"
+                  error={ok === false}
+                />
               )}
             </>
           ))}
@@ -849,6 +864,7 @@ function SubagentPage({
   record,
   models,
   rootPath,
+  projectId,
   streaming,
   defaultContextWindow,
   summaryOpen,
@@ -861,6 +877,7 @@ function SubagentPage({
   record?: SubagentRecord
   models: ModelEntry[]
   rootPath: string
+  projectId?: string
   streaming: boolean
   defaultContextWindow: number
   summaryOpen: boolean
@@ -988,6 +1005,7 @@ function SubagentPage({
                   durationMs={tool.durationMs}
                   running={tool.status === 'running'}
                   rootPath={rootPath}
+                  projectId={projectId}
                 />
               ))}
             </div>
@@ -2301,6 +2319,7 @@ export function ChatView({
                 ok={result ? true : undefined}
                 running={streaming && !result}
                 rootPath={project.path}
+                projectId={project.id}
               />
             )
           })}
@@ -2328,7 +2347,14 @@ export function ChatView({
       if (message.toolCallId && hiddenToolCallIds.has(message.toolCallId)) return null
       return (
         <div className="msg assistant" key={message.id}>
-          <ToolCard name="tool result" args="{}" output={message.content} ok />
+          <ToolCard
+            name="tool result"
+            args="{}"
+            output={message.content}
+            ok
+            rootPath={project?.path}
+            projectId={project?.id}
+          />
         </div>
       )
     }
@@ -2798,6 +2824,7 @@ export function ChatView({
               record={subagentPageData.record}
               models={models}
               rootPath={rootPath}
+              projectId={project?.id}
               streaming={streaming}
               defaultContextWindow={contextWindow}
               summaryOpen={subagentSummaryOpen}
@@ -2865,6 +2892,7 @@ export function ChatView({
                                 durationMs={tool.durationMs}
                                 running={tool.status === 'running'}
                                 rootPath={project.path}
+                                projectId={project.id}
                               />
                             )
                           }

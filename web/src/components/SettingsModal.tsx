@@ -19,6 +19,7 @@ import type {
   ProviderPublic,
   RetrySettings
 } from '../types'
+import { inferModelCapabilities } from '../modelCapabilities'
 import { Modal, PromptModal } from './Modal'
 import { SelectMenu } from './SelectMenu'
 
@@ -506,6 +507,9 @@ export function SettingsModal({
   const [modelName, setModelName] = useState('')
   const [modelId, setModelId] = useState('')
   const [modelContextWindow, setModelContextWindow] = useState(String(DEFAULT_CONTEXT_WINDOW))
+  const [modelVision, setModelVision] = useState(false)
+  const [modelAudio, setModelAudio] = useState(false)
+  const [modelCapabilitiesTouched, setModelCapabilitiesTouched] = useState(false)
   const [discoveryAdapter, setDiscoveryAdapter] = useState('auto')
   const [providerModelQuery, setProviderModelQuery] = useState('')
   const [manualModelId, setManualModelId] = useState('')
@@ -956,11 +960,15 @@ export function SettingsModal({
   }
 
   const startEditModel = (model: ModelEntry, returnTo: SettingsView = 'list') => {
+    const inferred = inferModelCapabilities(model.modelId)
     setEditingModelId(model.id)
     setProviderId(model.providerId)
     setModelName(model.name)
     setModelId(model.modelId)
     setModelContextWindow(String(model.contextWindow))
+    setModelVision(typeof model.vision === 'boolean' ? model.vision : inferred.vision)
+    setModelAudio(typeof model.audio === 'boolean' ? model.audio : inferred.audio)
+    setModelCapabilitiesTouched(false)
     setModelAdapter('auto')
     setModelFormReturnView(returnTo)
     setError(null)
@@ -973,6 +981,9 @@ export function SettingsModal({
     setModelName('')
     setModelId('')
     setModelContextWindow(String(DEFAULT_CONTEXT_WINDOW))
+    setModelVision(false)
+    setModelAudio(false)
+    setModelCapabilitiesTouched(false)
     setModelAdapter('auto')
     setModelFormReturnView(returnTo)
     setError(null)
@@ -992,6 +1003,9 @@ export function SettingsModal({
 
   const cancelModelForm = () => {
     setEditingModelId(null)
+    setModelVision(false)
+    setModelAudio(false)
+    setModelCapabilitiesTouched(false)
     setModelAdapter('auto')
     setView(modelFormReturnView)
     setError(null)
@@ -1438,6 +1452,12 @@ export function SettingsModal({
                     >
                       {model.modelId} · {model.contextWindow.toLocaleString()} tokens
                     </span>
+                    {(model.vision || model.audio) && (
+                      <span className="model-capabilities">
+                        {model.vision && <span className="model-capability-badge">Vision</span>}
+                        {model.audio && <span className="model-capability-badge">Audio</span>}
+                      </span>
+                    )}
                   </div>
                   <div className="provider-model-actions">
                     <button
@@ -1575,19 +1595,26 @@ export function SettingsModal({
               providerId,
               name: modelName,
               modelId,
-              contextWindow: modelContextValue
+              contextWindow: modelContextValue,
+              vision: modelVision,
+              audio: modelAudio
             })
           } else {
             await createModel({
               providerId,
               name: modelName,
               modelId,
-              contextWindow: modelContextValue
+              contextWindow: modelContextValue,
+              vision: modelVision,
+              audio: modelAudio
             })
           }
           setModelName('')
           setModelId('')
           setModelContextWindow(String(DEFAULT_CONTEXT_WINDOW))
+          setModelVision(false)
+          setModelAudio(false)
+          setModelCapabilitiesTouched(false)
           setModelAdapter('auto')
           setEditingModelId(null)
           setView(modelFormReturnView)
@@ -1596,7 +1623,7 @@ export function SettingsModal({
     >
       <p className="muted">
         {editingModelId
-          ? `Change the display label, model id or context window for ${
+          ? `Change the display label, model id, context window or supported inputs for ${
               modelFormProvider?.name ?? 'this provider'
             }. Existing chats keep using this model.`
           : `Add a model to ${
@@ -1669,6 +1696,11 @@ export function SettingsModal({
                 const previousAutoLabel =
                   discoveredModels.find((model) => model.id === previousModelId)?.name || previousModelId
                 setModelId(selectedId)
+                if (!modelCapabilitiesTouched) {
+                  const inferred = inferModelCapabilities(selectedId)
+                  setModelVision(inferred.vision)
+                  setModelAudio(inferred.audio)
+                }
                 if (chosen) {
                   const nextLabel = chosen.name || chosen.id
                   setModelName((current) => {
@@ -1706,7 +1738,15 @@ export function SettingsModal({
         <span>Model ID</span>
         <input
           value={modelId}
-          onChange={(event) => setModelId(event.target.value)}
+          onChange={(event) => {
+            const nextId = event.target.value
+            setModelId(nextId)
+            if (!modelCapabilitiesTouched) {
+              const inferred = inferModelCapabilities(nextId)
+              setModelVision(inferred.vision)
+              setModelAudio(inferred.audio)
+            }
+          }}
           placeholder="deepseek-chat or choose a discovered model"
         />
         <small className="muted">
@@ -1726,6 +1766,35 @@ export function SettingsModal({
         />
         <small className="muted">Used by the chat header context meter. Default 128,000 tokens.</small>
       </label>
+      <div className="model-capabilities-field">
+        <span className="field-label">Input capabilities</span>
+        <label className="check-row">
+          <input
+            type="checkbox"
+            checked={modelVision}
+            onChange={(event) => {
+              setModelVision(event.target.checked)
+              setModelCapabilitiesTouched(true)
+            }}
+          />
+          <span>Vision — allow image and video frame analysis</span>
+        </label>
+        <label className="check-row">
+          <input
+            type="checkbox"
+            checked={modelAudio}
+            onChange={(event) => {
+              setModelAudio(event.target.checked)
+              setModelCapabilitiesTouched(true)
+            }}
+          />
+          <span>Audio — allow audio track analysis</span>
+        </label>
+        <small className="muted">
+          Only enable inputs the model/provider actually accepts. Text-only models will return an
+          explicit capability error instead of guessing media content.
+        </small>
+      </div>
       <div className="settings-form-actions">
         <button
           type="button"
