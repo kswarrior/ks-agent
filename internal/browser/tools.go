@@ -394,6 +394,147 @@ func (m *Manager) executeTool(ctx context.Context, name string, args map[string]
 		return m.toolPageInfo(ctx, args, opts)
 	case "browser_evaluate":
 		return m.toolEvaluate(ctx, args, opts)
+	// Extended surface.
+	case "browser_set_zoom":
+		return m.toolSetZoom(ctx, args, opts)
+	case "browser_wait_for_load":
+		return m.toolWaitForLoad(ctx, args, opts)
+	case "browser_open", "browser_go_to_url":
+		return m.toolNavigate(ctx, args, opts)
+	case "browser_get_url":
+		return m.toolGetURL(ctx, args, opts)
+	case "browser_get_title":
+		return m.toolGetTitle(ctx, args, opts)
+	case "browser_get_history":
+		return m.toolGetHistory(ctx, args, opts)
+	case "browser_move_mouse":
+		return m.toolMouseMove(ctx, args, opts)
+	case "browser_drag_and_drop":
+		return m.toolDrag(ctx, args, opts)
+	case "browser_scroll_to_element":
+		return m.toolScrollToElement(ctx, args, opts)
+	case "browser_key_combination":
+		return m.toolKeyCombination(ctx, args, opts)
+	case "browser_clear_input":
+		return m.toolClearInput(ctx, args, opts)
+	case "browser_focus":
+		return m.toolFocus(ctx, args, opts)
+	case "browser_blur":
+		return m.toolBlur(ctx, args, opts)
+	case "browser_get_page_text":
+		return m.toolGetText(ctx, args, opts)
+	case "browser_get_page_html":
+		return m.toolGetHTML(ctx, args, opts)
+	case "browser_get_accessibility_tree":
+		return m.toolAccessibilityTree(ctx, args, opts)
+	case "browser_find_element":
+		return m.toolFindElement(ctx, args, opts)
+	case "browser_get_element_info":
+		return m.toolGetElementInfo(ctx, args, opts)
+	case "browser_get_element_attributes":
+		return m.toolGetAttributes(ctx, args, opts)
+	case "browser_get_links":
+		return m.toolGetLinks(ctx, args, opts)
+	case "browser_get_images":
+		return m.toolGetImages(ctx, args, opts)
+	case "browser_get_tables":
+		return m.toolGetTables(ctx, args, opts)
+	case "browser_get_metadata":
+		return m.toolGetMetadata(ctx, args, opts)
+	case "browser_extract_data":
+		return m.toolExtractData(ctx, args, opts)
+	case "browser_extract_structured_data":
+		return m.toolExtractStructuredData(ctx, args, opts)
+	case "browser_get_search_results":
+		return m.toolGetSearchResults(ctx, args, opts)
+	case "browser_extract_search_links":
+		return m.toolExtractSearchLinks(ctx, args, opts)
+	case "browser_next_results_page":
+		return m.toolSearchNext(ctx, args, opts)
+	case "browser_prev_results_page":
+		return m.toolSearchPrev(ctx, args, opts)
+	case "browser_open_search_result":
+		return m.toolOpenResult(ctx, args, opts)
+	case "browser_check_checkbox":
+		return m.toolSetCheckbox(ctx, args, opts, true)
+	case "browser_uncheck_checkbox":
+		return m.toolSetCheckbox(ctx, args, opts, false)
+	case "browser_select_radio":
+		return m.toolSelectRadio(ctx, args, opts)
+	case "browser_download_file":
+		return m.toolDownload(ctx, args, opts)
+	case "browser_get_downloads":
+		return m.toolDownloads(ctx, args, opts)
+	case "browser_wait_for_download":
+		return m.toolWaitForDownload(ctx, args, opts)
+	case "browser_print_page":
+		return m.toolPrintPage(ctx, args, opts)
+	case "browser_save_page":
+		return m.toolSavePage(ctx, args, opts)
+	case "browser_screenshot_full_page":
+		fullArgs := copyArgs(args)
+		fullArgs["full_page"] = true
+		return m.toolScreenshot(ctx, fullArgs, opts)
+	case "browser_get_visible_elements":
+		return m.toolGetVisibleElements(ctx, args, opts)
+	case "browser_inspect_visual_layout":
+		return m.toolInspectVisualLayout(ctx, args, opts)
+	case "browser_compare_screenshots":
+		return m.toolCompareScreenshots(ctx, args, opts)
+	case "browser_new_tab":
+		return m.toolTabNew(ctx, args, opts)
+	case "browser_close_tab":
+		return m.toolTabClose(ctx, args, opts)
+	case "browser_switch_tab":
+		return m.toolTabSwitch(ctx, args, opts)
+	case "browser_list_tabs":
+		return m.toolTabs(ctx, args, opts)
+	case "browser_duplicate_tab":
+		return m.toolDuplicateTab(ctx, args, opts)
+	case "browser_new_window":
+		return m.toolWindowNew(ctx, args, opts)
+	case "browser_close_window":
+		return m.toolCloseWindow(ctx, args, opts)
+	case "browser_get_active_tab":
+		return m.toolGetActiveTab(ctx, args, opts)
+	case "browser_save_session":
+		return m.toolSessionSave(ctx, args, opts)
+	case "browser_restore_session":
+		return m.toolSessionRestore(ctx, args, opts)
+	case "browser_clear_session":
+		return m.toolClearSession(ctx, args, opts)
+	case "browser_get_cookies":
+		return m.toolCookiesGet(ctx, args, opts)
+	case "browser_set_cookie":
+		return m.toolCookiesSet(ctx, args, opts)
+	case "browser_clear_cookies":
+		return m.toolCookiesClear(ctx, args, opts)
+	case "browser_get_local_storage":
+		return m.toolGetLocalStorage(ctx, args, opts)
+	case "browser_get_session_storage":
+		return m.toolGetSessionStorage(ctx, args, opts)
+	case "browser_wait_for_element":
+		return m.toolWaitFor(ctx, args, opts)
+	case "browser_wait_for_text":
+		return m.toolWaitFor(ctx, args, opts)
+	case "browser_wait_for_navigation":
+		return m.toolWaitForNavigation(ctx, args, opts)
+	case "browser_wait_for_popup":
+		return m.toolWaitForPopup(ctx, args, opts)
+	case "browser_accept_dialog":
+		return m.toolAcceptDialog(ctx, args, opts)
+	case "browser_dismiss_dialog":
+		return m.toolDismissDialog(ctx, args, opts)
+	case "browser_get_console_logs":
+		return m.toolConsole(ctx, args, opts)
+	case "browser_get_page_errors":
+		return m.toolErrors(ctx, args, opts)
+	case "browser_get_network_requests":
+		return m.toolNetwork(ctx, args, opts)
+	case "browser_get_page_performance":
+		return m.toolPerformance(ctx, args, opts)
+	case "browser_evaluate_readonly":
+		return m.toolEvaluateReadonly(ctx, args, opts)
 	default:
 		return nil, fmt.Errorf("unknown browser tool: %s", name)
 	}
@@ -410,6 +551,7 @@ func (m *Manager) toolStatus(ctx context.Context) map[string]any {
 	startedAt := m.startedAt
 	viewport := m.viewport
 	userAgent := m.userAgent
+	zoom := m.zoom
 	launching := m.launching
 	tabs := make([]map[string]any, 0, len(m.tabs))
 	for i, t := range m.tabs {
@@ -434,6 +576,7 @@ func (m *Manager) toolStatus(ctx context.Context) map[string]any {
 		"browser":           info,
 		"viewport":          viewport,
 		"userAgent":         userAgent,
+		"zoom":              zoom,
 		"tabCount":          len(tabs),
 		"tabs":              tabs,
 		"activeTabId":       activeID,
