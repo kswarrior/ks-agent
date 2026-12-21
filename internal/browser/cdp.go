@@ -423,7 +423,9 @@ func (m *Manager) launchProcess(ctx context.Context) error {
 		<-done
 		return err
 	}
+	m.mu.Lock()
 	m.conn = client
+	m.mu.Unlock()
 
 	var version struct {
 		Browser         string `json:"browser"`
@@ -434,6 +436,7 @@ func (m *Manager) launchProcess(ctx context.Context) error {
 		JSVersion       string `json:"jsVersion"`
 	}
 	if err := client.call(ctx, "Browser.getVersion", "", nil, &version); err == nil {
+		m.mu.Lock()
 		m.browserInfo = BrowserInfo{
 			Browser:         version.Browser,
 			Product:         version.Product,
@@ -441,10 +444,11 @@ func (m *Manager) launchProcess(ctx context.Context) error {
 			Revision:        version.Revision,
 			JSVersion:       version.JSVersion,
 		}
-	}
-	m.defaultUA = defaultUserAgent(version.Product)
-	if strings.TrimSpace(m.userAgent) == "" {
-		m.userAgent = m.defaultUA
+		m.defaultUA = defaultUserAgent(version.Product)
+		if strings.TrimSpace(m.userAgent) == "" {
+			m.userAgent = m.defaultUA
+		}
+		m.mu.Unlock()
 	}
 	// Enable browser-wide download events. Downloads are saved into a
 	// controlled directory per tool call; this default stays inside config.

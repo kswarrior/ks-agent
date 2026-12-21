@@ -420,9 +420,9 @@ func (m *Manager) pageBrief(ctx context.Context, t *tab) pageBrief {
 	value, err := m.evalString(ctx, t, "JSON.stringify({url:location.href||'',title:document.title||'',readyState:document.readyState||'',scrollX:Math.round(window.scrollX||0),scrollY:Math.round(window.scrollY||0)})")
 	if err == nil && value != "" {
 		var parsed struct {
-			URL        string `json:"url"`
-			Title      string `json:"title"`
-			ReadyState string `json:"readyState"`
+			URL        string  `json:"url"`
+			Title      string  `json:"title"`
+			ReadyState string  `json:"readyState"`
 			ScrollX    float64 `json:"scrollX"`
 			ScrollY    float64 `json:"scrollY"`
 		}

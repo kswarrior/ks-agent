@@ -190,7 +190,8 @@ func (t *tab) clearDialog() {
 type Manager struct {
 	cfg *config.Config
 
-	opMu sync.Mutex
+	opMu   sync.Mutex
+	tabsMu sync.Mutex
 
 	mu          sync.Mutex
 	conn        *cdpClient
@@ -315,12 +316,25 @@ func (m *Manager) ensureStarted(ctx context.Context) error {
 		m.mu.Unlock()
 		return nil
 	}
-	if m.closed {
-		// Allow explicit relaunch after server shutdown only if called directly;
-		// inside a live server Close means shutdown.
-		m.closed = false
-	}
 	m.mu.Unlock()
+
+	m.opMu.Lock()
+	defer m.opMu.Unlock()
+
+	m.mu.Lock()
+	if m.conn != nil {
+		m.lastActive = time.Now()
+		m.mu.Unlock()
+		return nil
+	}
+	m.launching = true
+	m.closed = false
+	m.mu.Unlock()
+	defer func() {
+		m.mu.Lock()
+		m.launching = false
+		m.mu.Unlock()
+	}()
 
 	if err := m.launchProcess(ctx); err != nil {
 		return err
@@ -450,6 +464,8 @@ type targetInfo struct {
 }
 
 func (m *Manager) refreshTabsLocked(ctx context.Context) error {
+	m.tabsMu.Lock()
+	defer m.tabsMu.Unlock()
 	var result struct {
 		TargetInfos []targetInfo `json:"targetInfos"`
 	}
@@ -733,6 +749,40 @@ func (m *Manager) allTabsLocked() []*tab {
 		}
 	}
 	return out
+}
+
+func (m *Manager) removeTabByID(id string) {
+	if id == "" {
+		return
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	t := m.tabsByID[id]
+	if t == nil {
+		return
+	}
+	t.closing = true
+	delete(m.tabsByID, id)
+	if t.sessionID != "" {
+		delete(m.bySession, t.sessionID)
+	}
+	kept := m.tabs[:0]
+	for _, item := range m.tabs {
+		if item != t {
+			kept = append(kept, item)
+		}
+	}
+	m.tabs = kept
+	if m.activeID == id {
+		m.activeID = ""
+		if len(m.tabs) > 0 {
+			m.activeID = m.tabs[len(m.tabs)-1].id
+		}
+	}
+	if m.verificationTab == id {
+		m.verification = nil
+		m.verificationTab = ""
+	}
 }
 
 // ---------------------------------------------------------------------------
@@ -1177,11 +1227,10 @@ func (m *Manager) handleDownloadEvent(method string, raw json.RawMessage) {
 			item.ReceivedBytes = ev.ReceivedBytes
 			item.TotalBytes = ev.TotalBytes
 			if ev.FilePath != "" {
-				item.FilePath = ev.FilePath
+				item.Path = ev.FilePath
 			}
 			if ev.State == "completed" {
 				item.CompletedAt = time.Now().UnixMilli()
-				item.Path = ev.FilePath
 			}
 			if ev.State == "canceled" {
 				item.Error = "download canceled"
@@ -1194,4 +1243,10 @@ func (m *Manager) handleDownloadEvent(method string, raw json.RawMessage) {
 func mustJSON(params map[string]json.RawMessage) json.RawMessage {
 	data, _ := json.Marshal(params)
 	return data
+}
+
+func (m *Manager) touch() {
+	m.mu.Lock()
+	m.lastActive = time.Now()
+	m.mu.Unlock()
 }

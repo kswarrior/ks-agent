@@ -148,10 +148,6 @@ func (m *Manager) ExecuteTool(ctx context.Context, name string, args map[string]
 	if args == nil {
 		args = map[string]any{}
 	}
-	var (
-		result any
-		err    error
-	)
 	switch name {
 	case "browser_status":
 		return m.toolStatus(ctx), nil
@@ -161,6 +157,12 @@ func (m *Manager) ExecuteTool(ctx context.Context, name string, args map[string]
 		return m.toolInstall(ctx, opts)
 	case "browser_launch":
 		return m.toolLaunch(ctx, args, opts)
+	}
+	if err := m.ensureStarted(ctx); err != nil {
+		return nil, err
+	}
+	m.touch()
+	switch name {
 	case "browser_tabs":
 		return m.toolTabs(ctx, args, opts)
 	case "browser_tab_new":
@@ -292,12 +294,6 @@ func (m *Manager) ExecuteTool(ctx context.Context, name string, args map[string]
 	default:
 		return nil, fmt.Errorf("unknown browser tool: %s", name)
 	}
-	// Unreachable; kept so future additions cannot forget redaction.
-	result = sanitizeToolValue(result)
-	if err != nil {
-		return nil, err
-	}
-	return result, nil
 }
 
 func (m *Manager) toolStatus(ctx context.Context) map[string]any {
@@ -326,21 +322,21 @@ func (m *Manager) toolStatus(ctx context.Context) map[string]any {
 	m.mu.Unlock()
 
 	out := map[string]any{
-		"running":          running,
-		"launching":        launching,
-		"pid":              pid,
-		"executable":       executable,
-		"profileDir":       profileDir,
-		"headless":         headless,
-		"browser":          info,
-		"viewport":         viewport,
-		"userAgent":        userAgent,
-		"tabCount":         len(tabs),
-		"tabs":             tabs,
-		"activeTabId":      activeID,
-		"downloadRoot":     downloadRoot,
-		"uploadDirs":       uploadDirs,
-		"idleTimeoutSec":   idleTimeout,
+		"running":           running,
+		"launching":         launching,
+		"pid":               pid,
+		"executable":        executable,
+		"profileDir":        profileDir,
+		"headless":          headless,
+		"browser":           info,
+		"viewport":          viewport,
+		"userAgent":         userAgent,
+		"tabCount":          len(tabs),
+		"tabs":              tabs,
+		"activeTabId":       activeID,
+		"downloadRoot":      downloadRoot,
+		"uploadDirs":        uploadDirs,
+		"idleTimeoutSec":    idleTimeout,
 		"persistentProfile": profileDir != "",
 	}
 	if !startedAt.IsZero() {
@@ -415,9 +411,9 @@ func (m *Manager) toolInstall(ctx context.Context, opts ToolOptions) (any, error
 		return nil, errors.New("no Chromium/Chrome executable found and no supported package manager was detected. Install Chromium or Google Chrome manually, or set KS_BROWSER_BIN to the browser executable path")
 	}
 	approved, err := requireConfirmation(ctx, opts, UserPrompt{
-		Header: "Install Chromium",
+		Header:   "Install Chromium",
 		Question: fmt.Sprintf("No Chromium/Chrome executable was found. Install it now using %s? This downloads packages from the system package manager and may require administrator privileges.", label),
-		Options: []string{"Install", "Cancel"},
+		Options:  []string{"Install", "Cancel"},
 	})
 	if err != nil {
 		return nil, err
