@@ -1,6 +1,6 @@
 use crate::context::{self, ChatSummary, Message, ToolCall, ToolCallFunction};
 use crate::llm::{self, ProviderError};
-use crate::tools::{self, RunContext, ToolResult};
+use crate::tools::{self, RunContext, ToolModelContext, ToolResult};
 use crate::util;
 use crate::Engine;
 use futures_util::StreamExt;
@@ -68,9 +68,15 @@ struct ModelConfig {
     #[serde(default)]
     id: String,
     #[serde(default)]
+    name: String,
+    #[serde(default)]
     model_id: String,
     #[serde(default)]
     context_window: i64,
+    #[serde(default)]
+    vision: bool,
+    #[serde(default)]
+    audio: bool,
 }
 
 #[derive(Deserialize, Default)]
@@ -394,6 +400,7 @@ pub async fn run(
         chat_id: params.chat_id.clone(),
         project_id: params.project_id.clone(),
         project_path: params.project_path.clone(),
+        model: tool_model_context(&params.provider, &params.model),
     };
     let mode = params
         .agent_mode
@@ -927,6 +934,24 @@ fn is_write_tool(name: &str) -> bool {
             | "git_commit"
             | "git_push"
             | "git_pull"
+            | "preview_image"
+            | "gif_extract_frames"
+            | "gif_preview"
+            | "video_extract_frames"
+            | "video_extract_audio"
+            | "video_preview"
+    )
+}
+
+fn allows_media_generation(name: &str) -> bool {
+    matches!(
+        name,
+        "preview_image"
+            | "gif_extract_frames"
+            | "gif_preview"
+            | "video_extract_frames"
+            | "video_extract_audio"
+            | "video_preview"
     )
 }
 
@@ -954,6 +979,16 @@ fn role_allows_tool(role: &str, name: &str) -> bool {
             | "use_skill"
             | "list_chat_extensions"
             | "lsp_diagnostics"
+            | "open_image"
+            | "display_image"
+            | "analyze_image"
+            | "describe_image"
+            | "gif_info"
+            | "display_gif"
+            | "analyze_gif"
+            | "video_info"
+            | "display_video"
+            | "video_analyze"
     );
     if common_read {
         return true;
@@ -961,7 +996,8 @@ fn role_allows_tool(role: &str, name: &str) -> bool {
     match role {
         "explore" => matches!(name, "webfetch" | "websearch"),
         "execute" => {
-            matches!(
+            allows_media_generation(name)
+                || matches!(
                 name,
                 "write_file"
                     | "edit_file"
@@ -988,7 +1024,8 @@ fn role_allows_tool(role: &str, name: &str) -> bool {
             ) || name.starts_with("mcp_")
         }
         "debug" => {
-            matches!(
+            allows_media_generation(name)
+                || matches!(
                 name,
                 "write_file"
                     | "edit_file"
@@ -1013,7 +1050,8 @@ fn role_allows_tool(role: &str, name: &str) -> bool {
             ) || name.starts_with("mcp_")
         }
         "test" => {
-            matches!(
+            allows_media_generation(name)
+                || matches!(
                 name,
                 "write_file"
                     | "edit_file"
@@ -1029,7 +1067,8 @@ fn role_allows_tool(role: &str, name: &str) -> bool {
             ) || name.starts_with("mcp_")
         }
         "preview" => {
-            matches!(
+            allows_media_generation(name)
+                || matches!(
                 name,
                 "write_file"
                     | "edit_file"
@@ -1045,7 +1084,8 @@ fn role_allows_tool(role: &str, name: &str) -> bool {
             ) || name.starts_with("mcp_")
         }
         "general" => {
-            matches!(
+            allows_media_generation(name)
+                || matches!(
                 name,
                 "write_file"
                     | "edit_file"
@@ -1074,6 +1114,19 @@ fn role_allows_tool(role: &str, name: &str) -> bool {
             ) || name.starts_with("mcp_")
         }
         _ => false,
+    }
+}
+
+fn tool_model_context(provider: &ProviderConfig, model: &ModelConfig) -> ToolModelContext {
+    ToolModelContext {
+        provider_base_url: provider.base_url.clone(),
+        provider_api_key: provider.api_key.clone(),
+        id: model.id.clone(),
+        name: model.name.clone(),
+        model_id: model.model_id.clone(),
+        context_window: model.context_window,
+        vision: model.vision,
+        audio: model.audio,
     }
 }
 
@@ -1504,6 +1557,7 @@ async fn run_delegate(
         chat_id: params.chat_id.clone(),
         project_id: params.project_id.clone(),
         project_path: params.project_path.clone(),
+        model: tool_model_context(provider, model),
     };
     let tool_defs = subagent_tool_defs(&role, params);
     let system = json!({"role": "system", "content": subagent_prompt(&role, params)});

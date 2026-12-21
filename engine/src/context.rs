@@ -81,9 +81,37 @@ pub struct ChatSummary {
     pub updated_at: i64,
 }
 
+pub const MEDIA_MARKER_PREFIX: &str = "@@KS_MEDIA@@";
+
+/// Removes inline media marker lines from tool output before it is sent to a
+/// model. Markers are UI-only metadata and stay in the stored conversation.
+pub fn strip_media_markers(text: &str) -> String {
+    if !text.contains(MEDIA_MARKER_PREFIX) {
+        return text.to_string();
+    }
+    let mut kept: Vec<&str> = Vec::new();
+    let mut stripped = false;
+    for line in text.split('\n') {
+        let without_cr = line.strip_suffix('\r').unwrap_or(line);
+        if without_cr.trim_start().starts_with(MEDIA_MARKER_PREFIX) {
+            stripped = true;
+            continue;
+        }
+        kept.push(line);
+    }
+    if !stripped {
+        return text.to_string();
+    }
+    let mut joined = kept.join("\n");
+    while joined.ends_with('\n') {
+        joined.pop();
+    }
+    joined
+}
+
 pub fn message_to_llm(message: &Message) -> Value {
     let content = if message.role == "tool" {
-        util::strip_ansi(&message.content)
+        strip_media_markers(&util::strip_ansi(&message.content))
     } else {
         message.content.clone()
     };
@@ -116,7 +144,12 @@ pub fn llm_message_chars(message: &Message) -> usize {
         .as_ref()
         .map(|calls| serde_json::to_string(calls).map(|s| s.len()).unwrap_or(0))
         .unwrap_or(0);
-    message.content.len() + calls + message.tool_call_id.as_ref().map(String::len).unwrap_or(0) + 16
+    let content_len = if message.role == "tool" {
+        strip_media_markers(&message.content).len()
+    } else {
+        message.content.len()
+    };
+    content_len + calls + message.tool_call_id.as_ref().map(String::len).unwrap_or(0) + 16
 }
 
 pub fn group_history(history: &[Message]) -> Vec<Vec<Message>> {
@@ -297,7 +330,7 @@ pub fn summarize_transcript(
                     .as_ref()
                     .map(|id| format!(" ({id})"))
                     .unwrap_or_default(),
-                message.content
+                strip_media_markers(&message.content)
             ));
         } else {
             parts.push(message.content.clone());
@@ -333,4 +366,40 @@ pub fn summarize_transcript(
         used += line.len() + 2;
     }
     lines.join("\n\n")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn strips_media_markers_from_tool_context_but_preserves_plain_text() {
+        let raw = "Image: demo.png\n@@KS_MEDIA@@{\"type\":\"image\",\"path\":\"demo.png\"}\n";
+        assert_eq!(strip_media_markers(raw), "Image: demo.png");
+
+        let plain = "normal output\nwith two lines";
+        assert_eq!(strip_media_markers(plain), plain);
+
+        let marker_only = "@@KS_MEDIA@@{\"type\":\"video\",\"path\":\"clip.mp4\"}";
+        assert_eq!(strip_media_markers(marker_only), "");
+
+        let mut message = Message::new(
+            "tool",
+            "Displayed image\n@@KS_MEDIA@@{\"type\":\"image\",\"path\":\"a.png\"}",
+        );
+        message.tool_call_id = Some("call_1".to_string());
+        let converted = message_to_llm(&message);
+        assert_eq!(converted["content"], "Displayed image");
+    }
+
+    #[test]
+    fn summary_transcript_omits_media_markers_but_keeps_text() {
+        let message = Message::new(
+            "tool",
+            "Video metadata\n@@KS_MEDIA@@{\"type\":\"video\",\"path\":\"v.mp4\"}",
+        );
+        let transcript = summarize_transcript(&[message], 10_000, 10_000);
+        assert!(transcript.contains("Video metadata"));
+        assert!(!transcript.contains(MEDIA_MARKER_PREFIX));
+    }
 }
