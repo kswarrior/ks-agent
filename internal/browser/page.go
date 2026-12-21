@@ -200,17 +200,6 @@ func (m *Manager) toolGoBack(ctx context.Context, args map[string]any, _ ToolOpt
 		return nil, err
 	}
 	timeout := normalizeTimeout(args, "timeout_ms", 30000, 180000)
-	var hist struct {
-		CurrentIndex int `json:"currentIndex"`
-		Length       int `json:"entries"`
-	}
-	_ = m.tabCall(ctx, t, "Page.getNavigationHistory", nil, &hist)
-	if hist.CurrentIndex <= 0 {
-		return nil, errors.New("no previous page in this tab's history")
-	}
-	if err := m.tabCall(ctx, t, "Page.navigateToHistoryEntry", map[string]any{"entryId": 0}, nil); err == nil {
-		// navigateToHistoryEntry needs the actual entry id; fall back to history below.
-	}
 	// Fetch history entries to find the previous entry id reliably.
 	var history struct {
 		CurrentIndex int `json:"currentIndex"`
@@ -355,13 +344,6 @@ return {scrollIntoView:true, selector: __ks.selector(el), rect:{x:Math.round(aft
 		}
 		_, _ = m.evalJSON(ctx, t, expr+"; true")
 	case "left", "right":
-		var result struct {
-			Viewport struct {
-				Width  int `json:"width"`
-				Height int `json:"height"`
-			} `json:"viewport"`
-		}
-		_ = result
 		deltaX := amount
 		if direction == "left" {
 			deltaX = -amount
@@ -537,13 +519,11 @@ return {ok: matched, count: list.length, visible: list.filter(__ks.visible).leng
 			}
 		}
 		if fn != "" {
-			body := `try { const value = await (async () => { return (${args.function}); })(); return {truthy: !!value, value: typeof value === 'object' ? JSON.stringify(value) : String(value)}; } catch (e) { return {truthy:false, error:String(e && e.message || e)}; }`
 			var res struct {
 				Truthy bool   `json:"truthy"`
 				Value  string `json:"value"`
 				Error  string `json:"error"`
 			}
-			// The function may reference document/window; evaluate directly with new Function-style wrapper.
 			expr := jsScript(map[string]any{"function": fn}, `
 let value;
 try {
@@ -563,7 +543,6 @@ try {
 				ok = false
 				lastState = err2.Error()
 			}
-			_ = body
 		}
 		if loadState != "" {
 			brief := m.pageBrief(ctx, t)
@@ -616,7 +595,7 @@ try {
 				"matched":  false,
 				"timeout":  true,
 				"waitedMs": time.Since(started).Milliseconds(),
-				"message":  "timed out waiting for condition" + func() string {
+				"message": "timed out waiting for condition" + func() string {
 					if lastState != "" {
 						return ": " + lastState
 					}
@@ -717,25 +696,19 @@ const headings = Array.from(document.querySelectorAll('h1,h2,h3,h4,h5,h6')).filt
   text: clean(el.innerText).slice(0, 200),
   selector: __ks.selector(el)
 }));
+const formsOut = [];
+for (const form of Array.from(document.querySelectorAll('form')).filter(__ks.visible).slice(0, 20)) {
+  const fm = __ks.formMeta(form);
+  if (fm) formsOut.push(fm);
+}
 const selectorList = 'a,button,input,select,textarea,summary,[role="button"],[role="link"],[role="checkbox"],[role="radio"],[role="tab"],[role="menuitem"],[role="switch"],[role="searchbox"],[role="combobox"],[contenteditable="true"],[onclick]';
 const all = Array.from(document.querySelectorAll(selectorList));
 const seen = new Set();
 const elements = [];
-const forms = Array.from(document.querySelectorAll('form')).filter(__ks.visible).slice(0, 20);
-for (const form of forms) {
-  const fm = __ks.formMeta(form);
-  if (fm) formsOut.push(fm);
-}
-var formsOut = [];
-for (const form of forms) {
-  const fm = __ks.formMeta(form);
-  if (fm) formsOut.push(fm);
-}
 for (const el of all) {
   if (elements.length >= limit) break;
   if (seen.has(el)) continue;
   if (!__ks.visible(el)) continue;
-  // Skip container elements that contain another interactive child and are not themselves controls.
   const tag = el.tagName.toLowerCase();
   if (!['a','button','input','select','textarea','summary'].includes(tag) && el.getAttribute('role') === '' && !el.isContentEditable && el.querySelector && el.querySelector('a,button,input,select,textarea')) continue;
   seen.add(el);
@@ -785,13 +758,10 @@ return {
   alerts
 };
 `
-	// Fix: formsOut must be declared before use.
-	body = strings.Replace(body, "const forms = Array.from(document.querySelectorAll('form')).filter(__ks.visible).slice(0, 20);\nfor (const form of forms) {\n  const fm = __ks.formMeta(form);\n  if (fm) formsOut.push(fm);\n}\nvar formsOut = [];", "var formsOut = [];\nconst forms = Array.from(document.querySelectorAll('form')).filter(__ks.visible).slice(0, 20);", 1)
 	var out map[string]any
 	if err := m.evalScript(ctx, t, params, body, &out); err != nil {
 		return nil, err
 	}
-	// Remove duplicate form collection field if any.
 	out["tabId"] = t.id
 	if v := m.detectAndStoreVerification(ctx, t); v != nil {
 		out["verificationRequired"] = true
@@ -824,7 +794,21 @@ if (args.selector) {
 }
 const clone = root.cloneNode(true);
 clone.querySelectorAll('script,style,noscript,template,svg,canvas,iframe,object,embed,header,footer,nav,aside,[aria-hidden="true"],[role="navigation"],[role="banner"],[role="contentinfo"]').forEach((el) => el.remove());
-let text = (clone.innerText || clone.textContent || '').replace(/\r/g, '').replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
+const blocks = new Set(['P','DIV','SECTION','ARTICLE','MAIN','LI','UL','OL','TR','TABLE','BLOCKQUOTE','PRE','H1','H2','H3','H4','H5','H6','DT','DD','FIGCAPTION','ADDRESS']);
+const parts = [];
+const walkText = (node) => {
+  if (node.nodeType === 3) { parts.push(node.nodeValue || ''); return; }
+  if (node.nodeType !== 1) return;
+  const tag = node.tagName.toUpperCase();
+  if (tag === 'BR') { parts.push('\n'); return; }
+  const isBlock = blocks.has(tag);
+  if (isBlock) parts.push('\n');
+  if (tag === 'LI') parts.push('- ');
+  for (const child of Array.from(node.childNodes)) walkText(child);
+  if (isBlock) parts.push('\n');
+};
+walkText(clone);
+let text = parts.join('').replace(/\r/g, '').replace(/[ \t]+\n/g, '\n').replace(/[ \t]{2,}/g, ' ').replace(/\n{3,}/g, '\n\n').trim();
 const headings = Array.from(root.querySelectorAll('h1,h2,h3,h4,h5,h6')).filter(__ks.visible).slice(0, 30).map((el) => ({ level: Number(el.tagName.slice(1)), text: clean(el.innerText).slice(0, 200) }));
 const links = [];
 if (args.include_links) {
@@ -885,13 +869,9 @@ return {
 	out["returnedChars"] = end - offset
 	out["truncated"] = end < totalRunes
 	out["wordCount"] = len(strings.Fields(text))
-	delete(out, "links")
-	if links, ok := out["links"]; ok && includeLinks {
-		out["links"] = links
-	} else if includeLinks {
-		// keep value from original map (we deleted only after reading; fix below)
+	if !includeLinks {
+		delete(out, "links")
 	}
-	// Re-fetch links if we deleted them accidentally.
 	return out, nil
 }
 
@@ -1219,9 +1199,68 @@ func (m *Manager) mustCurrentURL(ctx context.Context, t *tab) string {
 	return brief.URL
 }
 
-func (m *Manager) toolFindText(ctx context.Context, args map[string]any, `_ ToolOptions) (any, error) {
+func (m *Manager) toolFindText(ctx context.Context, args map[string]any, _ ToolOptions) (any, error) {
 	t, err := m.tabForArgs(ctx, args)
 	if err != nil {
 		return nil, err
 	}
+	needle := argString(args, "text")
+	if needle == "" {
+		needle = argString(args, "query")
+	}
+	if needle == "" {
+		return nil, errors.New("text is required")
+	}
+	caseSensitive := argBool(args, "case_sensitive", false)
+	maxMatches := argInt(args, "max_matches", 20, 1, 200)
+	scrollFirst := argBool(args, "scroll_to_first", false)
+	body := `
+const needle = String(args.text || '');
+const haystackNode = document.body || document.documentElement;
+const walker = document.createTreeWalker(haystackNode, NodeFilter.SHOW_TEXT, {
+  acceptNode: (node) => {
+    const parent = node.parentElement;
+    if (!parent) return NodeFilter.FILTER_REJECT;
+    const tag = parent.tagName;
+    if (['SCRIPT','STYLE','NOSCRIPT','TEXTAREA'].includes(tag)) return NodeFilter.FILTER_REJECT;
+    if (!__ks.visible(parent)) return NodeFilter.FILTER_REJECT;
+    return NodeFilter.FILTER_ACCEPT;
+  }
+});
+const source = args.case_sensitive ? needle : needle.toLowerCase();
+const matches = [];
+let node;
+let scanned = 0;
+while ((node = walker.nextNode()) && matches.length < (Number(args.max_matches) || 20) && scanned < 50000) {
+  scanned++;
+  const raw = node.nodeValue || '';
+  const hay = args.case_sensitive ? raw : raw.toLowerCase();
+  let from = 0;
+  while (matches.length < (Number(args.max_matches) || 20)) {
+    const idx = hay.indexOf(source, from);
+    if (idx < 0) break;
+    const start = Math.max(0, idx - 80);
+    const end = Math.min(raw.length, idx + needle.length + 80);
+    matches.push({
+      context: raw.slice(start, end).replace(/\s+/g, ' ').trim(),
+      offset: idx,
+      selector: __ks.selector(node.parentElement),
+      tag: node.parentElement.tagName.toLowerCase()
+    });
+    from = idx + Math.max(1, needle.length);
+  }
+}
+let scrolled = false;
+if (args.scroll_to_first && matches.length) {
+  const el = document.querySelector(matches[0].selector);
+  if (el) { el.scrollIntoView({block:'center'}); scrolled = true; }
+}
+return {text: needle, count: matches.length, scannedNodes: scanned, matches, scrolled};
+`
+	var out map[string]any
+	if err := m.evalScript(ctx, t, map[string]any{"text": needle, "case_sensitive": caseSensitive, "max_matches": maxMatches, "scroll_to_first": scrollFirst}, body, &out); err != nil {
+		return nil, err
+	}
+	out["url"] = m.mustCurrentURL(ctx, t)
+	return out, nil
 }
