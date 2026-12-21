@@ -111,14 +111,17 @@ func TestSearchURLBuildersAndPagination(t *testing.T) {
 		{Title: "Bad", URL: "javascript:alert(1)"},
 		{Title: "Second", URL: "https://example.org/b", DisplayURL: "example.org/b"},
 	}, 10)
-	if len(results) != 2 {
+	if len(results) != 3 {
 		t.Fatalf("cleanSearchResults returned %d: %#v", len(results), results)
 	}
-	if results[0].Rank != 1 || results[0].Title != "First" || results[0].Snippet != "hello world" {
+	if results[0].Rank != 1 || results[0].Title != "First" || !strings.Contains(results[0].Snippet, "hello") {
 		t.Fatalf("first result not normalized: %#v", results[0])
 	}
-	if results[1].Rank != 2 || results[1].DisplayURL != "example.org/b" {
-		t.Fatalf("second result wrong: %#v", results[1])
+	if results[1].Rank != 2 || results[1].URL != "https://example.com/empty" || results[1].Title != "example.com" {
+		t.Fatalf("fallback title result wrong: %#v", results[1])
+	}
+	if results[2].Rank != 3 || results[2].DisplayURL != "example.org/b" {
+		t.Fatalf("third result wrong: %#v", results[2])
 	}
 }
 

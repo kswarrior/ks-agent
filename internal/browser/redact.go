@@ -72,6 +72,22 @@ func redactValue(value any) any {
 		}
 		return typed
 	case map[string]any:
+		// Cookie-like records (name + value) must never expose the value even
+		// if a caller builds them outside the dedicated cookie tools.
+		if _, hasName := typed["name"]; hasName {
+			if _, hasValue := typed["value"]; hasValue {
+				if _, hasKey := typed["key"]; !hasKey {
+					_, hasDomain := typed["domain"]
+					_, hasPath := typed["path"]
+					_, hasHTTPOnly := typed["httpOnly"]
+					_, hasSecure := typed["secure"]
+					_, hasSameSite := typed["sameSite"]
+					if hasDomain || hasPath || hasHTTPOnly || hasSecure || hasSameSite || len(typed) <= 3 {
+						typed["value"] = redactedMarker
+					}
+				}
+			}
+		}
 		for key, item := range typed {
 			if sensitiveKey(key) {
 				switch item.(type) {

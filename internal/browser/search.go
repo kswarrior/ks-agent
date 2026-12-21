@@ -458,6 +458,7 @@ func validPaginationURL(engine, rawURL string) string {
 			return ""
 		}
 	}
+	parsed.Fragment = ""
 	return parsed.String()
 }
 
