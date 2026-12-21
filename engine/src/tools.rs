@@ -2410,3 +2410,47 @@ pub fn assistant_message(content: &str, calls: &[ToolCall]) -> Message {
     message.tool_calls = Some(calls.to_vec());
     message
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn media_tools_are_exposed_and_delegated() {
+        let defs = defs();
+        let names: Vec<&str> = defs
+            .iter()
+            .filter_map(|def| def.get("function"))
+            .filter_map(|function| function.get("name"))
+            .filter_map(Value::as_str)
+            .collect();
+        let builtins = builtin_names();
+        for name in [
+            "open_image",
+            "preview_image",
+            "display_image",
+            "analyze_image",
+            "describe_image",
+            "gif_info",
+            "gif_extract_frames",
+            "gif_preview",
+            "display_gif",
+            "analyze_gif",
+            "video_info",
+            "video_extract_frames",
+            "video_extract_audio",
+            "video_preview",
+            "display_video",
+            "video_analyze",
+        ] {
+            assert!(
+                names.contains(&name),
+                "missing media tool definition: {name}"
+            );
+            assert!(
+                !builtins.contains(&name),
+                "media tool must be delegated: {name}"
+            );
+        }
+    }
+}

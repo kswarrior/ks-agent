@@ -754,23 +754,36 @@ mod tests {
             "type": "image_url",
             "image_url": {"url": "data:image/png;base64,AAAA"}
         });
-        let err = validate_multimodal_content(&[text.clone(), image.clone()], "text-only", false, false)
-            .unwrap_err();
+        let err =
+            validate_multimodal_content(&[text.clone(), image.clone()], "text-only", false, false)
+                .unwrap_err();
         assert!(err.contains("vision (image input)"), "{err}");
-        assert!(validate_multimodal_content(&[text.clone(), image], "vision-model", true, false).is_ok());
+        assert!(
+            validate_multimodal_content(&[text.clone(), image], "vision-model", true, false)
+                .is_ok()
+        );
 
         let audio = json!({
             "type": "input_audio",
             "input_audio": {"data": "AAAA", "format": "wav"}
         });
-        let err = validate_multimodal_content(&[text.clone(), audio.clone()], "no-audio", true, false)
-            .unwrap_err();
+        let err =
+            validate_multimodal_content(&[text.clone(), audio.clone()], "no-audio", true, false)
+                .unwrap_err();
         assert!(err.contains("audio input"), "{err}");
         assert!(validate_multimodal_content(&[text, audio], "audio-model", true, true).is_ok());
 
-        assert!(validate_multimodal_content(&[json!({"type": "text", "text": "  "})], "m", false, false).is_err());
+        assert!(validate_multimodal_content(
+            &[json!({"type": "text", "text": "  "})],
+            "m",
+            false,
+            false
+        )
+        .is_err());
         assert!(validate_multimodal_content(&[], "m", true, true).is_err());
-        assert!(validate_multimodal_content(&[json!({"type": "unknown"})], "m", true, true).is_err());
+        assert!(
+            validate_multimodal_content(&[json!({"type": "unknown"})], "m", true, true).is_err()
+        );
     }
 
     #[test]

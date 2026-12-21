@@ -471,9 +471,18 @@ function ToolCard({
   const editStartLine = changedLine(output)
   const addedLines = content ? splitLines(content).length : 0
   const [outputView, setOutputView] = useState<'terminal' | 'markdown'>('terminal')
+  const [mediaCollapsed, setMediaCollapsed] = useState(false)
+  const mediaOpen = mediaMarkers.length > 0 ? !mediaCollapsed : undefined
 
   return (
-    <details className={`tool-card ${running ? 'running' : ok === false ? 'failed' : 'done'}`}>
+    <details
+      className={`tool-card ${running ? 'running' : ok === false ? 'failed' : 'done'}`}
+      open={mediaOpen}
+      onToggle={(event) => {
+        if (mediaMarkers.length === 0) return
+        setMediaCollapsed(!event.currentTarget.open)
+      }}
+    >
       <summary>
         <span className={`tool-status${running ? ' is-running' : ''}`}>{label}</span>
         {(primary || detail) && (

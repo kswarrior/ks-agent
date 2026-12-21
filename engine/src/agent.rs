@@ -998,120 +998,125 @@ fn role_allows_tool(role: &str, name: &str) -> bool {
         "execute" => {
             allows_media_generation(name)
                 || matches!(
-                name,
-                "write_file"
-                    | "edit_file"
-                    | "apply_patch"
-                    | "append_file"
-                    | "delete_file"
-                    | "move_file"
-                    | "create_dir"
-                    | "copy_file"
-                    | "run_shell"
-                    | "update_plan"
-                    | "set_task_report"
-                    | "git_init"
-                    | "git_status"
-                    | "git_diff"
-                    | "git_log"
-                    | "git_branch"
-                    | "git_commit"
-                    | "git_push"
-                    | "git_pull"
-                    | "webfetch"
-                    | "websearch"
-                    | "android_preview"
-            ) || name.starts_with("mcp_")
+                    name,
+                    "write_file"
+                        | "edit_file"
+                        | "apply_patch"
+                        | "append_file"
+                        | "delete_file"
+                        | "move_file"
+                        | "create_dir"
+                        | "copy_file"
+                        | "run_shell"
+                        | "update_plan"
+                        | "set_task_report"
+                        | "git_init"
+                        | "git_status"
+                        | "git_diff"
+                        | "git_log"
+                        | "git_branch"
+                        | "git_commit"
+                        | "git_push"
+                        | "git_pull"
+                        | "webfetch"
+                        | "websearch"
+                        | "android_preview"
+                )
+                || name.starts_with("mcp_")
         }
         "debug" => {
             allows_media_generation(name)
                 || matches!(
-                name,
-                "write_file"
-                    | "edit_file"
-                    | "apply_patch"
-                    | "append_file"
-                    | "delete_file"
-                    | "move_file"
-                    | "create_dir"
-                    | "copy_file"
-                    | "run_shell"
-                    | "update_plan"
-                    | "set_task_report"
-                    | "git_status"
-                    | "git_diff"
-                    | "git_log"
-                    | "git_branch"
-                    | "preview_app"
-                    | "open_preview"
-                    | "webfetch"
-                    | "websearch"
-                    | "android_preview"
-            ) || name.starts_with("mcp_")
+                    name,
+                    "write_file"
+                        | "edit_file"
+                        | "apply_patch"
+                        | "append_file"
+                        | "delete_file"
+                        | "move_file"
+                        | "create_dir"
+                        | "copy_file"
+                        | "run_shell"
+                        | "update_plan"
+                        | "set_task_report"
+                        | "git_status"
+                        | "git_diff"
+                        | "git_log"
+                        | "git_branch"
+                        | "preview_app"
+                        | "open_preview"
+                        | "webfetch"
+                        | "websearch"
+                        | "android_preview"
+                )
+                || name.starts_with("mcp_")
         }
         "test" => {
             allows_media_generation(name)
                 || matches!(
-                name,
-                "write_file"
-                    | "edit_file"
-                    | "apply_patch"
-                    | "append_file"
-                    | "run_shell"
-                    | "update_plan"
-                    | "set_task_report"
-                    | "preview_app"
-                    | "webfetch"
-                    | "websearch"
-                    | "android_preview"
-            ) || name.starts_with("mcp_")
+                    name,
+                    "write_file"
+                        | "edit_file"
+                        | "apply_patch"
+                        | "append_file"
+                        | "run_shell"
+                        | "update_plan"
+                        | "set_task_report"
+                        | "preview_app"
+                        | "webfetch"
+                        | "websearch"
+                        | "android_preview"
+                )
+                || name.starts_with("mcp_")
         }
         "preview" => {
             allows_media_generation(name)
                 || matches!(
-                name,
-                "write_file"
-                    | "edit_file"
-                    | "apply_patch"
-                    | "append_file"
-                    | "run_shell"
-                    | "update_plan"
-                    | "preview_app"
-                    | "open_preview"
-                    | "webfetch"
-                    | "websearch"
-                    | "android_preview"
-            ) || name.starts_with("mcp_")
+                    name,
+                    "write_file"
+                        | "edit_file"
+                        | "apply_patch"
+                        | "append_file"
+                        | "run_shell"
+                        | "update_plan"
+                        | "preview_app"
+                        | "open_preview"
+                        | "webfetch"
+                        | "websearch"
+                        | "android_preview"
+                )
+                || name.starts_with("mcp_")
         }
         "general" => {
             allows_media_generation(name)
                 || matches!(
-                name,
-                "write_file"
-                    | "edit_file"
-                    | "apply_patch"
-                    | "append_file"
-                    | "delete_file"
-                    | "move_file"
-                    | "create_dir"
-                    | "copy_file"
-                    | "run_shell"
-                    | "update_plan"
-                    | "set_task_report"
-                    | "git_init"
-                    | "git_status"
-                    | "git_diff"
-                    | "git_log"
-                    | "git_branch"
-                    | "git_commit"
-                    | "git_push"
-                    | "git_pull"
-                    | "webfetch"
-                    | "websearch"
-                    | "preview_app"
-                    | "open_preview"
-                    | "android_preview"
-            ) || name.starts_with("mcp_")
+                    name,
+                    "write_file"
+                        | "edit_file"
+                        | "apply_patch"
+                        | "append_file"
+                        | "delete_file"
+                        | "move_file"
+                        | "create_dir"
+                        | "copy_file"
+                        | "run_shell"
+                        | "update_plan"
+                        | "set_task_report"
+                        | "git_init"
+                        | "git_status"
+                        | "git_diff"
+                        | "git_log"
+                        | "git_branch"
+                        | "git_commit"
+                        | "git_push"
+                        | "git_pull"
+                        | "webfetch"
+                        | "websearch"
+                        | "preview_app"
+                        | "open_preview"
+                        | "android_preview"
+                )
+                || name.starts_with("mcp_")
         }
         _ => false,
     }
@@ -1176,6 +1181,7 @@ fn subagent_prompt(role: &str, params: &RunParams) -> String {
          - Never read or write outside the project. Never invent file contents, paths or command output.\n\
          - You cannot ask the user questions or create more subagents; make reasonable decisions and report assumptions.\n\
          - Batch related reads or independent tool calls into the same assistant turn whenever safe to conserve steps.\n\
+         - For project images, GIFs and videos use the media tools (open_image, preview_image, analyze_image, describe_image, gif_*, video_*). Vision/audio analysis requires the current model capability; never guess media content when a tool reports a capability error.\n\
          - For Android apps, use android_preview to build the debug APK, start/reuse the real emulator, install/launch the app, inspect the live screen and interact (tap/swipe/text/key/back/home/recents/rotate); stop it when done to release emulator RAM.\n\
          - Keep the final report focused: status, findings or files changed, commands run, and exact errors if any.",
         params.project_path
