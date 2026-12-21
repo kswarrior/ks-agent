@@ -425,7 +425,7 @@ func TestExtendedTabsWindows(t *testing.T) {
 	callTool(t, m, opts, "browser_navigate", map[string]any{"url": server.URL + "/index.html"})
 
 	newTab := callTool(t, m, opts, "browser_new_tab", map[string]any{"url": server.URL + "/page2.html"})
-	newTabID := fmtSprint(newTab["tab"].(map[string]any)["id"])
+	newTabID := fmt.Sprint(newTab["tab"].(map[string]any)["id"])
 	list := callTool(t, m, opts, "browser_list_tabs", nil)
 	if int(toFloat(list["count"])) != 2 {
 		t.Fatalf("list_tabs expected 2: %#v", list)
@@ -446,7 +446,7 @@ func TestExtendedTabsWindows(t *testing.T) {
 	if win["window"] != true {
 		t.Fatalf("new_window failed: %#v", win)
 	}
-	closedWindow := callTool(t, m, opts, "browser_close_window", map[string]any{"tab_id": fmtSprint(win["tab"].(map[string]any)["id"])})
+	closedWindow := callTool(t, m, opts, "browser_close_window", map[string]any{"tab_id": fmt.Sprint(win["tab"].(map[string]any)["id"])})
 	if closedWindow["closed"] != true {
 		t.Fatalf("close_window failed: %#v", closedWindow)
 	}
@@ -468,16 +468,16 @@ func TestExtendedSessionsStorage(t *testing.T) {
 	if int(toFloat(set["setCount"])) != 1 {
 		t.Fatalf("set_cookie failed: %#v", set)
 	}
-	if strings.Contains(fmtSprint(set), "super-secret-value") {
+	if strings.Contains(fmt.Sprint(set), "super-secret-value") {
 		t.Fatalf("set_cookie leaked value: %#v", set)
 	}
 	got := callTool(t, m, opts, "browser_get_cookies", map[string]any{"url": server.URL})
-	if int(toFloat(got["returned"])) < 1 || strings.Contains(fmtSprint(got), "super-secret-value") {
+	if int(toFloat(got["returned"])) < 1 || strings.Contains(fmt.Sprint(got), "super-secret-value") {
 		t.Fatalf("get_cookies masking failed: %#v", got)
 	}
 	callTool(t, m, opts, "browser_storage_set", map[string]any{"type": "local", "items": map[string]any{"ext_pref": "blue"}})
 	local := callTool(t, m, opts, "browser_get_local_storage", nil)
-	if !strings.Contains(fmtSprint(local), "blue") {
+	if !strings.Contains(fmt.Sprint(local), "blue") {
 		t.Fatalf("get_local_storage failed: %#v", local)
 	}
 	session := callTool(t, m, opts, "browser_get_session_storage", nil)
@@ -489,7 +489,7 @@ func TestExtendedSessionsStorage(t *testing.T) {
 	if saved["saved"] != true {
 		t.Fatalf("save_session failed: %#v", saved)
 	}
-	sessionPath := fmtSprint(saved["path"])
+	sessionPath := fmt.Sprint(saved["path"])
 	restored := callTool(t, m, opts, "browser_restore_session", map[string]any{"name": "ext-session"})
 	if restored["restored"] != true {
 		t.Fatalf("restore_session failed: %#v", restored)
