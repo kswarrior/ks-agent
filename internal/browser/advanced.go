@@ -2,10 +2,8 @@ package browser
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
-	"sort"
 	"strings"
 	"time"
 )
@@ -948,15 +946,3 @@ func (m *Manager) toolVerificationResume(ctx context.Context, args map[string]an
 		"message":  "Verification cleared. Automation can continue.",
 	}, nil
 }
-
-// helpers used across modules
-func sortedKeys(m map[string]*Download) []string {
-	keys := make([]string, 0, len(m))
-	for key := range m {
-		keys = append(keys, key)
-	}
-	sort.Strings(keys)
-	return keys
-}
-
-var _ = json.Marshal

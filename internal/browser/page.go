@@ -1131,7 +1131,7 @@ func (m *Manager) toolEvaluate(ctx context.Context, args map[string]any, opts To
 	if looksMutatingExpression(expression) {
 		approved, err := requireConfirmation(ctx, opts, UserPrompt{
 			Header:   "Confirm browser script",
-			Question: fmt.Sprintf("The assistant wants to run a page script that may modify data or trigger an action on %s.\n\nScript preview:\n%s\n\nAllow this script to run?", redactSecrets(truncateText(expression, 500))),
+			Question: fmt.Sprintf("The assistant wants to run a page script that may modify data or trigger an action on the current page.\n\nScript preview:\n%s\n\nAllow this script to run?", redactSecrets(truncateText(expression, 500))),
 			Options:  []string{"Confirm", "Cancel"},
 		})
 		if err != nil {

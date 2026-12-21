@@ -497,17 +497,6 @@ func isRoot() bool {
 	return os.Geteuid() == 0
 }
 
-func sanitizeToolValue(value any) any {
-	switch typed := value.(type) {
-	case map[string]any:
-		return redactValue(typed)
-	case []any:
-		return redactValue(typed)
-	default:
-		return value
-	}
-}
-
 // restartLaunched restarts Chromium with a different headless mode while
 // restoring the current tab URLs.
 func (m *Manager) restartLaunched(ctx context.Context, headless bool) error {

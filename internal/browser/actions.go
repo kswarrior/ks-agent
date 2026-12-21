@@ -2,7 +2,6 @@ package browser
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -1323,7 +1322,6 @@ return {
 		}
 		results = append(results, entryOut)
 	}
-	_ = json.Marshal
 	brief := m.safeBrief(ctx, t)
 	out := map[string]any{
 		"filled":     true,
