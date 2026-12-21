@@ -2282,100 +2282,210 @@ export function SettingsModal({
             </button>
           </div>
           <div className="settings-cards">
-            {providers.map((provider) => (
-              <div className="settings-card provider-card" key={provider.id}>
-                <div className="settings-card-main">
-                  <strong title={provider.name}>{provider.name}</strong>
-                  <span
-                    className="muted small"
-                    title={`${provider.baseUrl}${
-                      provider.modelsEndpoint ? ` · models: ${provider.modelsEndpoint}` : ''
-                    } · ${provider.hasKey ? 'key saved' : 'no key'}`}
-                  >
-                    {provider.baseUrl}
-                    {provider.modelsEndpoint ? ` · models: ${provider.modelsEndpoint}` : ''} ·{' '}
-                    {provider.hasKey ? 'key saved' : 'no key'}
-                  </span>
-                </div>
-                <div className="provider-card-actions">
-                  <button
-                    type="button"
-                    className="btn ghost small"
-                    disabled={busy}
-                    onClick={() => startDiscoverProvider(provider)}
-                  >
-                    Find models
-                  </button>
-                  <div className="provider-menu" style={{ position: 'relative' }}>
-                    <button
-                      className="icon-btn provider-menu-trigger"
-                      aria-label="Provider actions"
-                      aria-haspopup="menu"
-                      aria-expanded={openProviderMenuId === provider.id}
-                      disabled={busy}
-                      onClick={(event) => {
-                        const rect = (event.currentTarget as HTMLElement).getBoundingClientRect()
-                        if (openProviderMenuId === provider.id) {
-                          setOpenProviderMenuId(null)
-                          setProviderMenuRect(null)
-                        } else {
-                          setOpenProviderMenuId(provider.id)
-                          setProviderMenuRect(rect)
-                        }
-                      }}
-                    >
-                      ⋯
-                    </button>
-                    {openProviderMenuId === provider.id && providerMenuRect && createPortal(
-                      <div
-                        className="provider-menu-popup"
-                        role="menu"
-                        style={{
-                          position: 'fixed',
-                          top: providerMenuRect.bottom + 6,
-                          left: providerMenuRect.left,
-                          zIndex: 1000
-                        }}
+            {providers.map((provider) => {
+              const providerModels = models.filter((model) => model.providerId === provider.id)
+              return (
+                <div className="settings-card provider-card" key={provider.id}>
+                  <div className="provider-card-head">
+                    <div className="settings-card-main">
+                      <strong title={provider.name}>{provider.name}</strong>
+                      <span
+                        className="muted small"
+                        title={`${provider.baseUrl}${
+                          provider.modelsEndpoint ? ` · models: ${provider.modelsEndpoint}` : ''
+                        } · ${provider.hasKey ? 'key saved' : 'no key'}`}
                       >
+                        {provider.baseUrl}
+                        {provider.modelsEndpoint ? ` · models: ${provider.modelsEndpoint}` : ''} ·{' '}
+                        {provider.hasKey ? 'key saved' : 'no key'}
+                      </span>
+                    </div>
+                    <div className="provider-card-actions">
+                      <button
+                        type="button"
+                        className="btn ghost small"
+                        disabled={busy}
+                        onClick={() => startDiscoverProvider(provider)}
+                      >
+                        Find models
+                      </button>
+                      <div className="provider-menu" style={{ position: 'relative' }}>
                         <button
-                          className="model-menu-item"
-                          role="menuitem"
+                          className="icon-btn provider-menu-trigger"
+                          aria-label="Provider actions"
+                          aria-haspopup="menu"
+                          aria-expanded={openProviderMenuId === provider.id}
                           disabled={busy}
-                          onClick={() => startDiscoverProvider(provider)}
-                        >
-                          Find models
-                        </button>
-                        <button
-                          className="model-menu-item"
-                          role="menuitem"
-                          disabled={busy}
-                          onClick={() => {
-                            setOpenProviderMenuId(null)
-                            setProviderMenuRect(null)
-                            startEditProvider(provider)
+                          onClick={(event) => {
+                            const rect = (event.currentTarget as HTMLElement).getBoundingClientRect()
+                            if (openProviderMenuId === provider.id) {
+                              setOpenProviderMenuId(null)
+                              setProviderMenuRect(null)
+                            } else {
+                              setOpenProviderMenuId(provider.id)
+                              setProviderMenuRect(rect)
+                            }
                           }}
                         >
-                          Edit
+                          ⋯
                         </button>
-                        <button
-                          className="model-menu-item danger"
-                          role="menuitem"
-                          disabled={busy}
-                          onClick={() => {
-                            setOpenProviderMenuId(null)
-                            setProviderMenuRect(null)
-                            void run(() => deleteProvider(provider.id))
-                          }}
-                        >
-                          Delete
-                        </button>
-                      </div>,
-                      document.body
+                        {openProviderMenuId === provider.id && providerMenuRect && createPortal(
+                          <div
+                            className="provider-menu-popup"
+                            role="menu"
+                            style={{
+                              position: 'fixed',
+                              top: providerMenuRect.bottom + 6,
+                              left: providerMenuRect.left,
+                              zIndex: 1000
+                            }}
+                          >
+                            <button
+                              className="model-menu-item"
+                              role="menuitem"
+                              disabled={busy}
+                              onClick={() => startDiscoverProvider(provider)}
+                            >
+                              Find models
+                            </button>
+                            <button
+                              className="model-menu-item"
+                              role="menuitem"
+                              disabled={busy}
+                              onClick={() => {
+                                setOpenProviderMenuId(null)
+                                setProviderMenuRect(null)
+                                startEditProvider(provider)
+                              }}
+                            >
+                              Edit
+                            </button>
+                            <button
+                              className="model-menu-item danger"
+                              role="menuitem"
+                              disabled={busy}
+                              onClick={() => {
+                                setOpenProviderMenuId(null)
+                                setProviderMenuRect(null)
+                                void run(() => deleteProvider(provider.id))
+                              }}
+                            >
+                              Delete
+                            </button>
+                          </div>,
+                          document.body
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                  <div className="provider-models">
+                    <div className="provider-models-head">
+                      <span className="muted small">
+                        {providerModels.length} model{providerModels.length === 1 ? '' : 's'}
+                      </span>
+                      <button
+                        type="button"
+                        className="btn ghost small"
+                        disabled={busy}
+                        onClick={() => startAddModel(provider.id)}
+                      >
+                        + Add model
+                      </button>
+                    </div>
+                    {providerModels.length === 0 ? (
+                      <p className="empty-hint provider-models-empty">
+                        No models yet. Use Find models or add one manually.
+                      </p>
+                    ) : (
+                      <div className="provider-models-list">
+                        {providerModels.map((model) => (
+                          <div className="provider-model-row" key={model.id}>
+                            <div className="settings-card-main">
+                              <strong title={model.name}>{model.name}</strong>
+                              <span
+                                className="muted small"
+                                title={`${model.modelId} · ${model.contextWindow.toLocaleString()} tokens`}
+                              >
+                                {model.modelId} · {model.contextWindow.toLocaleString()} tokens
+                              </span>
+                            </div>
+                            <div className="provider-model-actions">
+                              <button
+                                type="button"
+                                className="btn ghost small"
+                                disabled={busy}
+                                onClick={() => startEditModel(model)}
+                              >
+                                Edit
+                              </button>
+                              <div className="model-menu" style={{ position: 'relative' }}>
+                                <button
+                                  className="icon-btn model-menu-trigger"
+                                  aria-label="Model actions"
+                                  aria-haspopup="menu"
+                                  aria-expanded={openModelMenuId === model.id}
+                                  disabled={busy}
+                                  onClick={(event) => {
+                                    const rect = (event.currentTarget as HTMLElement).getBoundingClientRect()
+                                    if (openModelMenuId === model.id) {
+                                      setOpenModelMenuId(null)
+                                      setModelMenuRect(null)
+                                    } else {
+                                      setOpenModelMenuId(model.id)
+                                      setModelMenuRect(rect)
+                                    }
+                                  }}
+                                >
+                                  ⋯
+                                </button>
+                                {openModelMenuId === model.id && modelMenuRect && createPortal(
+                                  <div
+                                    className="model-menu-popup"
+                                    role="menu"
+                                    style={{
+                                      position: 'fixed',
+                                      top: modelMenuRect.bottom + 6,
+                                      left: modelMenuRect.left,
+                                      zIndex: 1000
+                                    }}
+                                  >
+                                    <button
+                                      className="model-menu-item"
+                                      role="menuitem"
+                                      disabled={busy}
+                                      onClick={() => {
+                                        setOpenModelMenuId(null)
+                                        setModelMenuRect(null)
+                                        setContextTarget(model)
+                                      }}
+                                    >
+                                      Set context window
+                                    </button>
+                                    <button
+                                      className="model-menu-item danger"
+                                      role="menuitem"
+                                      disabled={busy}
+                                      onClick={() => {
+                                        setOpenModelMenuId(null)
+                                        setModelMenuRect(null)
+                                        void run(() => deleteModel(model.id))
+                                      }}
+                                    >
+                                      Delete
+                                    </button>
+                                  </div>,
+                                  document.body
+                                )}
+                              </div>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
                     )}
                   </div>
                 </div>
-              </div>
-            ))}
+              )
+            })}
             {providers.length === 0 && <p className="empty-hint">No providers yet.</p>}
           </div>
         </>
