@@ -1152,17 +1152,17 @@ func (m *Manager) toolSessionRestore(ctx context.Context, args map[string]any, o
 	m.syncTabs(ctx)
 	brief := m.safeBrief(ctx, activeTarget)
 	out := map[string]any{
-		"restored":           true,
-		"path":               path,
-		"savedAt":            saved.SavedAt,
-		"name":               saved.Name,
-		"cookiesRestored":    cookiesSet,
-		"cookiesFailed":      cookiesFailed,
-		"tabsRestored":       tabsRestored,
-		"storageKeysRestored": storageRestored,
-		"activeTabId":        activeTarget.id,
-		"url":                brief.URL,
-		"title":              brief.Title,
+		"restored":             true,
+		"path":                 path,
+		"savedAt":              saved.SavedAt,
+		"name":                 saved.Name,
+		"cookiesRestored":      cookiesSet,
+		"cookiesFailed":        cookiesFailed,
+		"tabsRestored":         tabsRestored,
+		"storageKeysRestored":  storageRestored,
+		"activeTabId":          activeTarget.id,
+		"url":                  brief.URL,
+		"title":                brief.Title,
 		"cookieValuesReturned": false,
 	}
 	if len(cookieErrors) > 0 {

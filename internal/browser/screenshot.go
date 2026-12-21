@@ -30,20 +30,20 @@ type screenshotClip struct {
 }
 
 type screenshotOutcome struct {
-	Path          string
-	AbsPath       string
-	MarkerPath    string
-	Inline        bool
-	Format        string
-	Width         int
-	Height        int
-	Bytes         int
-	Truncated     bool
-	FullPage      bool
-	URL           string
-	Title         string
-	TabID         string
-	CapturedAtMS  int64
+	Path         string
+	AbsPath      string
+	MarkerPath   string
+	Inline       bool
+	Format       string
+	Width        int
+	Height       int
+	Bytes        int
+	Truncated    bool
+	FullPage     bool
+	URL          string
+	Title        string
+	TabID        string
+	CapturedAtMS int64
 }
 
 func normalizeImageFormat(raw string) (format, ext string, err error) {
@@ -156,8 +156,8 @@ func resolveScreenshotPath(ctx context.Context, rawPath string, format, ext stri
 
 func (m *Manager) captureScreenshot(ctx context.Context, t *tab, format string, quality int, clip *screenshotClip, fullPage bool) ([]byte, int, int, bool, error) {
 	params := map[string]any{
-		"format":        format,
-		"fromSurface":   true,
+		"format":                format,
+		"fromSurface":           true,
 		"captureBeyondViewport": fullPage,
 	}
 	if format == "jpeg" {
@@ -316,18 +316,18 @@ func (m *Manager) saveScreenshot(ctx context.Context, t *tab, args map[string]an
 
 func screenshotOutput(m *Manager, outcome *screenshotOutcome, extra map[string]any) string {
 	payload := map[string]any{
-		"saved":        true,
-		"path":         outcome.Path,
-		"format":       outcome.Format,
-		"width":        outcome.Width,
-		"height":       outcome.Height,
-		"bytes":        outcome.Bytes,
-		"fullPage":     outcome.FullPage,
-		"url":          outcome.URL,
-		"title":        outcome.Title,
-		"tabId":        outcome.TabID,
-		"capturedAt":   outcome.CapturedAtMS,
-		"inline":       outcome.Inline,
+		"saved":      true,
+		"path":       outcome.Path,
+		"format":     outcome.Format,
+		"width":      outcome.Width,
+		"height":     outcome.Height,
+		"bytes":      outcome.Bytes,
+		"fullPage":   outcome.FullPage,
+		"url":        outcome.URL,
+		"title":      outcome.Title,
+		"tabId":      outcome.TabID,
+		"capturedAt": outcome.CapturedAtMS,
+		"inline":     outcome.Inline,
 	}
 	if !outcome.Inline {
 		payload["absolutePath"] = outcome.AbsPath

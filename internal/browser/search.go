@@ -526,12 +526,12 @@ func cleanSearchResults(raw []rawSearchResult, limit int) []SearchResult {
 		}
 		seen[canonical] = true
 		out = append(out, SearchResult{
-			Rank:        len(out) + 1,
-			Title:       redactSecrets(title),
-			URL:         canonical,
-			DisplayURL:  redactSecrets(display),
-			Snippet:     redactSecrets(snippet),
-			Source:      redactSecrets(source),
+			Rank:       len(out) + 1,
+			Title:      redactSecrets(title),
+			URL:        canonical,
+			DisplayURL: redactSecrets(display),
+			Snippet:    redactSecrets(snippet),
+			Source:     redactSecrets(source),
 		})
 	}
 	return out
@@ -696,14 +696,14 @@ func (m *Manager) submitSearchInPage(ctx context.Context, t *tab, query string) 
 
 func searchStateResponse(state *SearchState, raw rawSearchPage) map[string]any {
 	out := map[string]any{
-		"engine":       state.Engine,
-		"query":        state.Query,
-		"url":          redactSecrets(state.URL),
-		"page":         state.Page,
-		"resultCount":  len(state.Results),
-		"results":      publicSearchResults(state.Results),
-		"hasNextPage":  state.HasNextPage,
-		"updatedAt":    state.UpdatedAt,
+		"engine":      state.Engine,
+		"query":       state.Query,
+		"url":         redactSecrets(state.URL),
+		"page":        state.Page,
+		"resultCount": len(state.Results),
+		"results":     publicSearchResults(state.Results),
+		"hasNextPage": state.HasNextPage,
+		"updatedAt":   state.UpdatedAt,
 	}
 	if state.NextURL != "" {
 		out["nextPageUrl"] = redactSecrets(state.NextURL)
@@ -906,13 +906,13 @@ func (m *Manager) toolSearch(ctx context.Context, name string, args map[string]a
 		}
 	}
 	result := map[string]any{
-		"engine":      engine,
-		"multi":       true,
-		"queryCount":  len(queries),
-		"completed":   completed,
+		"engine":       engine,
+		"multi":        true,
+		"queryCount":   len(queries),
+		"completed":    completed,
 		"totalResults": totalResults,
-		"searches":    searches,
-		"tabId":       t.id,
+		"searches":     searches,
+		"tabId":        t.id,
 	}
 	if verification != nil {
 		result["verificationRequired"] = true
@@ -1028,9 +1028,9 @@ func (m *Manager) toolSearchStep(ctx context.Context, args map[string]any, opts 
 	if v := pendingVerificationForTab(m, t); v != nil {
 		restorePrevious()
 		return verificationSearchResult(v, state.Engine, state.Query, map[string]any{
-			"page":     maxInt(1, previousPage+delta),
+			"page":      maxInt(1, previousPage+delta),
 			"direction": direction,
-			"message":  v.Message + "\nComplete the verification, call browser_verification_resume, then retry browser_search_" + direction + ".",
+			"message":   v.Message + "\nComplete the verification, call browser_verification_resume, then retry browser_search_" + direction + ".",
 		}), nil
 	}
 	m.handleSearchConsent(ctx, t)
