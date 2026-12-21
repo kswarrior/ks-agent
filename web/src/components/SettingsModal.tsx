@@ -502,6 +502,7 @@ export function SettingsModal({
   const [modelAdapter, setModelAdapter] = useState('auto')
   const [editingModelId, setEditingModelId] = useState<string | null>(null)
   const [discoverProviderId, setDiscoverProviderId] = useState<string | null>(null)
+  const [discoverModelsEndpoint, setDiscoverModelsEndpoint] = useState('')
   const [discoverAdapter, setDiscoverAdapter] = useState('auto')
   const [discoverModelSearch, setDiscoverModelSearch] = useState('')
   const [discoverSelected, setDiscoverSelected] = useState<Set<string>>(() => new Set())
@@ -533,10 +534,14 @@ export function SettingsModal({
   const modelContextValue = Math.round(Number(modelContextWindow))
   const modelContextValid =
     Number.isFinite(modelContextValue) && modelContextValue >= 1_000 && modelContextValue <= 10_000_000
+  const modelsEndpointValue = modelsEndpoint.trim()
+  const modelsEndpointValid = isValidModelsEndpoint(modelsEndpoint)
+  const discoverEndpointValue = discoverModelsEndpoint.trim()
+  const discoverEndpointValid = isValidModelsEndpoint(discoverModelsEndpoint)
 
   const providerFormOpen = view === 'add-provider' || view === 'edit-provider'
   const providerDiscovery = useProviderModelDiscovery({
-    enabled: providerFormOpen,
+    enabled: providerFormOpen && modelsEndpointValid,
     providerId: editingProviderId,
     baseUrl,
     apiKey,
@@ -559,17 +564,15 @@ export function SettingsModal({
     ? providers.find((provider) => provider.id === discoverProviderId) ?? null
     : null
   const discoverModelDiscovery = useProviderModelDiscovery({
-    enabled: view === 'discover-models' && Boolean(discoverProvider),
+    enabled: view === 'discover-models' && Boolean(discoverProvider) && discoverEndpointValid,
     providerId: discoverProvider?.id ?? null,
     baseUrl: discoverProvider?.baseUrl ?? '',
     apiKey: '',
     useStoredKey: true,
     adapter: discoverAdapter,
-    modelsEndpoint: discoverProvider?.modelsEndpoint ?? ''
+    modelsEndpoint: discoverModelsEndpoint
   })
   const providerDiscoveryState = providerDiscovery.state
-  const modelsEndpointValue = modelsEndpoint.trim()
-  const modelsEndpointValid = isValidModelsEndpoint(modelsEndpoint)
   const providerModelQueryValue = providerModelQuery.trim().toLowerCase()
   const filteredProviderDiscoveredModels = providerModelQueryValue
     ? providerDiscoveryState.models.filter((model) => {
@@ -621,6 +624,20 @@ export function SettingsModal({
   const discoverFilteredSelectable = discoverFilteredModels.filter(
     (model) => !discoverAddedIds.has(model.id)
   )
+  const discoverBulkAllSelected =
+    discoverFilteredSelectable.length > 0 &&
+    discoverFilteredSelectable.every((model) => effectiveDiscoverSelected.has(model.id))
+  const discoverManualIdValue = discoverManualId.trim()
+  const discoverManualTooLong = discoverManualIdValue.length > 500
+  const discoverManualAlreadyAdded =
+    discoverManualIdValue.length > 0 && discoverAddedIds.has(discoverManualIdValue)
+  const discoverEndpointDirty =
+    discoverEndpointValue !== (discoverProvider?.modelsEndpoint ?? '').trim()
+  const discoverEndpointHint = discoverProvider
+    ? discoverEndpointValue
+      ? `Using custom endpoint: ${discoverEndpointValue}`
+      : `Default discovery: GET ${normalizeBaseUrl(discoverProvider.baseUrl)}/models with Bearer auth when a key is set.`
+    : ''
 
   useEffect(() => {
     if (!providers.some((provider) => provider.id === providerId)) {
@@ -786,8 +803,43 @@ export function SettingsModal({
     }
   }
 
+  const saveDiscoverEndpoint = async () => {
+    if (!discoverProvider) return
+    if (!discoverEndpointValid) {
+      setError('Models endpoint must be a valid http(s) URL or path without whitespace or fragments.')
+      return
+    }
+    setBusy(true)
+    setError(null)
+    setDiscoverNotice(null)
+    try {
+      await updateProvider(discoverProvider.id, { modelsEndpoint: discoverEndpointValue })
+      await onRefresh()
+      setDiscoverNotice(
+        discoverEndpointValue ? 'Custom models endpoint saved.' : 'Models endpoint reset to the default.'
+      )
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : String(caught))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const toggleDiscoverBulkSelection = () => {
+    setDiscoverSelected((current) => {
+      const next = new Set(current)
+      if (discoverBulkAllSelected) {
+        for (const model of discoverFilteredSelectable) next.delete(model.id)
+      } else {
+        for (const model of discoverFilteredSelectable) next.add(model.id)
+      }
+      return next
+    })
+  }
+
   const startDiscoverProvider = (provider: ProviderPublic) => {
     setDiscoverProviderId(provider.id)
+    setDiscoverModelsEndpoint(provider.modelsEndpoint ?? '')
     setDiscoverAdapter('auto')
     setDiscoverModelSearch('')
     setDiscoverSelected(new Set())
