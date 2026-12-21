@@ -511,7 +511,9 @@ export function SettingsModal({
   const [manualModelId, setManualModelId] = useState('')
   const [modelAdapter, setModelAdapter] = useState('auto')
   const [editingModelId, setEditingModelId] = useState<string | null>(null)
+  const [modelFormReturnView, setModelFormReturnView] = useState<SettingsView>('list')
   const [discoverProviderId, setDiscoverProviderId] = useState<string | null>(null)
+  const [discoverReturnView, setDiscoverReturnView] = useState<SettingsView>('list')
   const [discoverModelsEndpoint, setDiscoverModelsEndpoint] = useState('')
   const [discoverAdapter, setDiscoverAdapter] = useState('auto')
   const [discoverModelSearch, setDiscoverModelSearch] = useState('')
@@ -573,6 +575,12 @@ export function SettingsModal({
   const discoverProvider = discoverProviderId
     ? providers.find((provider) => provider.id === discoverProviderId) ?? null
     : null
+  const editingProvider = editingProviderId
+    ? providers.find((provider) => provider.id === editingProviderId) ?? null
+    : null
+  const editingProviderModels = editingProvider
+    ? models.filter((model) => model.providerId === editingProvider.id)
+    : []
   const discoverModelDiscovery = useProviderModelDiscovery({
     enabled: view === 'discover-models' && Boolean(discoverProvider) && discoverEndpointValid,
     providerId: discoverProvider?.id ?? null,
@@ -847,7 +855,7 @@ export function SettingsModal({
     })
   }
 
-  const startDiscoverProvider = (provider: ProviderPublic) => {
+  const startDiscoverProvider = (provider: ProviderPublic, returnTo: SettingsView = 'list') => {
     setOpenProviderMenuId(null)
     setProviderMenuRect(null)
     setDiscoverProviderId(provider.id)
@@ -857,6 +865,7 @@ export function SettingsModal({
     setDiscoverSelected(new Set())
     setDiscoverNotice(null)
     setDiscoverManualId('')
+    setDiscoverReturnView(returnTo)
     setError(null)
     setView('discover-models')
   }
@@ -928,24 +937,26 @@ export function SettingsModal({
     setView('edit-provider')
   }
 
-  const startEditModel = (model: ModelEntry) => {
+  const startEditModel = (model: ModelEntry, returnTo: SettingsView = 'list') => {
     setEditingModelId(model.id)
     setProviderId(model.providerId)
     setModelName(model.name)
     setModelId(model.modelId)
     setModelContextWindow(String(model.contextWindow))
     setModelAdapter('auto')
+    setModelFormReturnView(returnTo)
     setError(null)
     setView('edit-model')
   }
 
-  const startAddModel = (targetProviderId?: string) => {
-    if (targetProviderId) setProviderId(targetProviderId)
+  const startAddModel = (targetProviderId: string, returnTo: SettingsView = 'list') => {
+    setProviderId(targetProviderId)
     setEditingModelId(null)
     setModelName('')
     setModelId('')
     setModelContextWindow(String(DEFAULT_CONTEXT_WINDOW))
     setModelAdapter('auto')
+    setModelFormReturnView(returnTo)
     setError(null)
     setView('add-model')
   }
@@ -964,7 +975,7 @@ export function SettingsModal({
   const cancelModelForm = () => {
     setEditingModelId(null)
     setModelAdapter('auto')
-    setView('list')
+    setView(modelFormReturnView)
     setError(null)
   }
 
@@ -1361,6 +1372,131 @@ export function SettingsModal({
           </label>
         )}
       </div>
+      {editingProvider && (
+        <div className="provider-models">
+          <div className="provider-models-head">
+            <div className="settings-card-main">
+              <strong>Models</strong>
+              <span className="muted small">
+                {editingProviderModels.length === 0
+                  ? 'No models saved for this provider yet.'
+                  : `${editingProviderModels.length} model${
+                      editingProviderModels.length === 1 ? '' : 's'
+                    } saved for this provider.`}
+              </span>
+            </div>
+            <div className="provider-card-actions">
+              <button
+                type="button"
+                className="btn ghost small"
+                disabled={busy}
+                onClick={() => startDiscoverProvider(editingProvider, 'edit-provider')}
+              >
+                Find models
+              </button>
+              <button
+                type="button"
+                className="btn primary small"
+                disabled={busy}
+                onClick={() => startAddModel(editingProvider.id, 'edit-provider')}
+              >
+                + Add model
+              </button>
+            </div>
+          </div>
+          {editingProviderModels.length === 0 ? (
+            <p className="empty-hint provider-models-empty">
+              No models yet. Use Find models or add one manually.
+            </p>
+          ) : (
+            <div className="provider-models-list">
+              {editingProviderModels.map((model) => (
+                <div className="provider-model-row" key={model.id}>
+                  <div className="settings-card-main">
+                    <strong title={model.name}>{model.name}</strong>
+                    <span
+                      className="muted small"
+                      title={`${model.modelId} · ${model.contextWindow.toLocaleString()} tokens`}
+                    >
+                      {model.modelId} · {model.contextWindow.toLocaleString()} tokens
+                    </span>
+                  </div>
+                  <div className="provider-model-actions">
+                    <button
+                      type="button"
+                      className="btn ghost small"
+                      disabled={busy}
+                      onClick={() => startEditModel(model, 'edit-provider')}
+                    >
+                      Edit
+                    </button>
+                    <div className="model-menu" style={{ position: 'relative' }}>
+                      <button
+                        type="button"
+                        className="icon-btn model-menu-trigger"
+                        aria-label={`Model actions for ${model.name}`}
+                        aria-haspopup="menu"
+                        aria-expanded={openModelMenuId === model.id}
+                        disabled={busy}
+                        onClick={(event) => {
+                          const rect = (event.currentTarget as HTMLElement).getBoundingClientRect()
+                          if (openModelMenuId === model.id) {
+                            setOpenModelMenuId(null)
+                            setModelMenuRect(null)
+                          } else {
+                            setOpenModelMenuId(model.id)
+                            setModelMenuRect(rect)
+                          }
+                        }}
+                      >
+                        ⋯
+                      </button>
+                      {openModelMenuId === model.id && modelMenuRect && createPortal(
+                        <div
+                          className="model-menu-popup"
+                          role="menu"
+                          style={{
+                            position: 'fixed',
+                            top: modelMenuRect.bottom + 6,
+                            left: modelMenuRect.left,
+                            zIndex: 1000
+                          }}
+                        >
+                          <button
+                            className="model-menu-item"
+                            role="menuitem"
+                            disabled={busy}
+                            onClick={() => {
+                              setOpenModelMenuId(null)
+                              setModelMenuRect(null)
+                              setContextTarget(model)
+                            }}
+                          >
+                            Set context window
+                          </button>
+                          <button
+                            className="model-menu-item danger"
+                            role="menuitem"
+                            disabled={busy}
+                            onClick={() => {
+                              setOpenModelMenuId(null)
+                              setModelMenuRect(null)
+                              void run(() => deleteModel(model.id))
+                            }}
+                          >
+                            Delete
+                          </button>
+                        </div>,
+                        document.body
+                      )}
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
       <div className="settings-form-actions">
         <button
           type="button"
