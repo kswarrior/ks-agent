@@ -199,7 +199,7 @@ const __ks = (() => {
       disabled: !!el.disabled,
       readOnly: !!el.readOnly,
       checked: type === 'checkbox' || type === 'radio' ? !!el.checked : undefined,
-      hasValue: tag === 'select' ? !!el.value : (el.isContentEditable ? clean(el.innerText).length > 0 : String(el.value || '').length > 0),
+      hasValue: type === 'checkbox' || type === 'radio' ? !!el.checked : (tag === 'select' ? !!el.value : (el.isContentEditable ? clean(el.innerText).length > 0 : String(el.value || '').length > 0)),
       multiple: tag === 'select' ? !!el.multiple : undefined,
       options: tag === 'select' ? Array.from(el.options).slice(0, 40).map((opt) => ({ value: opt.value, label: clean(opt.textContent).slice(0, 100), selected: opt.selected, disabled: opt.disabled })) : undefined,
       sensitive,
@@ -350,8 +350,8 @@ const __ks = (() => {
     if (tag === 'select') {
       const selected = setSelect(el, {
         value: spec.value !== undefined ? spec.value : spec.option_value,
-        label: spec.label !== undefined ? spec.label : spec.option_label,
-        index: spec.option_index !== undefined ? spec.option_index : spec.index,
+        label: spec.option_label !== undefined ? spec.option_label : spec.value_label,
+        index: spec.option_index !== undefined ? spec.option_index : undefined,
         values: spec.values
       });
       return { action: 'select', selected };
