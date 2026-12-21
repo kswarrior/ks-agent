@@ -36,6 +36,12 @@ type Config struct {
 	AndroidIdleTimeoutSec    int
 	AndroidBuildTimeoutSec   int
 	AndroidInstallTimeoutSec int
+
+	BrowserBin          string
+	BrowserProfileDir   string
+	BrowserHeadless     bool
+	BrowserIdleTimeout  int
+	BrowserDownloadRoot string
 }
 
 func FromEnv() *Config {
@@ -154,6 +160,24 @@ func FromEnv() *Config {
 		AndroidIdleTimeoutSec:    envIntRange("KS_ANDROID_IDLE_TIMEOUT_SEC", 180, 15, 3600),
 		AndroidBuildTimeoutSec:   envIntRange("KS_ANDROID_BUILD_TIMEOUT_SEC", 600, 30, 3600),
 		AndroidInstallTimeoutSec: envIntRange("KS_ANDROID_INSTALL_TIMEOUT_SEC", 300, 30, 3600),
+
+		BrowserBin:          strings.TrimSpace(os.Getenv("KS_BROWSER_BIN")),
+		BrowserProfileDir:   abs(envOr("KS_BROWSER_PROFILE_DIR", filepath.Join(configDir, "browser", "profile"))),
+		BrowserHeadless:     envBool("KS_BROWSER_HEADLESS", true),
+		BrowserIdleTimeout:  envIntRange("KS_BROWSER_IDLE_TIMEOUT_SEC", 1800, 30, 86400),
+		BrowserDownloadRoot: abs(envOr("KS_BROWSER_DOWNLOAD_DIR", filepath.Join(configDir, "browser", "downloads"))),
+	}
+}
+
+func envBool(key string, fallback bool) bool {
+	value := strings.ToLower(strings.TrimSpace(os.Getenv(key)))
+	switch value {
+	case "1", "true", "yes", "on":
+		return true
+	case "0", "false", "no", "off":
+		return false
+	default:
+		return fallback
 	}
 }
 
