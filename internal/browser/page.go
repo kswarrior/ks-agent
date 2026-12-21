@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/url"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -1175,14 +1176,20 @@ func looksMutatingExpression(expression string) bool {
 	lower := strings.ToLower(expression)
 	mutating := []string{
 		".click(", ".submit(", "requestsubmit(", "dispatchevent(", "fetch(", "xmlhttprequest",
-		"navigator.sendbeacon", "location.href", "location.assign", "location.replace", "window.open(",
+		"navigator.sendbeacon", "location.assign", "location.replace", "window.open(",
 		"document.cookie=", "setitem(", "removeitem(", "localstorage.clear", "sessionstorage.clear",
 		"delete ", "postmessage(", "createelement('form')", `createelement("form")`,
+		".innerhtml =", ".innerhtml=", ".outerhtml =", ".outerhtml=",
 	}
 	for _, token := range mutating {
 		if strings.Contains(lower, token) {
 			return true
 		}
+	}
+	// Assigning to location (location.href = ..., location = ...) navigates, but
+	// merely reading location.href/location.pathname is safe and shouldn't ask.
+	if regexp.MustCompile(`\blocation(?:\s*\.\s*(?:href|pathname|search|hash))?\s*=[^=]`).MatchString(lower) {
+		return true
 	}
 	return false
 }

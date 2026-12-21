@@ -26,7 +26,7 @@ func TestDebugLiveBingDom(t *testing.T) {
 	  h2aCount: document.querySelectorAll('#b_results h2 a[href]').length,
 	  mainCount: document.querySelectorAll('main').length,
 	  bodyStart: (document.body.innerText||'').slice(0, 600),
-	  liHtml: (document.querySelector('#b_results > li')||{}).outerHTML ? document.querySelector('#b_results > li').outerHTML.slice(0, 1000) : '',
+	  liHtml: (document.querySelector('#b_results > li')||{}).outerHTML ? document.querySelector('#b_results > li').outerHTML.slice(0, 1200) : '',
 	  classes: Array.from(document.querySelectorAll('#b_results > li')).slice(0,5).map(x=>x.className)
 	})`
 	res, err := m.ExecuteTool(ctx, "browser_evaluate", map[string]any{"expression": expr}, ToolOptions{})
