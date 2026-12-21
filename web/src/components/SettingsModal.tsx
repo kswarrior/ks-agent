@@ -752,6 +752,51 @@ export function SettingsModal({
     }
   }
 
+  const toggleDiscoveredSelection = (modelIdValue: string, checked: boolean) => {
+    setDiscoverSelected((current) => {
+      const next = new Set(current)
+      if (checked) next.add(modelIdValue)
+      else next.delete(modelIdValue)
+      return next
+    })
+  }
+
+  const addDiscoveredModels = async (entries: DiscoveredModel[]) => {
+    if (!discoverProvider || entries.length === 0) return
+    setBusy(true)
+    setError(null)
+    setDiscoverNotice(null)
+    const manualId = discoverManualId.trim()
+    try {
+      const result = await syncProviderModels(discoverProvider.id, entries)
+      setDiscoverSelected(new Set())
+      if (manualId && entries.length === 1 && entries[0].id === manualId) {
+        setDiscoverManualId('')
+      }
+      setDiscoverNotice(
+        result.added > 0
+          ? `Added ${result.added} model${result.added === 1 ? '' : 's'}.`
+          : 'No new models were added — they are already in the list.'
+      )
+      await onRefresh()
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : String(caught))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const startDiscoverProvider = (provider: ProviderPublic) => {
+    setDiscoverProviderId(provider.id)
+    setDiscoverAdapter('auto')
+    setDiscoverModelSearch('')
+    setDiscoverSelected(new Set())
+    setDiscoverNotice(null)
+    setDiscoverManualId('')
+    setError(null)
+    setView('discover-models')
+  }
+
   const openTab = (next: SettingsTab) => {
     setTab(next)
     setView('list')
@@ -794,9 +839,11 @@ export function SettingsModal({
     setSelectedPresetId(preset.id)
     setProviderName(preset.id === 'custom' ? '' : preset.name)
     setBaseUrl(preset.baseUrl)
+    setModelsEndpoint('')
     setApiKey('')
     setClearProviderKey(false)
     setDiscoveryAdapter('auto')
+    setProviderModelQuery('')
     setManualModelId('')
     setEditingProviderId(null)
     setError(null)
@@ -807,9 +854,11 @@ export function SettingsModal({
     setEditingProviderId(provider.id)
     setProviderName(provider.name)
     setBaseUrl(provider.baseUrl)
+    setModelsEndpoint(provider.modelsEndpoint ?? '')
     setApiKey('')
     setClearProviderKey(false)
     setDiscoveryAdapter('auto')
+    setProviderModelQuery('')
     setManualModelId('')
     setError(null)
     setView('edit-provider')
@@ -839,7 +888,9 @@ export function SettingsModal({
   const cancelProviderForm = () => {
     setEditingProviderId(null)
     setClearProviderKey(false)
+    setModelsEndpoint('')
     setDiscoveryAdapter('auto')
+    setProviderModelQuery('')
     setManualModelId('')
     setView('list')
     setError(null)
