@@ -402,10 +402,10 @@ func (m *Manager) launchProcess(ctx context.Context) error {
 	select {
 	case wsURL = <-wsChan:
 	case err := <-done:
-		return fmt.Errorf("Chromium exited before DevTools was ready: %v\n%s", err, lastLines(log.tail(8)))
+		return fmt.Errorf("Chromium exited before DevTools was ready: %v\n%s", err, lastLines(log.tail(120)))
 	case <-launchCtx.Done():
 		killProcessGroup(cmd)
-		return fmt.Errorf("Chromium did not expose DevTools in time: %s", lastLines(log.tail(8)))
+		return fmt.Errorf("Chromium did not expose DevTools in time: %s", lastLines(log.tail(120)))
 	}
 
 	m.mu.Lock()
