@@ -412,7 +412,7 @@ func TestBrowserInteractionsFormsDialogsUploadDownload(t *testing.T) {
 		map[string]any{"selector": "#subscribe", "checked": true},
 		map[string]any{"selector": "#notes", "value": "Hello notes"},
 	}})
-	if int(toFloat(filled["filled"])) != 4 {
+	if int(toFloat(filled["count"])) != 4 || filled["filled"] != true {
 		t.Fatalf("fill_form did not fill 4 fields: %#v", filled)
 	}
 	// Select option tool directly.
@@ -697,21 +697,8 @@ func TestBrowserScreenshotsVisionTabsStorageAndSessions(t *testing.T) {
 	if len(entries) < 2 || strings.Contains(fmt.Sprint(storageGet), "super-secret-token") {
 		t.Fatalf("storage_get masking failed: %#v", storageGet)
 	}
-	// Removing storage requires confirmation.
-	confirm.mu.Lock()
-	var sawDeleteStorage bool
-	confirm.answer = func(p UserPrompt) bool {
-		if p.Header == "Confirm deleting site storage" {
-			sawDeleteStorage = true
-		}
-		return true
-	}
-	confirm.mu.Unlock()
-	removed := callTool(t, m, opts, "browser_storage_set", map[string]any{"type": "local", "remove": []any{"pref"}})
-	if removed["updated"] != true || !sawDeleteStorage {
-		t.Fatalf("storage removal failed: %#v", removed)
-	}
-	// Session save/restore persists cookies and localStorage.
+	// Session save/restore persists cookies and localStorage. Save before
+	// testing storage removal so the saved snapshot includes both keys.
 	saved := callTool(t, m, opts, "browser_session_save", map[string]any{"name": "test-session"})
 	if saved["saved"] != true {
 		t.Fatalf("session save failed: %#v", saved)
@@ -726,6 +713,24 @@ func TestBrowserScreenshotsVisionTabsStorageAndSessions(t *testing.T) {
 	}
 	if strings.Contains(fmt.Sprint(saved), "secret-cookie-value") || strings.Contains(fmt.Sprint(saved), "super-secret-token") {
 		t.Fatalf("session save leaked secrets: %#v", saved)
+	}
+	// Removing storage requires confirmation.
+	confirm.mu.Lock()
+	var sawDeleteStorage bool
+	confirm.answer = func(p UserPrompt) bool {
+		if p.Header == "Confirm deleting site storage" {
+			sawDeleteStorage = true
+		}
+		return true
+	}
+	confirm.mu.Unlock()
+	removed := callTool(t, m, opts, "browser_storage_set", map[string]any{"type": "local", "remove": []any{"pref"}})
+	if removed["updated"] != true || !sawDeleteStorage {
+		t.Fatalf("storage removal failed: %#v", removed)
+	}
+	afterRemoval := callTool(t, m, opts, "browser_storage_get", map[string]any{"type": "local"})
+	if strings.Contains(fmt.Sprint(afterRemoval), "\"key\":\"pref\"") {
+		t.Fatalf("pref was not removed from storage: %#v", afterRemoval)
 	}
 	// Clear cookies with confirmation, then restore session.
 	confirm.mu.Lock()
