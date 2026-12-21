@@ -10,6 +10,7 @@ import type {
   CreateProjectInput,
   DatabaseSettings,
   DirectoryListing,
+  DiscoveredModel,
   ExtensionInfo,
   ExtensionKind,
   FileContent,
@@ -28,6 +29,8 @@ import type {
   ModelEntry,
   PreviewStatus,
   Project,
+  ProviderDiscoveryRequest,
+  ProviderDiscoveryResult,
   ProviderPublic,
   Question,
   RetrySettings,
@@ -371,6 +374,16 @@ export const updateProvider = (
   body: { name?: string; baseUrl?: string; apiKey?: string }
 ) => req<ProviderPublic>(`/api/providers/${encodeURIComponent(id)}`, json('PATCH', body))
 export const deleteProvider = (id: string) => req<{ ok: true }>(`/api/providers/${id}`, { method: 'DELETE' })
+export const discoverProviderModels = (body: ProviderDiscoveryRequest, signal?: AbortSignal) =>
+  req<ProviderDiscoveryResult>('/api/providers/discover', {
+    ...json('POST', body),
+    ...(signal ? { signal } : {})
+  })
+export const syncProviderModels = (providerId: string, models: DiscoveredModel[]) =>
+  req<{ ok: true; added: number }>(
+    `/api/providers/${encodeURIComponent(providerId)}/models/sync`,
+    json('POST', { models })
+  )
 
 export const listModels = () => req<ModelEntry[]>('/api/models')
 export const createModel = (body: {

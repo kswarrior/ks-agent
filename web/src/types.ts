@@ -118,6 +118,27 @@ export interface ModelEntry {
   providerName?: string
 }
 
+export interface DiscoveredModel {
+  id: string
+  name?: string
+}
+
+export interface ProviderDiscoveryRequest {
+  providerId?: string
+  baseUrl?: string
+  apiKey?: string
+  useStoredKey?: boolean
+  adapter?: string
+}
+
+export interface ProviderDiscoveryResult {
+  supported: boolean
+  adapter?: string
+  models: DiscoveredModel[]
+  error?: string
+  upstreamStatus?: number
+}
+
 export interface ExtensionTool {
   name: string
   description: string

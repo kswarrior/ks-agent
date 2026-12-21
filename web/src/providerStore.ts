@@ -1,5 +1,11 @@
 import * as api from './api'
-import type { ModelEntry, ProviderPublic } from './types'
+import type {
+  DiscoveredModel,
+  ModelEntry,
+  ProviderDiscoveryRequest,
+  ProviderDiscoveryResult,
+  ProviderPublic
+} from './types'
 
 const MODE_KEY = 'ks.security.browserProviderStorage.v1'
 const PROVIDERS_KEY = 'ks.security.providers.v1'
@@ -219,6 +225,72 @@ export async function deleteProvider(id: string): Promise<{ ok: true }> {
     readModels().filter((model) => model.providerId !== id)
   )
   return { ok: true }
+}
+
+export async function discoverModels(
+  input: {
+    providerId?: string | null
+    baseUrl: string
+    apiKey?: string
+    useStoredKey?: boolean
+    adapter?: string
+  },
+  signal?: AbortSignal
+): Promise<ProviderDiscoveryResult> {
+  if (!isBrowserProviderStorage()) {
+    const body: ProviderDiscoveryRequest = { baseUrl: input.baseUrl.trim() }
+    if (input.providerId) body.providerId = input.providerId
+    if (input.adapter) body.adapter = input.adapter
+    const apiKey = input.apiKey?.trim() ?? ''
+    if (apiKey) body.apiKey = apiKey
+    else if (input.providerId && input.useStoredKey) body.useStoredKey = true
+    return api.discoverProviderModels(body, signal)
+  }
+
+  let baseUrl = input.baseUrl.trim()
+  let apiKey = input.apiKey?.trim() ?? ''
+  if (input.providerId) {
+    const stored = readProviders().find((provider) => provider.id === input.providerId)
+    if (!baseUrl && stored) baseUrl = trimBaseUrl(stored.baseUrl)
+    if (!apiKey && input.useStoredKey && stored) apiKey = stored.apiKey.trim()
+  }
+  const body: ProviderDiscoveryRequest = { baseUrl }
+  if (apiKey) body.apiKey = apiKey
+  if (input.adapter) body.adapter = input.adapter
+  return api.discoverProviderModels(body, signal)
+}
+
+export async function syncProviderModels(
+  providerId: string,
+  discovered: DiscoveredModel[]
+): Promise<{ ok: true; added: number }> {
+  if (!isBrowserProviderStorage()) return api.syncProviderModels(providerId, discovered)
+  if (!readProviders().some((provider) => provider.id === providerId)) {
+    throw new Error('provider not found')
+  }
+  const existing = readModels()
+  const seen = new Set(
+    existing.filter((model) => model.providerId === providerId).map((model) => model.modelId)
+  )
+  const now = Date.now()
+  const additions: ModelEntry[] = []
+  for (const item of discovered) {
+    const modelId = typeof item?.id === 'string' ? item.id.trim() : ''
+    if (!modelId || seen.has(modelId)) continue
+    seen.add(modelId)
+    const providedName = typeof item?.name === 'string' ? item.name.trim() : ''
+    const name = providedName && providedName !== modelId ? providedName : modelId
+    additions.push({
+      id: newLocalId('model'),
+      providerId,
+      name,
+      modelId,
+      contextWindow: 128_000,
+      createdAt: now + additions.length
+    })
+  }
+  if (additions.length > 0) writeArray(MODELS_KEY, [...existing, ...additions])
+  return { ok: true, added: additions.length }
 }
 
 export async function listModels(): Promise<ModelEntry[]> {

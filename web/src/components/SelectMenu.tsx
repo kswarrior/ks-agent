@@ -13,7 +13,9 @@ export function SelectMenu({
   placeholder = 'Select…',
   disabled = false,
   ariaLabel,
-  className = ''
+  className = '',
+  searchable = false,
+  searchPlaceholder = 'Search…'
 }: {
   value: string
   options: SelectOption[]
@@ -22,13 +24,23 @@ export function SelectMenu({
   disabled?: boolean
   ariaLabel?: string
   className?: string
+  searchable?: boolean
+  searchPlaceholder?: string
 }) {
   const [open, setOpen] = useState(false)
+  const [search, setSearch] = useState('')
   const [rect, setRect] = useState<DOMRect | null>(null)
   const [placement, setPlacement] = useState<'down' | 'up'>('down')
   const triggerRef = useRef<HTMLButtonElement | null>(null)
   const popupRef = useRef<HTMLDivElement | null>(null)
   const selected = options.find((option) => option.value === value)
+  const query = searchable ? search.trim().toLowerCase() : ''
+  const visibleOptions = query
+    ? options.filter(
+        (option) =>
+          option.label.toLowerCase().includes(query) || option.value.toLowerCase().includes(query)
+      )
+    : options
 
   const position = () => {
     const next = triggerRef.current?.getBoundingClientRect()
@@ -39,7 +51,10 @@ export function SelectMenu({
   }
 
   useEffect(() => {
-    if (!open) return
+    if (!open) {
+      setSearch('')
+      return
+    }
     position()
     const onPointerDown = (event: MouseEvent) => {
       const target = event.target as Node
@@ -97,7 +112,7 @@ export function SelectMenu({
         createPortal(
           <div
             ref={popupRef}
-            className={`select-popup ${placement}`}
+            className={`select-popup ${placement} ${searchable ? 'searchable' : ''}`.trim()}
             style={{
               left: rect.left,
               minWidth: rect.width,
@@ -108,7 +123,17 @@ export function SelectMenu({
             role="listbox"
             aria-label={ariaLabel}
           >
-            {options.map((option) => (
+            {searchable && (
+              <input
+                className="select-search"
+                value={search}
+                onChange={(event) => setSearch(event.target.value)}
+                placeholder={searchPlaceholder}
+                aria-label={searchPlaceholder}
+                autoFocus
+              />
+            )}
+            {visibleOptions.map((option) => (
               <button
                 key={option.value}
                 type="button"
@@ -125,7 +150,9 @@ export function SelectMenu({
                 {option.value === value && <span className="select-check">✓</span>}
               </button>
             ))}
-            {options.length === 0 && <div className="select-empty">{placeholder}</div>}
+            {visibleOptions.length === 0 && (
+              <div className="select-empty">{query ? 'No matches.' : placeholder}</div>
+            )}
           </div>,
           document.body
         )}
