@@ -160,7 +160,24 @@ func (s *Server) createModel(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 400, map[string]string{"error": "contextWindow must be an integer between 1000 and 10000000"})
 		return
 	}
-	entry, err := s.store.CreateModel(providerID, name, modelID, window)
+	vision, audio := model.InferCapabilities(modelID)
+	if raw, present := body["vision"]; present {
+		value, ok := raw.(bool)
+		if !ok {
+			writeJSON(w, 400, map[string]string{"error": "vision must be a boolean"})
+			return
+		}
+		vision = value
+	}
+	if raw, present := body["audio"]; present {
+		value, ok := raw.(bool)
+		if !ok {
+			writeJSON(w, 400, map[string]string{"error": "audio must be a boolean"})
+			return
+		}
+		audio = value
+	}
+	entry, err := s.store.CreateModelWithCapabilities(providerID, name, modelID, window, vision, audio)
 	if err != nil {
 		writeError(w, err)
 		return
@@ -182,6 +199,8 @@ func (s *Server) updateModel(w http.ResponseWriter, r *http.Request) {
 	name := entry.Name
 	modelID := entry.ModelID
 	window := entry.ContextWindow
+	vision := entry.Vision
+	audio := entry.Audio
 	changed := false
 	if _, present := body["providerId"]; present {
 		providerID = strings.TrimSpace(strVal(body["providerId"]))
@@ -219,11 +238,29 @@ func (s *Server) updateModel(w http.ResponseWriter, r *http.Request) {
 		}
 		changed = true
 	}
+	if raw, present := body["vision"]; present {
+		value, ok := raw.(bool)
+		if !ok {
+			writeJSON(w, 400, map[string]string{"error": "vision must be a boolean"})
+			return
+		}
+		vision = value
+		changed = true
+	}
+	if raw, present := body["audio"]; present {
+		value, ok := raw.(bool)
+		if !ok {
+			writeJSON(w, 400, map[string]string{"error": "audio must be a boolean"})
+			return
+		}
+		audio = value
+		changed = true
+	}
 	if !changed {
 		writeJSON(w, 400, map[string]string{"error": "no model fields to update"})
 		return
 	}
-	updated, err := s.store.UpdateModel(entry.ID, providerID, name, modelID, window)
+	updated, err := s.store.UpdateModel(entry.ID, providerID, name, modelID, window, vision, audio)
 	if err != nil {
 		writeError(w, err)
 		return

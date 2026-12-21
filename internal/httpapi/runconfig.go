@@ -58,11 +58,28 @@ func parseRunOverrides(body map[string]any, modelID string) (string, *model.Mode
 	if name == "" {
 		name = remoteModelID
 	}
+	vision, audio := model.InferCapabilities(remoteModelID)
+	if raw, present := modelRaw["vision"]; present {
+		value, ok := raw.(bool)
+		if !ok {
+			return modelID, nil, nil, apperr.BadRequest("model vision must be a boolean")
+		}
+		vision = value
+	}
+	if raw, present := modelRaw["audio"]; present {
+		value, ok := raw.(bool)
+		if !ok {
+			return modelID, nil, nil, apperr.BadRequest("model audio must be a boolean")
+		}
+		audio = value
+	}
 	modelOverride := &model.ModelEntry{
 		ID:            id,
 		Name:          name,
 		ModelID:       remoteModelID,
 		ContextWindow: parseContextWindow(modelRaw["contextWindow"], 128_000),
+		Vision:        vision,
+		Audio:         audio,
 	}
 	providerOverride := &model.Provider{BaseURL: baseURL, APIKey: apiKey}
 	if modelID == "" {
