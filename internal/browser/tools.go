@@ -2,6 +2,7 @@ package browser
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -142,7 +143,34 @@ func requireConfirmation(ctx context.Context, opts ToolOptions, prompt UserPromp
 }
 
 // ExecuteTool dispatches one browser tool call and returns a structured result.
+// Every result is passed through secret redaction before it leaves the package.
 func (m *Manager) ExecuteTool(ctx context.Context, name string, args map[string]any, opts ToolOptions) (any, error) {
+	result, err := m.executeTool(ctx, name, args, opts)
+	if err != nil {
+		return nil, err
+	}
+	return sanitizeToolResult(result), nil
+}
+
+func sanitizeToolResult(value any) any {
+	if value == nil {
+		return nil
+	}
+	if text, ok := value.(string); ok {
+		return redactSecrets(text)
+	}
+	data, err := json.Marshal(value)
+	if err != nil {
+		return value
+	}
+	var decoded any
+	if err := json.Unmarshal(data, &decoded); err != nil {
+		return value
+	}
+	return redactValue(decoded)
+}
+
+func (m *Manager) executeTool(ctx context.Context, name string, args map[string]any, opts ToolOptions) (any, error) {
 	if ctx == nil {
 		ctx = context.Background()
 	}

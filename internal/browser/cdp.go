@@ -421,6 +421,15 @@ func (m *Manager) launchProcess(ctx context.Context) error {
 	if err != nil {
 		killProcessGroup(cmd)
 		<-done
+		m.mu.Lock()
+		if m.proc == cmd {
+			m.executable = ""
+			m.pid = 0
+			m.proc = nil
+			m.procDone = nil
+			m.procLog = nil
+		}
+		m.mu.Unlock()
 		return err
 	}
 	m.mu.Lock()

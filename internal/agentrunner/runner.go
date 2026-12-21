@@ -16,6 +16,7 @@ import (
 
 	"ks-agent/internal/android"
 	"ks-agent/internal/apperr"
+	"ks-agent/internal/browser"
 	"ks-agent/internal/config"
 	"ks-agent/internal/engine"
 	"ks-agent/internal/knowledge"
@@ -101,6 +102,7 @@ type Manager struct {
 	lsp       *lsp.Manager
 	preview   *preview.Manager
 	android   *android.Manager
+	browser   *browser.Manager
 	knowledge *knowledge.Service
 
 	mu           sync.Mutex
@@ -115,7 +117,7 @@ type Manager struct {
 
 func New(cfg *config.Config, st *store.Store, sk *skills.Registry, mc *mcp.Manager, ls *lsp.Manager, pv *preview.Manager, and *android.Manager, kn *knowledge.Service) *Manager {
 	m := &Manager{
-		cfg: cfg, store: st, skills: sk, mcp: mc, lsp: ls, preview: pv, android: and, knowledge: kn,
+		cfg: cfg, store: st, skills: sk, mcp: mc, lsp: ls, preview: pv, android: and, browser: browser.New(cfg), knowledge: kn,
 		runs: map[string]*Run{}, chatRuns: map[string]string{}, questions: map[string]chan string{}, questionRuns: map[string]string{},
 		subagents: map[string]*model.SubagentRecord{},
 	}
@@ -130,6 +132,9 @@ func (m *Manager) Close() {
 	m.preview.StopAll()
 	if m.android != nil {
 		m.android.Close()
+	}
+	if m.browser != nil {
+		m.browser.Close()
 	}
 }
 
@@ -742,6 +747,8 @@ func (m *Manager) executeTool(ctx context.Context, raw json.RawMessage) (any, er
 		return m.previewTool(p, false)
 	case p.Name == "android_preview":
 		return m.androidTool(ctx, p)
+	case browser.IsTool(p.Name):
+		return m.executeBrowserTool(ctx, p)
 	case strings.HasPrefix(p.Name, "mcp_"):
 		if result, ok := m.mcp.Call(p.Name, p.Args, p.ProjectID, setOf(disabled["mcp"])); ok {
 			return result, nil
