@@ -40,10 +40,14 @@ Then in the UI:
 
 1. Create a project (sidebar `+`), which creates `project/<name>`.
 2. Add a provider in Settings (base URL + API key; keys are masked server-side).
-3. Add a model (provider + model id + context window, default 128000).
+   Available models are discovered automatically from `GET {base URL}/models`
+   using Bearer auth.
+3. Pick the discovered models you want, or add a model manually (provider + model
+   id + context window, default 128000) if the endpoint uses a custom format.
 4. Pick the model in the composer and send a message.
 
-Ollama works with base URL `http://localhost:11434/v1` and no API key.
+Ollama works with base URL `http://localhost:11434/v1` and no API key; discovery
+auto-detects both OpenAI-compatible `/v1/models` and native `/api/tags`.
 
 Development: `bash scripts/dev.sh` runs the Rust engine in debug mode, Vite on
 :5173, and the Go API on :8080 (Vite proxies `/api`).
@@ -98,8 +102,10 @@ enough. `KS_PREVIEW_BIND` controls the optional direct proxy bind address.
 - Builtin tools: file read/write/edit/patch, directory tree, glob, grep, find,
   git (init/status/diff/log/branch/commit/push/pull), shell with path jail,
   webfetch/websearch, plan/task updates, previews, skills, questions, MCP tools
-- Provider presets, auto-titled chats, message model/duration footer, context
-  meter, and an in-app terminal backed by a PTY
+- Provider presets with automatic model discovery (OpenAI-compatible, Ollama,
+  and plain model-list adapters), manual Model ID fallback, auto-titled chats,
+  message model/duration footer, context meter, and an in-app terminal backed by
+  a PTY
 
 ## Agent config (`.ks-agent/`)
 

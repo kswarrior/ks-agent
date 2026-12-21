@@ -500,10 +500,7 @@ export function SettingsModal({
     adapter: modelAdapter
   })
   const providerDiscoveryState = providerDiscovery.state
-  const showManualModelField =
-    isValidHttpUrl(baseUrl) &&
-    providerDiscoveryState.status !== 'loading' &&
-    !(providerDiscoveryState.status === 'success' && providerDiscoveryState.models.length > 0)
+  const showManualModelField = isValidHttpUrl(baseUrl)
   const manualModelIdValue = manualModelId.trim()
   const manualModelIdTooLong = showManualModelField && manualModelIdValue.length > 500
   const existingModelIdsForProvider = new Set(
@@ -890,12 +887,11 @@ export function SettingsModal({
                 }`
               )
             }
-          } else if (
-            isValidHttpUrl(baseUrl) &&
-            providerDiscoveryState.status !== 'success' &&
-            providerDiscoveryState.status !== 'error' &&
-            providerDiscoveryState.status !== 'unsupported'
-          ) {
+          }
+
+          if (providerDiscoveryState.status === 'loading') {
+            // Discovery was still in flight and will be aborted when the form
+            // closes, so finish it against the saved provider in the background.
             const adapter = discoveryAdapter
             void (async () => {
               try {
@@ -1078,7 +1074,7 @@ export function SettingsModal({
         )}
         {showManualModelField && (
           <label className="field discovery-manual">
-            <span>Model ID (manual)</span>
+            <span>Model ID (manual, optional)</span>
             <input
               value={manualModelId}
               onChange={(event) => setManualModelId(event.target.value)}
@@ -1088,7 +1084,7 @@ export function SettingsModal({
             <small className={manualModelIdTooLong ? 'field-error' : 'muted'}>
               {manualModelIdTooLong
                 ? 'Model ID must be 500 characters or fewer.'
-                : 'Optional. Added to the model selector with this provider when you save.'}
+                : 'Use this if discovery is unsupported or you want to add a specific model ID. It is added to the model selector when you save.'}
             </small>
           </label>
         )}
@@ -1114,7 +1110,10 @@ export function SettingsModal({
 
   const providerPicker = (
     <>
-      <p className="muted">Pick a provider to prefill its API endpoint, or choose Custom for any OpenAI-compatible API.</p>
+      <p className="muted">
+        Pick a provider to prefill its API endpoint, or choose Custom for any OpenAI-compatible API.
+        Available models are discovered automatically from the provider.
+      </p>
       <div className="provider-preset-grid">
         {PROVIDER_PRESETS.map((preset) => (
           <button
@@ -1161,6 +1160,7 @@ export function SettingsModal({
           setModelName('')
           setModelId('')
           setModelContextWindow(String(DEFAULT_CONTEXT_WINDOW))
+          setModelAdapter('auto')
           setEditingModelId(null)
           setView('list')
         })
@@ -1610,7 +1610,8 @@ export function SettingsModal({
           <strong>Store providers and models in this browser</strong>
           <span className="muted small">
             Off: providers, models and API keys are saved in the host SQLite database. On: they are saved in this
-            browser's localStorage and sent to the host only while a chat runs.
+            browser's localStorage; the selected provider endpoint and key are sent to the host only to discover
+            models or run a chat.
           </span>
         </div>
         <label className="switch">
@@ -1627,9 +1628,9 @@ export function SettingsModal({
       <div className="settings-section">
         <h4>How it works</h4>
         <p className="muted small">
-          With browser storage enabled, provider entries and model entries never touch the host database. Chat
-          runs send the selected provider endpoint and key with each request, and the host discards them when the
-          run ends.
+          With browser storage enabled, provider entries and model entries never touch the host database. Model
+          discovery requests and chat runs include the selected provider endpoint and key in the request body;
+          the host uses them for that request and does not save them to the database.
         </p>
         <p className="muted small">
           The first time you enable this, the host providers and models are copied into this browser without API
