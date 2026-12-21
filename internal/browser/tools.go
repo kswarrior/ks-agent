@@ -1,0 +1,581 @@
+package browser
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os/exec"
+	"runtime"
+	"strings"
+	"time"
+
+	"ks-agent/internal/media"
+)
+
+// ToolOptions carries per-run context into browser tools.
+type ToolOptions struct {
+	// ProjectRoot is the active project directory. It is the only writable
+	// project location for screenshots and downloads and the only file:// root.
+	ProjectRoot string
+	// Confirm asks the user to approve a consequential action. It returns
+	// true only when the user explicitly confirmed.
+	Confirm func(ctx context.Context, prompt UserPrompt) (bool, error)
+	// Vision performs multimodal analysis through the current run model.
+	Vision media.VisionModel
+	// TextComplete performs a text-only completion through the current run model.
+	TextComplete func(ctx context.Context, system, user string) (string, error)
+}
+
+// UserPrompt describes a confirmation card shown to the user.
+type UserPrompt struct {
+	Header            string
+	Question          string
+	Options           []string
+	AllowCustom       bool
+	CustomPlaceholder string
+}
+
+var toolNames = []string{
+	"browser_launch",
+	"browser_close",
+	"browser_status",
+	"browser_install",
+	"browser_navigate",
+	"browser_back",
+	"browser_forward",
+	"browser_reload",
+	"browser_stop",
+	"browser_scroll",
+	"browser_wait",
+	"browser_wait_for",
+	"browser_search",
+	"browser_search_google",
+	"browser_search_bing",
+	"browser_search_next",
+	"browser_search_prev",
+	"browser_open_result",
+	"browser_snapshot",
+	"browser_click",
+	"browser_double_click",
+	"browser_right_click",
+	"browser_hover",
+	"browser_mouse_move",
+	"browser_drag",
+	"browser_type",
+	"browser_press_key",
+	"browser_select_option",
+	"browser_fill_form",
+	"browser_submit_form",
+	"browser_upload_file",
+	"browser_download",
+	"browser_downloads",
+	"browser_read_page",
+	"browser_summarize_page",
+	"browser_get_text",
+	"browser_get_html",
+	"browser_get_dom",
+	"browser_query",
+	"browser_get_attributes",
+	"browser_get_page_info",
+	"browser_find_text",
+	"browser_evaluate",
+	"browser_screenshot",
+	"browser_screenshot_element",
+	"browser_analyze_screenshot",
+	"browser_tabs",
+	"browser_tab_new",
+	"browser_tab_switch",
+	"browser_tab_close",
+	"browser_window_new",
+	"browser_window_resize",
+	"browser_cookies_get",
+	"browser_cookies_set",
+	"browser_cookies_clear",
+	"browser_storage_get",
+	"browser_storage_set",
+	"browser_session_save",
+	"browser_session_restore",
+	"browser_clear_data",
+	"browser_console",
+	"browser_errors",
+	"browser_network",
+	"browser_dialogs",
+	"browser_handle_dialog",
+	"browser_verification_status",
+	"browser_verification_resume",
+	"browser_set_viewport",
+	"browser_set_user_agent",
+	"browser_emulate_media",
+	"browser_performance",
+}
+
+// ToolNames returns all browser tool names in definition order.
+func ToolNames() []string {
+	return append([]string(nil), toolNames...)
+}
+
+// IsTool reports whether name is handled by this package.
+func IsTool(name string) bool {
+	if !strings.HasPrefix(name, "browser_") {
+		return false
+	}
+	for _, entry := range toolNames {
+		if entry == name {
+			return true
+		}
+	}
+	return false
+}
+
+func requireConfirmation(ctx context.Context, opts ToolOptions, prompt UserPrompt) (bool, error) {
+	if opts.Confirm == nil {
+		return false, errors.New("this action requires explicit user confirmation, but interactive confirmation is unavailable in this context")
+	}
+	if len(prompt.Options) == 0 {
+		prompt.Options = []string{"Confirm", "Cancel"}
+	}
+	if prompt.Header == "" {
+		prompt.Header = "Confirm browser action"
+	}
+	return opts.Confirm(ctx, prompt)
+}
+
+// ExecuteTool dispatches one browser tool call and returns a structured result.
+func (m *Manager) ExecuteTool(ctx context.Context, name string, args map[string]any, opts ToolOptions) (any, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if args == nil {
+		args = map[string]any{}
+	}
+	var (
+		result any
+		err    error
+	)
+	switch name {
+	case "browser_status":
+		return m.toolStatus(ctx), nil
+	case "browser_close":
+		return m.toolClose(ctx), nil
+	case "browser_install":
+		return m.toolInstall(ctx, opts)
+	case "browser_launch":
+		return m.toolLaunch(ctx, args, opts)
+	case "browser_tabs":
+		return m.toolTabs(ctx, args, opts)
+	case "browser_tab_new":
+		return m.toolTabNew(ctx, args, opts)
+	case "browser_tab_switch":
+		return m.toolTabSwitch(ctx, args, opts)
+	case "browser_tab_close":
+		return m.toolTabClose(ctx, args, opts)
+	case "browser_window_new":
+		return m.toolWindowNew(ctx, args, opts)
+	case "browser_window_resize":
+		return m.toolWindowResize(ctx, args, opts)
+	case "browser_cookies_get":
+		return m.toolCookiesGet(ctx, args, opts)
+	case "browser_cookies_set":
+		return m.toolCookiesSet(ctx, args, opts)
+	case "browser_cookies_clear":
+		return m.toolCookiesClear(ctx, args, opts)
+	case "browser_storage_get":
+		return m.toolStorageGet(ctx, args, opts)
+	case "browser_storage_set":
+		return m.toolStorageSet(ctx, args, opts)
+	case "browser_session_save":
+		return m.toolSessionSave(ctx, args, opts)
+	case "browser_session_restore":
+		return m.toolSessionRestore(ctx, args, opts)
+	case "browser_clear_data":
+		return m.toolClearData(ctx, args, opts)
+	case "browser_console":
+		return m.toolConsole(ctx, args, opts)
+	case "browser_errors":
+		return m.toolErrors(ctx, args, opts)
+	case "browser_network":
+		return m.toolNetwork(ctx, args, opts)
+	case "browser_dialogs":
+		return m.toolDialogs(ctx, args, opts)
+	case "browser_handle_dialog":
+		return m.toolHandleDialog(ctx, args, opts)
+	case "browser_verification_status":
+		return m.toolVerificationStatus(ctx, args, opts)
+	case "browser_verification_resume":
+		return m.toolVerificationResume(ctx, args, opts)
+	case "browser_set_viewport":
+		return m.toolSetViewport(ctx, args, opts)
+	case "browser_set_user_agent":
+		return m.toolSetUserAgent(ctx, args, opts)
+	case "browser_emulate_media":
+		return m.toolEmulateMedia(ctx, args, opts)
+	case "browser_performance":
+		return m.toolPerformance(ctx, args, opts)
+	case "browser_screenshot":
+		return m.toolScreenshot(ctx, args, opts)
+	case "browser_screenshot_element":
+		return m.toolScreenshotElement(ctx, args, opts)
+	case "browser_analyze_screenshot":
+		return m.toolAnalyzeScreenshot(ctx, args, opts)
+	case "browser_search", "browser_search_google", "browser_search_bing":
+		return m.toolSearch(ctx, name, args, opts)
+	case "browser_search_next":
+		return m.toolSearchNext(ctx, args, opts)
+	case "browser_search_prev":
+		return m.toolSearchPrev(ctx, args, opts)
+	case "browser_open_result":
+		return m.toolOpenResult(ctx, args, opts)
+	case "browser_download":
+		return m.toolDownload(ctx, args, opts)
+	case "browser_downloads":
+		return m.toolDownloads(ctx, args, opts)
+	case "browser_upload_file":
+		return m.toolUploadFile(ctx, args, opts)
+	case "browser_summarize_page":
+		return m.toolSummarizePage(ctx, args, opts)
+	case "browser_get_dom":
+		return m.toolGetDOM(ctx, args, opts)
+	case "browser_find_text":
+		return m.toolFindText(ctx, args, opts)
+	case "browser_select_option":
+		return m.toolSelectOption(ctx, args, opts)
+	case "browser_fill_form":
+		return m.toolFillForm(ctx, args, opts)
+	case "browser_submit_form":
+		return m.toolSubmitForm(ctx, args, opts)
+	case "browser_click", "browser_double_click", "browser_right_click":
+		return m.toolClick(ctx, name, args, opts)
+	case "browser_hover":
+		return m.toolHover(ctx, args, opts)
+	case "browser_mouse_move":
+		return m.toolMouseMove(ctx, args, opts)
+	case "browser_drag":
+		return m.toolDrag(ctx, args, opts)
+	case "browser_type":
+		return m.toolType(ctx, args, opts)
+	case "browser_press_key":
+		return m.toolPressKey(ctx, args, opts)
+	case "browser_navigate":
+		return m.toolNavigate(ctx, args, opts)
+	case "browser_back":
+		return m.toolGoBack(ctx, args, opts)
+	case "browser_forward":
+		return m.toolGoForward(ctx, args, opts)
+	case "browser_reload":
+		return m.toolReload(ctx, args, opts)
+	case "browser_stop":
+		return m.toolStop(ctx, args, opts)
+	case "browser_scroll":
+		return m.toolScroll(ctx, args, opts)
+	case "browser_wait":
+		return m.toolWait(ctx, args, opts)
+	case "browser_wait_for":
+		return m.toolWaitFor(ctx, args, opts)
+	case "browser_snapshot":
+		return m.toolSnapshot(ctx, args, opts)
+	case "browser_read_page":
+		return m.toolReadPage(ctx, args, opts)
+	case "browser_get_text":
+		return m.toolGetText(ctx, args, opts)
+	case "browser_get_html":
+		return m.toolGetHTML(ctx, args, opts)
+	case "browser_query":
+		return m.toolQuery(ctx, args, opts)
+	case "browser_get_attributes":
+		return m.toolGetAttributes(ctx, args, opts)
+	case "browser_get_page_info":
+		return m.toolPageInfo(ctx, args, opts)
+	case "browser_evaluate":
+		return m.toolEvaluate(ctx, args, opts)
+	case "browser_type_typo_check":
+		return nil, fmt.Errorf("unknown browser tool: %s", name)
+	default:
+		return nil, fmt.Errorf("unknown browser tool: %s", name)
+	}
+	// Unreachable; kept so future additions cannot forget redaction.
+	result = sanitizeToolValue(result)
+	if err != nil {
+		return nil, err
+	}
+	return result, nil
+}
+
+func (m *Manager) toolStatus(ctx context.Context) map[string]any {
+	m.mu.Lock()
+	running := m.conn != nil
+	pid := m.pid
+	executable := m.executable
+	profileDir := m.profileDir
+	headless := m.launchHeadless
+	info := m.browserInfo
+	startedAt := m.startedAt
+	viewport := m.viewport
+	userAgent := m.userAgent
+	launching := m.launching
+	tabs := make([]map[string]any, 0, len(m.tabs))
+	for i, t := range m.tabs {
+		if t != nil && !t.closing {
+			tabs = append(tabs, m.tabInfo(t, i))
+		}
+	}
+	activeID := m.activeID
+	verification := m.verification
+	downloadRoot := m.cfg.BrowserDownloadRoot
+	uploadDirs := append([]string(nil), m.cfg.BrowserUploadDirs...)
+	idleTimeout := m.cfg.BrowserIdleTimeout
+	m.mu.Unlock()
+
+	out := map[string]any{
+		"running":          running,
+		"launching":        launching,
+		"pid":              pid,
+		"executable":       executable,
+		"profileDir":       profileDir,
+		"headless":         headless,
+		"browser":          info,
+		"viewport":         viewport,
+		"userAgent":        userAgent,
+		"tabCount":         len(tabs),
+		"tabs":             tabs,
+		"activeTabId":      activeID,
+		"downloadRoot":     downloadRoot,
+		"uploadDirs":       uploadDirs,
+		"idleTimeoutSec":   idleTimeout,
+		"persistentProfile": profileDir != "",
+	}
+	if !startedAt.IsZero() {
+		out["startedAt"] = startedAt.UnixMilli()
+	}
+	if verification != nil && verification.Detected {
+		out["verification"] = verification
+	}
+	if !running {
+		if path, err := findChromium(m.cfg.BrowserBin); err == nil {
+			out["availableExecutable"] = path
+		} else {
+			out["availableExecutable"] = ""
+			out["installHint"] = "No Chromium/Chrome executable found. Call browser_install or set KS_BROWSER_BIN."
+		}
+	}
+	_ = ctx
+	return out
+}
+
+func (m *Manager) toolLaunch(ctx context.Context, args map[string]any, _ ToolOptions) (any, error) {
+	if raw, ok := args["headless"]; ok {
+		requested := argBool(map[string]any{"v": raw}, "v", m.launchHeadless)
+		m.opMu.Lock()
+		m.mu.Lock()
+		running := m.conn != nil
+		current := m.launchHeadless
+		m.mu.Unlock()
+		if running && requested != current {
+			err := m.restartLaunched(ctx, requested)
+			m.opMu.Unlock()
+			if err != nil {
+				return nil, err
+			}
+		} else {
+			m.opMu.Unlock()
+		}
+	}
+	if err := m.ensureStarted(ctx); err != nil {
+		return nil, err
+	}
+	status := m.toolStatus(ctx)
+	status["ok"] = true
+	return status, nil
+}
+
+func (m *Manager) toolClose(ctx context.Context) map[string]any {
+	m.opMu.Lock()
+	pid := m.pid
+	wasRunning := m.conn != nil || m.proc != nil
+	m.closeLocked()
+	m.opMu.Unlock()
+	_ = ctx
+	return map[string]any{
+		"closed":     true,
+		"wasRunning": wasRunning,
+		"pid":        pid,
+		"message":    "Browser stopped. The persistent profile kept cookies and site storage for the next launch.",
+	}
+}
+
+func (m *Manager) toolInstall(ctx context.Context, opts ToolOptions) (any, error) {
+	if path, err := findChromium(m.cfg.BrowserBin); err == nil {
+		return map[string]any{
+			"installed":  true,
+			"executable": path,
+			"message":    "A compatible Chromium-based browser is already available.",
+		}, nil
+	}
+	installCmd, label, ok := chromiumInstallCommand()
+	if !ok {
+		return nil, errors.New("no Chromium/Chrome executable found and no supported package manager was detected. Install Chromium or Google Chrome manually, or set KS_BROWSER_BIN to the browser executable path")
+	}
+	approved, err := requireConfirmation(ctx, opts, UserPrompt{
+		Header: "Install Chromium",
+		Question: fmt.Sprintf("No Chromium/Chrome executable was found. Install it now using %s? This downloads packages from the system package manager and may require administrator privileges.", label),
+		Options: []string{"Install", "Cancel"},
+	})
+	if err != nil {
+		return nil, err
+	}
+	if !approved {
+		return map[string]any{"installed": false, "cancelled": true, "message": "User declined browser installation."}, nil
+	}
+	installCtx, cancel := context.WithTimeout(ctx, 10*time.Minute)
+	defer cancel()
+	cmd := exec.CommandContext(installCtx, installCmd[0], installCmd[1:]...)
+	output, runErr := cmd.CombinedOutput()
+	trimmed := strings.TrimSpace(string(output))
+	if len(trimmed) > 4000 {
+		trimmed = trimmed[len(trimmed)-4000:]
+	}
+	if runErr != nil {
+		return nil, fmt.Errorf("browser installation failed (%s): %v\n%s", label, runErr, trimmed)
+	}
+	path, err := findChromium(m.cfg.BrowserBin)
+	if err != nil {
+		return nil, fmt.Errorf("browser installation command completed but no executable was found: %w\n%s", err, trimmed)
+	}
+	return map[string]any{
+		"installed":  true,
+		"executable": path,
+		"message":    "Chromium was installed successfully.",
+	}, nil
+}
+
+func chromiumInstallCommand() ([]string, string, bool) {
+	if runtime.GOOS == "darwin" {
+		if brew, err := exec.LookPath("brew"); err == nil {
+			return []string{brew, "install", "--cask", "chromium"}, "Homebrew", true
+		}
+		return nil, "", false
+	}
+	if runtime.GOOS == "windows" {
+		if winget, err := exec.LookPath("winget"); err == nil {
+			return []string{winget, "install", "--id", "Chromium.Chromium", "--silent", "--accept-package-agreements", "--accept-source-agreements"}, "winget", true
+		}
+		return nil, "", false
+	}
+	sudo := []string{}
+	if cmd := commandExists("sudo"); cmd != "" && !isRoot() {
+		sudo = []string{cmd, "-n"}
+	}
+	if apt, err := exec.LookPath("apt-get"); err == nil {
+		args := append([]string{}, sudo...)
+		args = append(args, apt, "install", "-y", "chromium")
+		return args, "apt-get", true
+	}
+	if dnf, err := exec.LookPath("dnf"); err == nil {
+		args := append([]string{}, sudo...)
+		args = append(args, dnf, "install", "-y", "chromium")
+		return args, "dnf", true
+	}
+	if pacman, err := exec.LookPath("pacman"); err == nil {
+		args := append([]string{}, sudo...)
+		args = append(args, pacman, "-Sy", "--noconfirm", "chromium")
+		return args, "pacman", true
+	}
+	if apk, err := exec.LookPath("apk"); err == nil {
+		if isRoot() {
+			return []string{apk, "add", "chromium"}, "apk", true
+		}
+		if cmd := commandExists("sudo"); cmd != "" {
+			return []string{cmd, "-n", apk, "add", "chromium"}, "apk", true
+		}
+	}
+	return nil, "", false
+}
+
+func commandExists(name string) string {
+	path, err := exec.LookPath(name)
+	if err != nil {
+		return ""
+	}
+	return path
+}
+
+func sanitizeToolValue(value any) any {
+	switch typed := value.(type) {
+	case map[string]any:
+		return redactValue(typed)
+	case []any:
+		return redactValue(typed)
+	default:
+		return value
+	}
+}
+
+// restartLaunched restarts Chromium with a different headless mode while
+// restoring the current tab URLs.
+func (m *Manager) restartLaunched(ctx context.Context, headless bool) error {
+	var urls []string
+	activeIndex := 0
+	m.mu.Lock()
+	for i, t := range m.tabs {
+		if t == nil || t.closing {
+			continue
+		}
+		u, _ := t.snapshotLocation()
+		if u == "" {
+			u = "about:blank"
+		}
+		if t.id == m.activeID {
+			activeIndex = len(urls)
+		}
+		urls = append(urls, u)
+	}
+	m.launchHeadless = headless
+	m.mu.Unlock()
+	m.closeLocked()
+	if err := m.launchProcess(ctx); err != nil {
+		return err
+	}
+	m.mu.Lock()
+	m.startedAt = time.Now()
+	m.lastActive = time.Now()
+	m.verification = nil
+	m.verificationTab = ""
+	stop := make(chan struct{})
+	m.idleStop = stop
+	m.mu.Unlock()
+	if err := m.refreshTabsLocked(ctx); err != nil {
+		m.closeLocked()
+		return err
+	}
+	if len(urls) > 0 {
+		// Remove startup blank tab if present and restore URLs in new tabs.
+		m.mu.Lock()
+		existing := append([]*tab(nil), m.tabs...)
+		m.mu.Unlock()
+		created := make([]*tab, 0, len(urls))
+		for i, u := range urls {
+			if _, err := m.normalizeURL(u, ""); err != nil && u != "about:blank" {
+				continue
+			}
+			t, err := m.createTabLocked(ctx, u, i == activeIndex, false)
+			if err != nil {
+				continue
+			}
+			created = append(created, t)
+		}
+		if len(created) > 0 {
+			m.mu.Lock()
+			m.activeID = created[0].id
+			if activeIndex >= 0 && activeIndex < len(created) {
+				m.activeID = created[activeIndex].id
+			}
+			m.mu.Unlock()
+			for _, old := range existing {
+				if old != nil && !old.closing {
+					_ = m.closeTabLocked(ctx, old)
+				}
+			}
+		}
+	}
+	go m.reaperLoop(stop)
+	return nil
+}
