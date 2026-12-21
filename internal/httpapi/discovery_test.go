@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 )
 
@@ -242,7 +243,7 @@ func TestProviderModelsEndpointOverride(t *testing.T) {
 
 	mu.Lock()
 	defer mu.Unlock()
-	if len(paths) != 3 || paths[0] != "/custom/models" || paths[1] != "/v1/models" || paths[2] != "/alt/models" {
+	if len(paths) != 4 || paths[0] != "/custom/models" || paths[1] != "/v1/models" || paths[2] != "/api/tags" || paths[3] != "/alt/models" {
 		t.Fatalf("paths = %#v", paths)
 	}
 }

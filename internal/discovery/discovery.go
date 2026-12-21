@@ -194,21 +194,23 @@ func discoverAuto(ctx context.Context, client *http.Client, req Request) Result 
 		}
 	}
 
-	if strings.TrimSpace(req.ModelsEndpoint) == "" && isUnsupportedStatus(fetched.status) {
+	if isUnsupportedStatus(fetched.status) {
 		// Some providers expose a non-OpenAI /models endpoint format (for
 		// example Ollama's /api/tags). Try the native adapter when its endpoint
 		// differs from the one already attempted. A custom ModelsEndpoint override
 		// is authoritative and is not replaced by a fallback.
-		altEndpoint, altErr := ollama.Endpoint(req.BaseURL)
-		if altErr == nil && altEndpoint != endpoint {
-			alt := fetch(ctx, client, altEndpoint, ollama.Headers(req.APIKey))
-			if alt.networkErr == nil && alt.status >= 200 && alt.status < 300 {
-				if models, parseErr := ollama.Parse(alt.body); parseErr == nil {
-					return Result{Supported: true, Adapter: ollama.ID, Models: normalizeModels(models), UpstreamStatus: alt.status}
-				}
-				if detail := extractErrorDetail(alt.body, req.APIKey); detail != "" {
-					message := "Model discovery failed (" + statusLabel(alt.status) + "): " + detail
-					return Result{Supported: false, Models: []Model{}, Error: scrubSecret(message, req.APIKey), UpstreamStatus: alt.status}
+		if strings.TrimSpace(req.ModelsEndpoint) == "" {
+			altEndpoint, altErr := ollama.Endpoint(req.BaseURL)
+			if altErr == nil && altEndpoint != endpoint {
+				alt := fetch(ctx, client, altEndpoint, ollama.Headers(req.APIKey))
+				if alt.networkErr == nil && alt.status >= 200 && alt.status < 300 {
+					if models, parseErr := ollama.Parse(alt.body); parseErr == nil {
+						return Result{Supported: true, Adapter: ollama.ID, Models: normalizeModels(models), UpstreamStatus: alt.status}
+					}
+					if detail := extractErrorDetail(alt.body, req.APIKey); detail != "" {
+						message := "Model discovery failed (" + statusLabel(alt.status) + "): " + detail
+						return Result{Supported: false, Models: []Model{}, Error: scrubSecret(message, req.APIKey), UpstreamStatus: alt.status}
+					}
 				}
 			}
 		}
