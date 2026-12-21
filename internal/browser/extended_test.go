@@ -557,7 +557,10 @@ func TestExtendedWaitsEvents(t *testing.T) {
 		t.Fatalf("get_page_performance failed: %#v", perf)
 	}
 
-	// Dialog accept/dismiss via an asynchronously triggered alert.
+	// Dialog accept/dismiss via an asynchronously triggered alert. The alert
+	// blocks the renderer main thread, so we must not evaluate page JS (or read
+	// page state) while it is open; instead we retry the handle tool, which is
+	// a cheap no-op until the dialog actually appears.
 	triggerDialog := func() {
 		go func() {
 			time.Sleep(150 * time.Millisecond)
@@ -566,27 +569,26 @@ func TestExtendedWaitsEvents(t *testing.T) {
 			_, _ = m.ExecuteTool(ctx, "browser_evaluate", map[string]any{"expression": "setTimeout(() => document.getElementById('alert-btn').click(), 0)"}, opts)
 		}()
 	}
-	waitForDialog := func() {
-		deadline := time.Now().Add(10 * time.Second)
+	waitForHandled := func(name string) map[string]any {
+		deadline := time.Now().Add(20 * time.Second)
 		for time.Now().Before(deadline) {
-			res := callTool(t, m, opts, "browser_dialogs", nil)
-			if res["pending"] == true {
-				return
+			res := callTool(t, m, opts, name, nil)
+			if res["handled"] == true {
+				return res
 			}
 			time.Sleep(100 * time.Millisecond)
 		}
-		t.Fatalf("no pending dialog appeared")
+		t.Fatalf("%s never handled a dialog", name)
+		return nil
 	}
 	triggerDialog()
-	waitForDialog()
-	accepted := callTool(t, m, opts, "browser_accept_dialog", nil)
-	if accepted["handled"] != true || accepted["accept"] != true {
+	accepted := waitForHandled("browser_accept_dialog")
+	if accepted["accept"] != true {
 		t.Fatalf("accept_dialog failed: %#v", accepted)
 	}
 	triggerDialog()
-	waitForDialog()
-	dismissed := callTool(t, m, opts, "browser_dismiss_dialog", nil)
-	if dismissed["handled"] != true || dismissed["accept"] != false {
+	dismissed := waitForHandled("browser_dismiss_dialog")
+	if dismissed["accept"] != false {
 		t.Fatalf("dismiss_dialog failed: %#v", dismissed)
 	}
 
