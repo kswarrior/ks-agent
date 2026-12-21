@@ -13,6 +13,7 @@ import (
 	"ks-agent/internal/android"
 	"ks-agent/internal/backup"
 	"ks-agent/internal/config"
+	"ks-agent/internal/extensions"
 	"ks-agent/internal/knowledge"
 	"ks-agent/internal/lsp"
 	"ks-agent/internal/mcp"
@@ -57,9 +58,10 @@ func testServer(t *testing.T) http.Handler {
 	pv := preview.New(cfg)
 	and := android.New(cfg)
 	kn := knowledge.New(st)
-	run := agentrunner.New(cfg, st, sk, mc, ls, pv, and, kn)
+	ext := extensions.New(cfg)
+	run := agentrunner.New(cfg, st, sk, mc, ls, pv, and, kn, ext)
 	t.Cleanup(run.Close)
-	return New(cfg, st, sk, mc, ls, pv, and, &backup.Service{Store: st}, kn, run, terminal.New()).Handler()
+	return New(cfg, st, sk, mc, ls, pv, and, &backup.Service{Store: st}, kn, run, terminal.New(), ext).Handler()
 }
 
 func request(t *testing.T, h http.Handler, method, path string, body any) *httptest.ResponseRecorder {

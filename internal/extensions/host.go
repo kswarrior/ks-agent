@@ -13,6 +13,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -560,7 +561,7 @@ func (h *Host) spawnAndInitialize(name string, entry *Entry) (*Running, error) {
 		running.status = "ready"
 		running.err = ""
 	}
-	status, runErr := running.status, running.err
+	_, runErr := running.status, running.err
 	running.mu.Unlock()
 	h.mu.Unlock()
 	if !stillCurrent {

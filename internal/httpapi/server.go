@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -16,6 +17,7 @@ import (
 	"ks-agent/internal/apperr"
 	"ks-agent/internal/backup"
 	"ks-agent/internal/config"
+	"ks-agent/internal/extensions"
 	"ks-agent/internal/fsx"
 	"ks-agent/internal/knowledge"
 	"ks-agent/internal/lsp"
@@ -39,11 +41,12 @@ type Server struct {
 	knowledge *knowledge.Service
 	runner    *agentrunner.Manager
 	terminal  *terminal.Manager
+	exts      *extensions.Host
 	mux       *http.ServeMux
 }
 
-func New(cfg *config.Config, st *store.Store, sk *skills.Registry, mc *mcp.Manager, ls *lsp.Manager, pv *preview.Manager, and *android.Manager, bk *backup.Service, kn *knowledge.Service, run *agentrunner.Manager, term *terminal.Manager) *Server {
-	s := &Server{cfg: cfg, store: st, skills: sk, mcp: mc, lsp: ls, preview: pv, android: and, backup: bk, knowledge: kn, runner: run, terminal: term, mux: http.NewServeMux()}
+func New(cfg *config.Config, st *store.Store, sk *skills.Registry, mc *mcp.Manager, ls *lsp.Manager, pv *preview.Manager, and *android.Manager, bk *backup.Service, kn *knowledge.Service, run *agentrunner.Manager, term *terminal.Manager, ext *extensions.Host) *Server {
+	s := &Server{cfg: cfg, store: st, skills: sk, mcp: mc, lsp: ls, preview: pv, android: and, backup: bk, knowledge: kn, runner: run, terminal: term, exts: ext, mux: http.NewServeMux()}
 	s.routes()
 	return s
 }
@@ -157,9 +160,9 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET /api/ui-state", s.listUIState)
 	s.mux.HandleFunc("PUT /api/ui-state", s.putUIState)
 
-	s.mux.HandleFunc("GET /api/extensions", func(w http.ResponseWriter, r *http.Request) { writeJSON(w, 200, []model.ExtensionInfo{}) })
-	s.mux.HandleFunc("POST /api/extensions/reload", func(w http.ResponseWriter, r *http.Request) { writeJSON(w, 200, []model.ExtensionInfo{}) })
-	s.mux.HandleFunc("GET /api/extensions/{name}", func(w http.ResponseWriter, r *http.Request) { writeError(w, apperr.NotFound("extension not found")) })
+	s.mux.HandleFunc("GET /api/extensions", s.listExtensions)
+	s.mux.HandleFunc("POST /api/extensions/reload", s.reloadExtensions)
+	s.mux.HandleFunc("GET /api/extensions/{name}", s.getExtension)
 
 	s.mux.HandleFunc("GET /api/knowledge", s.listKnowledge)
 	s.mux.HandleFunc("GET /api/knowledge/all", s.listAllKnowledge)
@@ -206,7 +209,7 @@ func (s *Server) health(w http.ResponseWriter, r *http.Request) {
 	projects, _ := s.store.ListProjects()
 	writeJSON(w, 200, map[string]any{
 		"ok": true, "name": "ks-agent", "version": "0.3.0",
-		"projects": len(projects), "extensions": 0,
+		"projects": len(projects), "extensions": s.extensionListCount(),
 		"skills": len(s.skills.List()), "mcpServers": len(s.mcp.List()), "lspServers": len(s.lsp.List()),
 	})
 }
@@ -220,8 +223,42 @@ func (s *Server) publicConfig(w http.ResponseWriter, r *http.Request) {
 		"skillsDirs":    s.cfg.SkillsDirs,
 		"mcpConfigPath": s.cfg.MCPFile,
 		"lspConfigPath": s.cfg.LSPFile,
-		"extensions":    []model.ExtensionInfo{},
+		"extensions":    s.extensionList(),
 	})
+}
+
+func (s *Server) extensionList() []model.ExtensionInfo {
+	if s.exts == nil {
+		return []model.ExtensionInfo{}
+	}
+	return s.exts.List()
+}
+
+func (s *Server) extensionListCount() int {
+	return len(s.extensionList())
+}
+
+func (s *Server) listExtensions(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, 200, s.extensionList())
+}
+
+func (s *Server) reloadExtensions(w http.ResponseWriter, r *http.Request) {
+	if s.exts == nil {
+		writeJSON(w, 200, []model.ExtensionInfo{})
+		return
+	}
+	writeJSON(w, 200, s.exts.Reload())
+}
+
+func (s *Server) getExtension(w http.ResponseWriter, r *http.Request) {
+	name := r.PathValue("name")
+	for _, extension := range s.extensionList() {
+		if extension.Name == name {
+			writeJSON(w, 200, extension)
+			return
+		}
+	}
+	writeError(w, apperr.NotFound("extension not found"))
 }
 
 func (s *Server) static(w http.ResponseWriter, r *http.Request) {
@@ -448,6 +485,14 @@ func (s *Server) createProject(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	_, _ = s.store.CreateChat(project.ID, "New chat", nil)
+	if s.exts != nil {
+		go func() {
+			s.exts.RunHook(context.Background(), "project.open", project.Path, map[string]any{
+				"projectId": project.ID,
+				"name":      name,
+			})
+		}()
+	}
 	writeJSON(w, 201, project)
 }
 

@@ -1069,6 +1069,7 @@ fn role_allows_tool(role: &str, name: &str) -> bool {
                 )
                 || name.starts_with("browser_")
                 || name.starts_with("mcp_")
+                || name.starts_with("ext_")
         }
         "debug" => {
             allows_media_generation(name)
@@ -1097,6 +1098,7 @@ fn role_allows_tool(role: &str, name: &str) -> bool {
                 )
                 || name.starts_with("browser_")
                 || name.starts_with("mcp_")
+                || name.starts_with("ext_")
         }
         "test" => {
             allows_media_generation(name)
@@ -1116,6 +1118,7 @@ fn role_allows_tool(role: &str, name: &str) -> bool {
                 )
                 || name.starts_with("browser_")
                 || name.starts_with("mcp_")
+                || name.starts_with("ext_")
         }
         "preview" => {
             allows_media_generation(name)
@@ -1135,6 +1138,7 @@ fn role_allows_tool(role: &str, name: &str) -> bool {
                 )
                 || name.starts_with("browser_")
                 || name.starts_with("mcp_")
+                || name.starts_with("ext_")
         }
         "general" => {
             allows_media_generation(name)
@@ -1167,6 +1171,7 @@ fn role_allows_tool(role: &str, name: &str) -> bool {
                 )
                 || name.starts_with("browser_")
                 || name.starts_with("mcp_")
+                || name.starts_with("ext_")
         }
         _ => false,
     }

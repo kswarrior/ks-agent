@@ -10,6 +10,7 @@ import (
 	"ks-agent/internal/android"
 	"ks-agent/internal/backup"
 	"ks-agent/internal/config"
+	"ks-agent/internal/extensions"
 	"ks-agent/internal/knowledge"
 	"ks-agent/internal/lsp"
 	"ks-agent/internal/mcp"
@@ -59,9 +60,10 @@ func newAndroidTestServer(t *testing.T) androidTestServer {
 	and := android.New(cfg)
 	t.Cleanup(and.Close)
 	kn := knowledge.New(st)
-	run := agentrunner.New(cfg, st, sk, mc, ls, pv, and, kn)
+	ext := extensions.New(cfg)
+	run := agentrunner.New(cfg, st, sk, mc, ls, pv, and, kn, ext)
 	t.Cleanup(run.Close)
-	handler := New(cfg, st, sk, mc, ls, pv, and, &backup.Service{Store: st}, kn, run, terminal.New()).Handler()
+	handler := New(cfg, st, sk, mc, ls, pv, and, &backup.Service{Store: st}, kn, run, terminal.New(), ext).Handler()
 	return androidTestServer{handler: handler, cfg: cfg, store: st, android: and}
 }
 
