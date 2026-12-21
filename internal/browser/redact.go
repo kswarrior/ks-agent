@@ -14,7 +14,7 @@ var (
 	secretBearerRE    = regexp.MustCompile(`(?i)\b(bearer\s+)[A-Za-z0-9._~+/=-]{8,}`)
 	secretPrefixRE    = regexp.MustCompile(`\b(?:sk-[A-Za-z0-9_-]{16,}|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|xox[baprs]-[A-Za-z0-9-]{10,}|AIza[0-9A-Za-z_-]{20,}|AKIA[0-9A-Z]{16})\b`)
 	secretQueryRE     = regexp.MustCompile(`(?i)([?&](?:token|access_token|refresh_token|id_token|auth|authorization|api[_-]?key|key|secret|client_secret|session|sessionid|password|passwd|passcode|code|signature|sig)=)[^&#\s"']+`)
-	secretAssignRE    = regexp.MustCompile(`(?i)\b(password|passwd|passcode|secret|api[_-]?key|access[_-]?token|refresh[_-]?token|id[_-]?token|auth[_-]?token|authorization|session[_-]?id)\b(\s*[:=]\s*)(["']?)[^\s"',;&}]+`)
+	secretAssignRE    = regexp.MustCompile(`(?i)\b(password|passwd|passcode|secret|token|api[_-]?key|access[_-]?token|refresh[_-]?token|id[_-]?token|auth[_-]?token|authorization|session[_-]?id|csrf[_-]?token|xsrf[_-]?token|cookie)\b(\s*[:=]\s*)(["']?)[^\s"',;&}]+`)
 	secretJSONFieldRE = regexp.MustCompile(`(?i)("(?:authorization|password|passwd|passcode|token|access_token|refresh_token|id_token|secret|api[_-]?key|client_secret|cookie|session[_-]?secret)"\s*:\s*)"(?:[^"\\]|\\.)*"`)
 	secretPEMRE       = regexp.MustCompile(`(?s)-----BEGIN [A-Z ]*PRIVATE KEY-----.*?-----END [A-Z ]*PRIVATE KEY-----`)
 	secretFormValueRE = regexp.MustCompile(`(?i)\b(card[_-]?number|credit[_-]?card|cvv|cvc|ssn|social[_-]?security)\b(\s*[:=]\s*)(["']?)[0-9-]{6,}`)
@@ -39,7 +39,7 @@ func sensitiveKey(key string) bool {
 	normalized := strings.ToLower(strings.TrimSpace(key))
 	normalized = strings.ReplaceAll(normalized, "-", "_")
 	switch normalized {
-	case "password", "passwd", "passcode", "pwd", "secret", "token", "access_token", "refresh_token", "id_token", "auth_token", "authorization", "api_key", "apikey", "client_secret", "cookie", "set_cookie", "session_secret", "sessionid", "session_id", "private_key", "credit_card", "card_number", "cvv", "cvc", "ssn":
+	case "password", "passwd", "passcode", "pwd", "secret", "token", "access_token", "refresh_token", "id_token", "auth_token", "authorization", "api_key", "apikey", "client_secret", "cookie", "set_cookie", "cookie_header", "cookieheader", "session_secret", "sessionid", "session_id", "private_key", "credit_card", "card_number", "cvv", "cvc", "ssn", "csrf", "xsrf", "csrf_token", "xsrf_token", "otp", "auth_code", "verification_code":
 		return true
 	}
 	if strings.HasSuffix(normalized, "_password") || strings.HasSuffix(normalized, "_secret") ||

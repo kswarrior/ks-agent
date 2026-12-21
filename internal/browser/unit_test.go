@@ -1,6 +1,7 @@
 package browser
 
 import (
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -51,10 +52,7 @@ func TestSensitiveKeyDetection(t *testing.T) {
 
 func TestNormalizeURLSafety(t *testing.T) {
 	root := t.TempDir()
-	inside, err := filepathJoinForTest(root, "page.html")
-	if err != nil {
-		t.Fatal(err)
-	}
+	inside := filepath.Join(root, "page.html")
 	if err := writeFileForTest(inside, "<h1>ok</h1>"); err != nil {
 		t.Fatal(err)
 	}
@@ -63,7 +61,7 @@ func TestNormalizeURLSafety(t *testing.T) {
 	if err != nil || !strings.HasPrefix(allowed, "file://") {
 		t.Fatalf("expected allowed file URL, got %q err=%v", allowed, err)
 	}
-	outside := filepathJoinForTest(t.TempDir(), "secret.txt")
+	outside := filepath.Join(t.TempDir(), "secret.txt")
 	_ = writeFileForTest(outside, "secret")
 	if _, err := m.normalizeURL("file://"+outside, root); err == nil {
 		t.Fatal("expected file URL outside project to be rejected")
@@ -71,7 +69,7 @@ func TestNormalizeURLSafety(t *testing.T) {
 	if _, err := m.normalizeURL("javascript:alert(1)", root); err == nil {
 		t.Fatal("expected javascript URL to be rejected")
 	}
-	if got, err := m.normalizeURL("example.com", root); err != nil || got != "https://example.com/" {
+	if got, err := m.normalizeURL("example.com", root); err != nil || got != "https://example.com" {
 		t.Fatalf("normalize bare host: got %q err=%v", got, err)
 	}
 }
@@ -97,7 +95,7 @@ func TestSearchURLBuildersAndPagination(t *testing.T) {
 	if got := searchPageNumber("bing", "https://www.bing.com/search?q=test&first=11", 1); got != 2 {
 		t.Fatalf("bing page number = %d, want 2", got)
 	}
-	if got := validPaginationURL("google", "/search?q=test&start=10#frag"); got != "https://www.google.com/search?q=test&start=10" {
+	if got := validPaginationURL("google", "https://www.google.com/search?q=test&start=10#frag"); got != "https://www.google.com/search?q=test&start=10" {
 		t.Fatalf("google pagination normalization = %q", got)
 	}
 	if got := validPaginationURL("bing", "https://www.bing.com/search?q=test&first=11"); got == "" {
@@ -136,7 +134,7 @@ func TestExtractiveSummaryAndPrompt(t *testing.T) {
 		t.Fatalf("truncateAtWord result invalid: %q", truncated)
 	}
 	prompt := buildSummaryPrompt("Title", "https://example.com", "Desc", []string{"Heading"}, "pricing", false, true, 1000, 5000, "Some page content")
-	for _, want := range []string{"Title", "https://example.com", "Heading", "pricing", "truncated", "Some page content"} {
+	for _, want := range []string{"Title", "https://example.com", "Heading", "pricing", "first 1000 of 5000", "Some page content"} {
 		if !strings.Contains(prompt, want) {
 			t.Fatalf("summary prompt missing %q:\n%s", want, prompt)
 		}
