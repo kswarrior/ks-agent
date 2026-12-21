@@ -6,12 +6,25 @@ use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 use tokio::sync::watch;
 
+#[derive(Clone, Default)]
+pub struct ToolModelContext {
+    pub provider_base_url: String,
+    pub provider_api_key: String,
+    pub id: String,
+    pub name: String,
+    pub model_id: String,
+    pub context_window: i64,
+    pub vision: bool,
+    pub audio: bool,
+}
+
 #[derive(Clone)]
 pub struct RunContext {
     pub run_id: String,
     pub chat_id: String,
     pub project_id: String,
     pub project_path: String,
+    pub model: ToolModelContext,
 }
 
 #[derive(Clone)]
@@ -358,6 +371,192 @@ pub fn defs() -> Vec<Value> {
         }),
         &[],
     ));
+    out.push(tool(
+        "open_image",
+        "Open a project image file (PNG, JPEG, GIF, WebP, BMP, TIFF) to read its metadata (format, dimensions, file size, color/alpha/animation details) and optionally display it inline in chat. This does NOT understand or describe the image content; use analyze_image or describe_image with a vision-capable model for that. Paths are relative to the project root.",
+        json!({
+            "path":{"type":"string","description":"Project-relative path to the image file."},
+            "display":{"type":"boolean","description":"Display the image inline in chat. Default true."}
+        }),
+        &["path"],
+    ));
+    out.push(tool(
+        "preview_image",
+        "Create a resized browser-friendly preview (PNG or JPEG) of a project image and display it inline in chat. Useful for large images, unsupported formats or animated GIF first frames. The preview is saved under the project .ks-agent/media directory.",
+        json!({
+            "path":{"type":"string","description":"Project-relative path to the image file."},
+            "max_width":{"type":"integer","minimum":64,"maximum":4096,"description":"Maximum preview width in pixels. Default 1024."},
+            "max_height":{"type":"integer","minimum":64,"maximum":4096,"description":"Maximum preview height in pixels. Default 1024."},
+            "quality":{"type":"integer","minimum":40,"maximum":95,"description":"JPEG quality for non-alpha previews. Default 85."}
+        }),
+        &["path"],
+    ));
+    out.push(tool(
+        "display_image",
+        "Display an existing project image (PNG, JPEG, GIF, WebP, BMP) inline in the chat UI with optional title, alt text and caption. Does not read or understand the image content.",
+        json!({
+            "path":{"type":"string","description":"Project-relative path to the image file."},
+            "title":{"type":"string"},
+            "alt":{"type":"string"},
+            "caption":{"type":"string"}
+        }),
+        &["path"],
+    ));
+    out.push(tool(
+        "analyze_image",
+        "Analyze a project image with the current model using your prompt (what to look for, OCR, comparison, etc.). Requires the current model to have Vision enabled; if not, the tool returns an explicit capability error and never guesses image details. Animated GIF inputs are sampled and analyzed as animation frames.",
+        json!({
+            "path":{"type":"string","description":"Project-relative path to the image file."},
+            "prompt":{"type":"string","description":"Specific question or analysis instruction for the image. Required."},
+            "detail":{"type":"string","enum":["low","high","auto"],"description":"Vision detail level."},
+            "max_dim":{"type":"integer","minimum":256,"maximum":4096,"description":"Maximum image dimension sent to the model. Default 1600."}
+        }),
+        &["path", "prompt"],
+    ));
+    out.push(tool(
+        "describe_image",
+        "Describe a project image in detail using the current vision-capable model: subject, setting, composition, colors, visible text and notable details. Requires the current model to have Vision enabled; returns a clear capability error instead of guessing for text-only models.",
+        json!({
+            "path":{"type":"string","description":"Project-relative path to the image file."},
+            "prompt":{"type":"string","description":"Optional focus or custom description instruction."},
+            "detail":{"type":"string","enum":["low","high","auto"],"description":"Vision detail level."},
+            "max_dim":{"type":"integer","minimum":256,"maximum":4096,"description":"Maximum image dimension sent to the model. Default 1600."}
+        }),
+        &["path"],
+    ));
+    out.push(tool(
+        "gif_info",
+        "Inspect a project GIF: dimensions, frame count, duration, loop count and animation metadata. Displays the GIF inline in chat by default. Use analyze_gif for understanding what happens over time.",
+        json!({
+            "path":{"type":"string","description":"Project-relative path to the GIF file."},
+            "display":{"type":"boolean","description":"Display the GIF inline in chat. Default true."}
+        }),
+        &["path"],
+    ));
+    out.push(tool(
+        "gif_extract_frames",
+        "Extract sampled or specific composited frames from a project GIF as PNG files inside the project (default under .ks-agent/media). Frames are 0-based indices; when frames is omitted, count frames are sampled evenly. Returns the output file paths.",
+        json!({
+            "path":{"type":"string","description":"Project-relative path to the GIF file."},
+            "count":{"type":"integer","minimum":1,"maximum":24,"description":"Number of evenly sampled frames when frames is omitted. Default 6."},
+            "frames":{"type":"array","items":{"type":"integer"},"description":"Specific 0-based frame indices to extract (up to 24)."},
+            "max_width":{"type":"integer","minimum":64,"maximum":4096,"description":"Maximum output frame width in pixels. Default 1024."},
+            "output_dir":{"type":"string","description":"Project-relative output directory. Defaults to a unique .ks-agent/media/gif-frames-* folder."}
+        }),
+        &["path"],
+    ));
+    out.push(tool(
+        "gif_preview",
+        "Create a PNG contact sheet of evenly sampled GIF frames and display it inline in chat by default. Useful for seeing animation layout without decoding the animation.",
+        json!({
+            "path":{"type":"string","description":"Project-relative path to the GIF file."},
+            "count":{"type":"integer","minimum":1,"maximum":24,"description":"Number of frames to sample. Default 8."},
+            "columns":{"type":"integer","minimum":0,"maximum":12,"description":"Contact sheet columns; 0 chooses automatically."},
+            "cell_width":{"type":"integer","minimum":64,"maximum":640,"description":"Width of each frame cell in pixels. Default 256."},
+            "display":{"type":"boolean","description":"Display the contact sheet inline in chat. Default true."}
+        }),
+        &["path"],
+    ));
+    out.push(tool(
+        "display_gif",
+        "Display an existing project GIF inline in the chat UI with optional title, alt text and caption.",
+        json!({
+            "path":{"type":"string","description":"Project-relative path to the GIF file."},
+            "title":{"type":"string"},
+            "alt":{"type":"string"},
+            "caption":{"type":"string"}
+        }),
+        &["path"],
+    ));
+    out.push(tool(
+        "analyze_gif",
+        "Analyze what happens in an animated GIF over time by sampling frames and asking the current vision-capable model. Requires the current model to have Vision enabled; returns an explicit capability error instead of guessing. Use gif_info/gif_preview for deterministic metadata or contact sheets.",
+        json!({
+            "path":{"type":"string","description":"Project-relative path to the GIF file."},
+            "prompt":{"type":"string","description":"What to analyze in the animation. A detailed default prompt is used when omitted."},
+            "detail":{"type":"string","enum":["low","high","auto"],"description":"Vision detail level."},
+            "count":{"type":"integer","minimum":1,"maximum":12,"description":"Number of frames to sample for analysis. Default 8."},
+            "max_dim":{"type":"integer","minimum":256,"maximum":2048,"description":"Maximum frame dimension sent to the model. Default 768."}
+        }),
+        &["path"],
+    ));
+    out.push(tool(
+        "video_info",
+        "Probe a project video with ffprobe and return container, duration, dimensions, rotation, codec, fps, frame count, audio stream and size metadata. Displays the video inline in chat by default when its container is browser-compatible. Requires ffmpeg/ffprobe on PATH.",
+        json!({
+            "path":{"type":"string","description":"Project-relative path to the video file."},
+            "display":{"type":"boolean","description":"Display the video inline in chat when supported. Default true."}
+        }),
+        &["path"],
+    ));
+    out.push(tool(
+        "video_extract_frames",
+        "Extract frames from a project video at evenly spaced times or explicit timestamps as PNG files inside the project (default under .ks-agent/media). Requires ffmpeg/ffprobe.",
+        json!({
+            "path":{"type":"string","description":"Project-relative path to the video file."},
+            "count":{"type":"integer","minimum":1,"maximum":24,"description":"Number of frames to sample across start..end. Default 6."},
+            "start":{"type":"number","description":"Range start in seconds. Default 0."},
+            "end":{"type":"number","description":"Range end in seconds. Default video duration."},
+            "timestamps":{"type":"array","items":{"type":"number"},"description":"Explicit timestamps in seconds (up to 24); overrides count/start/end."},
+            "max_width":{"type":"integer","minimum":64,"maximum":4096,"description":"Maximum output frame width in pixels. Default 1024."},
+            "output_dir":{"type":"string","description":"Project-relative output directory. Defaults to a unique .ks-agent/media/video-frames-* folder."}
+        }),
+        &["path"],
+    ));
+    out.push(tool(
+        "video_extract_audio",
+        "Extract the audio track from a project video to an MP3 or WAV file inside the project and display an audio player inline in chat. Supports optional start/end range. Requires ffmpeg/ffprobe.",
+        json!({
+            "path":{"type":"string","description":"Project-relative path to the video file."},
+            "format":{"type":"string","enum":["mp3","wav"],"description":"Output audio format. Default mp3."},
+            "start":{"type":"number","description":"Range start in seconds. Default 0."},
+            "end":{"type":"number","description":"Range end in seconds. Default end of media."},
+            "output_path":{"type":"string","description":"Project-relative output file path. Defaults to a unique file under .ks-agent/media."}
+        }),
+        &["path"],
+    ));
+    out.push(tool(
+        "video_preview",
+        "Create a PNG contact sheet of frames sampled from a project video and display it inline in chat by default. Useful for quickly inspecting video content without a video player. Requires ffmpeg/ffprobe.",
+        json!({
+            "path":{"type":"string","description":"Project-relative path to the video file."},
+            "count":{"type":"integer","minimum":1,"maximum":24,"description":"Number of frames to sample. Default 8."},
+            "start":{"type":"number","description":"Range start in seconds. Default 0."},
+            "end":{"type":"number","description":"Range end in seconds. Default video duration."},
+            "columns":{"type":"integer","minimum":0,"maximum":12,"description":"Contact sheet columns; 0 chooses automatically."},
+            "cell_width":{"type":"integer","minimum":64,"maximum":640,"description":"Width of each cell in pixels. Default 256."},
+            "max_width":{"type":"integer","minimum":64,"maximum":4096,"description":"Maximum extracted frame width in pixels. Default 1024."},
+            "display":{"type":"boolean","description":"Display the contact sheet inline in chat. Default true."}
+        }),
+        &["path"],
+    ));
+    out.push(tool(
+        "display_video",
+        "Display an existing project video inline in the chat UI with optional title, alt text and caption. Supports browser-compatible .mp4, .m4v, .webm, .mov and .ogv files up to 4 GB.",
+        json!({
+            "path":{"type":"string","description":"Project-relative path to the video file."},
+            "title":{"type":"string"},
+            "alt":{"type":"string"},
+            "caption":{"type":"string"}
+        }),
+        &["path"],
+    ));
+    out.push(tool(
+        "video_analyze",
+        "Analyze a project video with the current multimodal model using sampled frames plus optional audio. Requires the current model to have Vision enabled; audio=true additionally requires Audio enabled. Returns explicit capability errors and never guesses visual or audio content for unsupported models. Requires ffmpeg/ffprobe.",
+        json!({
+            "path":{"type":"string","description":"Project-relative path to the video file."},
+            "prompt":{"type":"string","description":"What to analyze in the video. A detailed default prompt is used when omitted."},
+            "detail":{"type":"string","enum":["low","high","auto"],"description":"Vision detail level."},
+            "count":{"type":"integer","minimum":1,"maximum":24,"description":"Number of frames to sample. Default 6."},
+            "start":{"type":"number","description":"Range start in seconds. Default 0."},
+            "end":{"type":"number","description":"Range end in seconds. Default video duration."},
+            "timestamps":{"type":"array","items":{"type":"number"},"description":"Explicit timestamps in seconds (up to 24); overrides count/start/end."},
+            "audio":{"type":"boolean","description":"Also analyze the audio track (mono 16 kHz WAV, up to 120s). Requires Audio enabled on the model. Default false."},
+            "max_dim":{"type":"integer","minimum":256,"maximum":2048,"description":"Maximum frame dimension sent to the model. Default 768."}
+        }),
+        &["path"],
+    ));
     out.push(tool("ask_question", "Ask the user a question during execution. Renders an interactive card and pauses until answered.", json!({
         "header":{"type":"string"},"question":{"type":"string"},
         "options":{"type":"array","items":{"type":"string"}},"allow_custom":{"type":"boolean"},
@@ -459,7 +658,19 @@ async fn remote_tool(
         "projectPath": ctx.project_path,
         "name": name,
         "args": args,
-        "toolCallId": ""
+        "toolCallId": "",
+        "provider": {
+            "baseUrl": ctx.model.provider_base_url,
+            "apiKey": ctx.model.provider_api_key
+        },
+        "model": {
+            "id": ctx.model.id,
+            "name": ctx.model.name,
+            "modelId": ctx.model.model_id,
+            "contextWindow": ctx.model.context_window,
+            "vision": ctx.model.vision,
+            "audio": ctx.model.audio
+        }
     });
     let call = engine.rpc("tool.execute", params);
     tokio::pin!(call);
