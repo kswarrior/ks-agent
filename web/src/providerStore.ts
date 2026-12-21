@@ -276,10 +276,11 @@ export async function syncProviderModels(
   const additions: ModelEntry[] = []
   for (const item of discovered) {
     const modelId = typeof item?.id === 'string' ? item.id.trim() : ''
-    if (!modelId || seen.has(modelId)) continue
+    if (!modelId || modelId.length > 500 || modelId.includes('\0') || seen.has(modelId)) continue
     seen.add(modelId)
-    const providedName = typeof item?.name === 'string' ? item.name.trim() : ''
-    const name = providedName && providedName !== modelId ? providedName : modelId
+    const providedName = typeof item?.name === 'string' ? item.name.replace(/\0/g, '').trim() : ''
+    const rawName = providedName && providedName !== modelId ? providedName : modelId
+    const name = rawName.slice(0, 100).trim() || modelId.slice(0, 100)
     additions.push({
       id: newLocalId('model'),
       providerId,

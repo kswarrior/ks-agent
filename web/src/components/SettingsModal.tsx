@@ -318,7 +318,11 @@ function useProviderModelDiscovery({
           }
           const models = Array.isArray(result.models)
             ? result.models
-                .filter((entry) => entry && typeof entry.id === 'string' && entry.id.trim())
+                .filter((entry) => {
+                  if (!entry || typeof entry.id !== 'string') return false
+                  const id = entry.id.trim()
+                  return Boolean(id) && id.length <= 500 && !id.includes('\0')
+                })
                 .map((entry) => ({
                   id: entry.id.trim(),
                   name: typeof entry.name === 'string' && entry.name.trim() ? entry.name.trim() : undefined

@@ -531,20 +531,32 @@ func normalizeModels(models []Model) []Model {
 	seen := make(map[string]struct{}, len(models))
 	for _, entry := range models {
 		id := strings.TrimSpace(entry.ID)
-		if id == "" {
+		if id == "" || len(id) > 500 || strings.ContainsRune(id, 0) {
 			continue
 		}
 		if _, exists := seen[id]; exists {
 			continue
 		}
 		seen[id] = struct{}{}
-		name := strings.TrimSpace(entry.Name)
+		name := clipBytes(strings.ReplaceAll(entry.Name, "\x00", ""), 100)
 		if name == id {
 			name = ""
 		}
 		out = append(out, Model{ID: id, Name: name})
 	}
 	return out
+}
+
+func clipBytes(value string, max int) string {
+	value = strings.TrimSpace(value)
+	if max <= 0 || value == "" || len(value) <= max {
+		return value
+	}
+	cut := max
+	for cut > 0 && value[cut]&0xc0 == 0x80 {
+		cut--
+	}
+	return strings.TrimSpace(value[:cut])
 }
 
 func decodeJSONMap(body []byte) (map[string]any, bool) {
