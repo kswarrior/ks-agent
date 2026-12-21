@@ -174,6 +174,9 @@ export const uploadProjectFiles = async (projectId: string, path: string, files:
 export const projectFileDownloadUrl = (projectId: string, path: string) =>
   `/api/projects/${projectId}/files/download?path=${encodeURIComponent(path)}`
 
+export const projectMediaUrl = (projectId: string, path: string) =>
+  `/api/projects/${encodeURIComponent(projectId)}/media?path=${encodeURIComponent(path)}`
+
 export const listProjectBackups = (projectId: string) =>
   req<Backup[]>(`/api/projects/${projectId}/backups`)
 export const createProjectBackup = (
@@ -395,10 +398,19 @@ export const createModel = (body: {
   name: string
   modelId: string
   contextWindow?: number
+  vision?: boolean
+  audio?: boolean
 }) => req<ModelEntry>('/api/models', json('POST', body))
 export const updateModel = (
   id: string,
-  body: { providerId?: string; name?: string; modelId?: string; contextWindow?: number }
+  body: {
+    providerId?: string
+    name?: string
+    modelId?: string
+    contextWindow?: number
+    vision?: boolean
+    audio?: boolean
+  }
 ) => req<ModelEntry>(`/api/models/${encodeURIComponent(id)}`, json('PATCH', body))
 export const updateModelContext = (id: string, contextWindow: number) =>
   updateModel(id, { contextWindow })

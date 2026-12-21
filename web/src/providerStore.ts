@@ -1,4 +1,5 @@
 import * as api from './api'
+import { inferModelCapabilities } from './modelCapabilities'
 import type {
   DiscoveredModel,
   ModelEntry,
@@ -22,7 +23,14 @@ interface StoredProvider {
 
 export interface BrowserRunConfig {
   provider: { baseUrl: string; apiKey: string }
-  model: { id: string; name: string; modelId: string; contextWindow: number }
+  model: {
+    id: string
+    name: string
+    modelId: string
+    contextWindow: number
+    vision: boolean
+    audio: boolean
+  }
 }
 
 function readRaw(key: string): string | null {
@@ -77,9 +85,20 @@ function readProviders(): StoredProvider[] {
 }
 
 function readModels(): ModelEntry[] {
-  return readArray<ModelEntry>(MODELS_KEY).filter(
-    (entry) => entry && typeof entry.id === 'string' && typeof entry.providerId === 'string'
-  )
+  return readArray<ModelEntry>(MODELS_KEY)
+    .filter((entry) => entry && typeof entry.id === 'string' && typeof entry.providerId === 'string')
+    .map((entry) => {
+      const inferred = inferModelCapabilities(entry.modelId)
+      return {
+        ...entry,
+        contextWindow:
+          typeof entry.contextWindow === 'number' && entry.contextWindow > 0
+            ? entry.contextWindow
+            : 128_000,
+        vision: typeof entry.vision === 'boolean' ? entry.vision : inferred.vision,
+        audio: typeof entry.audio === 'boolean' ? entry.audio : inferred.audio
+      }
+    })
 }
 
 function providerPublic(provider: StoredProvider): ProviderPublic {
@@ -121,7 +140,17 @@ export async function setBrowserProviderStorage(
       )
     }
     if (readModels().length === 0 && current.models.length > 0) {
-      writeArray(MODELS_KEY, current.models.map((model) => ({ ...model })))
+      writeArray(
+        MODELS_KEY,
+        current.models.map((model) => {
+          const inferred = inferModelCapabilities(model.modelId)
+          return {
+            ...model,
+            vision: Boolean(model.vision ?? inferred.vision),
+            audio: Boolean(model.audio ?? inferred.audio)
+          }
+        })
+      )
     }
     writeRaw(MODE_KEY, '1')
     return
@@ -170,11 +199,19 @@ export async function setBrowserProviderStorage(
         hostModels.find((entry) => entry.id === model.id) ??
         hostModels.find((entry) => entry.providerId === providerId && entry.modelId === model.modelId)
       if (!existing) {
+        const inferred = inferModelCapabilities(model.modelId)
         await api.createModel({
           providerId,
           name: model.name,
           modelId: model.modelId,
-          contextWindow: model.contextWindow
+          contextWindow: model.contextWindow,
+          vision: typeof model.vision === 'boolean' ? model.vision : inferred.vision,
+          audio: typeof model.audio === 'boolean' ? model.audio : inferred.audio
+        })
+      } else if (existing.vision !== model.vision || existing.audio !== model.audio) {
+        await api.updateModel(existing.id, {
+          vision: typeof model.vision === 'boolean' ? model.vision : false,
+          audio: typeof model.audio === 'boolean' ? model.audio : false
         })
       }
     }
@@ -303,12 +340,15 @@ export async function syncProviderModels(
     const providedName = typeof item?.name === 'string' ? item.name.replace(/\0/g, '').trim() : ''
     const rawName = providedName && providedName !== modelId ? providedName : modelId
     const name = rawName.slice(0, 100).trim() || modelId.slice(0, 100)
+    const inferred = inferModelCapabilities(modelId)
     additions.push({
       id: newLocalId('model'),
       providerId,
       name,
       modelId,
       contextWindow: 128_000,
+      vision: inferred.vision,
+      audio: inferred.audio,
       createdAt: now + additions.length
     })
   }
@@ -328,14 +368,19 @@ export async function createModel(body: {
   name: string
   modelId: string
   contextWindow?: number
+  vision?: boolean
+  audio?: boolean
 }): Promise<ModelEntry> {
   if (!isBrowserProviderStorage()) return api.createModel(body)
+  const inferred = inferModelCapabilities(body.modelId)
   const model: ModelEntry = {
     id: newLocalId('model'),
     providerId: body.providerId,
     name: body.name.trim(),
     modelId: body.modelId.trim(),
     contextWindow: body.contextWindow ?? 128_000,
+    vision: body.vision ?? inferred.vision,
+    audio: body.audio ?? inferred.audio,
     createdAt: Date.now()
   }
   writeArray(MODELS_KEY, [...readModels(), model])
@@ -344,7 +389,14 @@ export async function createModel(body: {
 
 export async function updateModel(
   id: string,
-  body: { providerId?: string; name?: string; modelId?: string; contextWindow?: number }
+  body: {
+    providerId?: string
+    name?: string
+    modelId?: string
+    contextWindow?: number
+    vision?: boolean
+    audio?: boolean
+  }
 ): Promise<ModelEntry> {
   if (!isBrowserProviderStorage()) return api.updateModel(id, body)
   const models = readModels()
@@ -356,7 +408,9 @@ export async function updateModel(
     providerId: body.providerId ?? current.providerId,
     name: body.name?.trim() || current.name,
     modelId: body.modelId?.trim() || current.modelId,
-    contextWindow: body.contextWindow ?? current.contextWindow
+    contextWindow: body.contextWindow ?? current.contextWindow,
+    vision: body.vision ?? current.vision,
+    audio: body.audio ?? current.audio
   }
   models[index] = updated
   writeArray(MODELS_KEY, models)
@@ -390,7 +444,9 @@ export function browserRunConfig(modelId: string): BrowserRunConfig | null {
       id: model.id,
       name: model.name,
       modelId: model.modelId,
-      contextWindow: model.contextWindow
+      contextWindow: model.contextWindow,
+      vision: model.vision,
+      audio: model.audio
     }
   }
 }

@@ -115,6 +115,8 @@ export interface ModelEntry {
   name: string
   modelId: string
   contextWindow: number
+  vision: boolean
+  audio: boolean
   createdAt: number
   providerName?: string
 }
