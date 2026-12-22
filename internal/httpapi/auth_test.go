@@ -25,21 +25,29 @@ func TestLoginSettingsAndEnforcement(t *testing.T) {
 		t.Fatalf("enable without password should be rejected, got %d: %s", rec.Code, rec.Body.String())
 	}
 
-	// With a password configured, the toggle persists and API calls require
-	// a session except for the exempt endpoints.
+	// With a password configured, API calls require a session except for
+	// the exempt endpoints, and the toggle flips enforcement on.
 	cfgWithPassword := config.Config{LoginPassword: "secret-pass"}
 	h2 := newTestServerWithConfig(t, &cfgWithPassword)
 	before := decode[map[string]any](t, request(t, h2, "GET", "/api/auth/status", nil))
 	if before["passwordSet"] != true {
 		t.Fatalf("password should be set: %#v", before)
 	}
-	rec = request(t, h2, "PUT", "/api/settings/login", map[string]any{"enabled": true})
+	if rec := request(t, h2, "GET", "/api/projects", nil); rec.Code != 401 {
+		t.Fatalf("password server without toggle should still lock the API, got %d", rec.Code)
+	}
+	rec = request(t, h2, "POST", "/api/auth/login", map[string]any{"password": "secret-pass"})
+	if rec.Code != 200 {
+		t.Fatalf("login: %d %s", rec.Code, rec.Body.String())
+	}
+	cookie := loginCookie(t, rec)
+	rec = requestWithCookie(t, h2, "PUT", "/api/settings/login", map[string]any{"enabled": true}, cookie)
 	if rec.Code != 200 {
 		t.Fatalf("enable login: %d %s", rec.Code, rec.Body.String())
 	}
 	// The browser that enabled login receives a session cookie, so this
 	// follow-up call is authenticated (cookie jar attached to h2).
-	settings := decode[map[string]any](t, request(t, h2, "GET", "/api/settings/login", nil))
+	settings := decode[map[string]any](t, requestWithCookie(t, h2, "GET", "/api/settings/login", nil, cookie))
 	if settings["enabled"] != true {
 		t.Fatalf("login setting not persisted: %#v", settings)
 	}

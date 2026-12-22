@@ -64,6 +64,9 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.preview.Proxy().ServeHTTP(w, r)
 		return
 	}
+	// Login enforcement uses the server-side effective state. Note the
+	// toggle itself is intentionally not exempt: turning login off while
+	// it is on must require authentication.
 	if s.loginEffectivelyEnabled() && strings.HasPrefix(r.URL.Path, "/api/") && !loginExemptPath(r.URL.Path) && !s.authenticated(r) {
 		writeJSON(w, 401, map[string]string{"error": "login required"})
 		return
