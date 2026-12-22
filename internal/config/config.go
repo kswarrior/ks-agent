@@ -314,9 +314,11 @@ func embeddedEngineBin() (string, bool) {
 }
 
 //go:build !release
+
 func embeddedEngineBinImpl() (string, bool) { return "", false }
 
 //go:build release
+
 func embeddedEngineBinImpl() (string, bool) {
 	if len(embedded.Engine) == 0 {
 		return "", false
