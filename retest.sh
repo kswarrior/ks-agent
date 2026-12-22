@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Always build the latest code, then start KS Agent on $PORT (default 8080)
-# from a temp runtime directory under /tmp, with its database also in /tmp.
+# Rebuild the latest code into the ./release/ library folder, then start the
+# release build on $PORT (default 8080) from a temp runtime directory under
+# /tmp, with its database also in /tmp.
 # Usage: bash retest.sh | bash retest.sh stop | KS_SKIP_BUILD=1 bash retest.sh
 set -euo pipefail
 
@@ -8,6 +9,7 @@ REPO="$(cd "$(dirname "$0")" && pwd)"
 cd "$REPO"
 
 PORT="${PORT:-8080}"
+RELEASE_DIR="${KS_RELEASE_DIR:-$REPO/release}"
 RUN_DIR="${KS_RUN_DIR:-/tmp/ks-agent-${PORT}}"
 PID_FILE="$RUN_DIR/ks-agent.pid"
 LOG_FILE="$RUN_DIR/ks-agent.log"
@@ -27,11 +29,13 @@ stop_agent() {
     fi
     rm -f "$PID_FILE"
   fi
-  if pgrep -f "$REPO/bin/ks-agent" >/dev/null 2>&1; then
-    pkill -f "$REPO/bin/ks-agent" 2>/dev/null || true
-    [[ $stopped -eq 0 ]] && echo "Stopped KS Agent"
-    stopped=1
-  fi
+  for pattern in "$REPO/release/bin/ks-agent" "$REPO/bin/ks-agent"; do
+    if pgrep -f "$pattern" >/dev/null 2>&1; then
+      pkill -f "$pattern" 2>/dev/null || true
+      [[ $stopped -eq 0 ]] && echo "Stopped KS Agent"
+      stopped=1
+    fi
+  done
   [[ $stopped -eq 0 ]] && echo "Nothing to stop"
   return 0
 }
@@ -41,16 +45,20 @@ if [[ "${1:-}" == "stop" ]]; then stop_agent; exit 0; fi
 stop_agent
 
 if [[ "${KS_SKIP_BUILD:-0}" != "1" ]]; then
-  echo "Building latest code..."
-  bash scripts/build.sh
+  echo "Rebuilding latest code into the release library..."
+  bash "$REPO/rebuild.sh"
+fi
+if [[ ! -x "$RELEASE_DIR/bin/ks-agent" ]]; then
+  echo "Release build missing: $RELEASE_DIR/bin/ks-agent. Run bash rebuild.sh first." >&2
+  exit 1
 fi
 
 # Isolated runtime state under /tmp (database, workspace, config, logs).
 mkdir -p "$RUN_DIR/.ks-agent" "$RUN_DIR/storage" "$RUN_DIR/project"
 
-# Serve the freshly built frontend from the temp runtime root.
+# Serve the freshly built release frontend from the temp runtime root.
 rm -rf "$RUN_DIR/dist"
-ln -sfn "$REPO/dist" "$RUN_DIR/dist"
+ln -sfn "$RELEASE_DIR/dist" "$RUN_DIR/dist"
 
 # Seed temp runtime config/skills from the repo without mutating the repo.
 if [[ ! -d "$RUN_DIR/.ks-agent/skills" && -d "$REPO/.ks-agent/skills" ]]; then
@@ -72,9 +80,9 @@ echo "Database: $DB_PATH"
   KS_PROJECTS_DIR="$RUN_DIR/project" \
   KS_DATA_DIR="$RUN_DIR/storage" \
   KS_DB_PATH="$DB_PATH" \
-  KS_ENGINE_BIN="$REPO/bin/ks-engine" \
+  KS_ENGINE_BIN="$RELEASE_DIR/bin/ks-engine" \
   KS_BROWSER_HEADLESS="${KS_BROWSER_HEADLESS:-1}" \
-  nohup "$REPO/bin/ks-agent" > "$LOG_FILE" 2>&1 &
+  nohup "$RELEASE_DIR/bin/ks-agent" > "$LOG_FILE" 2>&1 &
   echo $! > "$PID_FILE"
 )
 PID="$(cat "$PID_FILE")"

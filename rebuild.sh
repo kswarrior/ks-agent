@@ -28,7 +28,7 @@ fi
 
 echo "Publishing release to $RELEASE_DIR ..."
 rm -rf "$RELEASE_DIR"
-mkdir -p "$RELEASE_DIR/bin" "$RELEASE_DIR"
+mkdir -p "$RELEASE_DIR/bin"
 
 # Required build artifacts must exist before publishing.
 for artifact in bin/ks-agent bin/ks-engine dist/index.html; do
@@ -41,9 +41,6 @@ done
 cp bin/ks-agent "$RELEASE_DIR/bin/ks-agent"
 cp bin/ks-engine "$RELEASE_DIR/bin/ks-engine"
 cp -R dist "$RELEASE_DIR/dist"
-
-# Frontend served from the release folder itself; make the layout explicit.
-mkdir -p "$RELEASE_DIR/bin"
 
 COMMIT="$(git -C "$REPO" rev-parse --short HEAD 2>/dev/null || echo unknown)"
 BRANCH="$(git -C "$REPO" rev-parse --abbrev-ref HEAD 2>/dev/null || echo unknown)"
