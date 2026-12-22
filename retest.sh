@@ -29,7 +29,7 @@ stop_agent() {
     fi
     rm -f "$PID_FILE"
   fi
-  for pattern in "$REPO/release/bin/ks-agent" "$REPO/bin/ks-agent"; do
+  for pattern in "$REPO/release/ks-agent" "$REPO/bin/ks-agent"; do
     if pgrep -f "$pattern" >/dev/null 2>&1; then
       pkill -f "$pattern" 2>/dev/null || true
       [[ $stopped -eq 0 ]] && echo "Stopped KS Agent"
@@ -48,8 +48,8 @@ if [[ "${KS_SKIP_BUILD:-0}" != "1" ]]; then
   echo "Rebuilding latest code into the release library..."
   bash "$REPO/rebuild.sh"
 fi
-if [[ ! -x "$RELEASE_DIR/bin/ks-agent" ]]; then
-  echo "Release build missing: $RELEASE_DIR/bin/ks-agent. Run bash rebuild.sh first." >&2
+if [[ ! -x "$RELEASE_DIR/ks-agent" ]]; then
+  echo "Release build missing: $RELEASE_DIR/ks-agent. Run bash rebuild.sh first." >&2
   exit 1
 fi
 
@@ -80,9 +80,8 @@ echo "Database: $DB_PATH"
   KS_PROJECTS_DIR="$RUN_DIR/project" \
   KS_DATA_DIR="$RUN_DIR/storage" \
   KS_DB_PATH="$DB_PATH" \
-  KS_ENGINE_BIN="$RELEASE_DIR/bin/ks-engine" \
   KS_BROWSER_HEADLESS="${KS_BROWSER_HEADLESS:-1}" \
-  nohup "$RELEASE_DIR/bin/ks-agent" > "$LOG_FILE" 2>&1 &
+  nohup "$RELEASE_DIR/ks-agent" launch --port "$PORT" > "$LOG_FILE" 2>&1 &
   echo $! > "$PID_FILE"
 )
 PID="$(cat "$PID_FILE")"

@@ -118,6 +118,13 @@ func FromEnv() *Config {
 			filepath.Join(root, "engine", "target", "release", "ks-engine"),
 			filepath.Join(root, "engine", "target", "debug", "ks-engine"),
 		}
+		// Release builds ship ks-agent and ks-engine side by side; the
+		// engine next to the running executable wins over the dev paths.
+		if exe, exeErr := os.Executable(); exeErr == nil {
+			exeDir := filepath.Dir(exe)
+			sibling := filepath.Join(exeDir, "ks-engine")
+			candidates = append([]string{sibling, filepath.Join(exeDir, "bin", "ks-engine")}, candidates...)
+		}
 		for _, c := range candidates {
 			if st, err := os.Stat(c); err == nil && !st.IsDir() {
 				engineBin = c
