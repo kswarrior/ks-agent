@@ -301,11 +301,16 @@ func portListenerPID(port string) int {
 	if err != nil {
 		return 0
 	}
-	inodes := map[string]bool{}
+	// Map socket inode -> owning pid across all visible processes.
+	owners := map[string]int{}
 	for _, entry := range entries {
 		dir := filepath.Join("/proc", entry.Name(), "fd")
 		fds, err := os.ReadDir(dir)
 		if err != nil {
+			continue
+		}
+		pid, pidErr := strconv.Atoi(entry.Name())
+		if pidErr != nil {
 			continue
 		}
 		for _, fd := range fds {
@@ -314,7 +319,7 @@ func portListenerPID(port string) int {
 				continue
 			}
 			if strings.HasPrefix(link, "socket:[") {
-				inodes[strings.TrimSuffix(strings.TrimPrefix(link, "socket:["), "]")] = true
+				owners[strings.TrimSuffix(strings.TrimPrefix(link, "socket:["), "]")] = pid
 			}
 		}
 	}
@@ -322,34 +327,25 @@ func portListenerPID(port string) int {
 	if convErr != nil {
 		return 0
 	}
-	// The listener may bind v4 or v6; /proc/net/tcp{,6} use hex ports.
+	// /proc/net/tcp{,6} list listening sockets with hex ports (state 0A);
+	// the local-address inode maps back to the owning process.
 	for _, table := range []string{"tcp", "tcp6"} {
-		entries64, dirErr := os.ReadDir("/proc")
-		if dirErr != nil {
-			break
+		data, err := os.ReadFile(filepath.Join("/proc/net", table))
+		if err != nil {
+			continue
 		}
-		_ = entries64
-		for _, entry := range entries {
-			data, err := os.ReadFile(filepath.Join("/proc", entry.Name(), "net", table))
-			if err != nil {
+		for _, line := range strings.Split(string(data), "\n") {
+			fields := strings.Fields(line)
+			if len(fields) < 10 {
 				continue
 			}
-			for _, line := range strings.Split(string(data), "\n") {
-				fields := strings.Fields(line)
-				if len(fields) < 10 {
-					continue
-				}
-				local := fields[1]
-				hexPort := local[strings.LastIndex(local, ":")+1:]
-				n, parseErr := strconv.ParseInt(hexPort, 16, 32)
-				if parseErr != nil || int(n) != wantPort || fields[3] != "0A" {
-					continue
-				}
-				if inodes[fields[9]] {
-					if pid, pidErr := strconv.Atoi(entry.Name()); pidErr == nil {
-						return pid
-					}
-				}
+			hexPort := fields[1][strings.LastIndex(fields[1], ":")+1:]
+			n, parseErr := strconv.ParseInt(hexPort, 16, 32)
+			if parseErr != nil || int(n) != wantPort || fields[3] != "0A" {
+				continue
+			}
+			if pid, ok := owners[fields[9]]; ok {
+				return pid
 			}
 		}
 	}
