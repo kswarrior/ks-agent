@@ -13,5 +13,6 @@ var Dist embed.FS
 //go:embed _assets/ks-engine
 var Engine []byte
 
-// DistDirRoot is the virtual root path used to strip when serving files.
-const DistDirRoot = "dist"
+// DistDirRoot is the embed path containing the built frontend assets.
+//go:embed _assets/dist/* produces paths under _assets/dist/.
+const DistDirRoot = "_assets/dist"
