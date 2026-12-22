@@ -40,6 +40,13 @@ import type {
   SubagentRecord
 } from './types'
 
+export class LoginRequiredError extends Error {
+  constructor() {
+    super('login required')
+    this.name = 'LoginRequiredError'
+  }
+}
+
 async function req<T>(url: string, options?: RequestInit): Promise<T> {
   const res = await fetch(url, {
     headers: { 'content-type': 'application/json' },
@@ -50,6 +57,9 @@ async function req<T>(url: string, options?: RequestInit): Promise<T> {
     data = await res.json()
   } catch {
     // empty body
+  }
+  if (res.status === 401 && data && typeof data === 'object' && (data as { error?: unknown }).error === 'login required') {
+    throw new LoginRequiredError()
   }
   if (!res.ok) {
     const message =
@@ -419,6 +429,24 @@ export const deleteModel = (id: string) => req<{ ok: true }>(`/api/models/${id}`
 export const getUiState = () => req<Record<string, unknown>>('/api/ui-state')
 export const putUiState = (key: string, value: unknown) =>
   req<{ ok: true }>('/api/ui-state', json('PUT', { key, value }))
+
+export interface AuthStatus {
+  enabled: boolean
+  passwordSet: boolean
+  authenticated: boolean
+}
+
+export interface LoginSettings {
+  enabled: boolean
+  effectiveEnabled: boolean
+  passwordSet: boolean
+}
+
+export const getAuthStatus = () => req<AuthStatus>('/api/auth/status')
+export const login = (password: string) => req<{ ok: true }>('/api/auth/login', json('POST', { password }))
+export const logout = () => req<{ ok: true }>('/api/auth/logout', { method: 'POST' })
+export const getLoginSettings = () => req<LoginSettings>('/api/settings/login')
+export const setLoginEnabled = (enabled: boolean) => req<LoginSettings>('/api/settings/login', json('PUT', { enabled }))
 
 export const getRetrySettings = () => req<RetrySettings>('/api/settings/retry')
 export const updateRetrySettings = (body: RetrySettings) =>
