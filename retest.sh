@@ -54,11 +54,9 @@ if [[ ! -x "$RELEASE_DIR/ks-agent" ]]; then
 fi
 
 # Isolated runtime state under /tmp (database, workspace, config, logs).
+# The frontend and engine are embedded in release/ks-agent; only the DB and
+# workspace live outside the release folder.
 mkdir -p "$RUN_DIR/.ks-agent" "$RUN_DIR/storage" "$RUN_DIR/project"
-
-# Serve the freshly built release frontend from the temp runtime root.
-rm -rf "$RUN_DIR/dist"
-ln -sfn "$RELEASE_DIR/dist" "$RUN_DIR/dist"
 
 # Seed temp runtime config/skills from the repo without mutating the repo.
 if [[ ! -d "$RUN_DIR/.ks-agent/skills" && -d "$REPO/.ks-agent/skills" ]]; then
