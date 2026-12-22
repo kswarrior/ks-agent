@@ -8,8 +8,6 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
-
-	"ks-agent/internal/embedded"
 )
 
 type Config struct {

@@ -321,20 +321,6 @@ func staticFS() http.FileSystem {
 	return fs
 }
 
-//go:build !release
-func embeddedSubFS() (http.FileSystem, error) {
-	return nil, nil
-}
-
-//go:build release
-func embeddedSubFS() (http.FileSystem, error) {
-	sub, err := fs.Sub(embedded.Dist, embedded.DistDirRoot)
-	if err != nil {
-		return nil, err
-	}
-	return http.FS(sub), nil
-}
-
 func serveEmbeddedFS(w http.ResponseWriter, r *http.Request, fs http.FileSystem) {
 	if r.URL.Path == "/" {
 		r.URL.Path = "/index.html"
