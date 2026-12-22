@@ -327,10 +327,13 @@ func serveEmbeddedFS(w http.ResponseWriter, r *http.Request, fs http.FileSystem)
 			return
 		}
 		defer f.Close()
+		st, serr := f.Stat()
+		if serr != nil {
+			writeJSON(w, 404, map[string]string{"error": "not found"})
+			return
+		}
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		http.ServeContent(w, r, "index.html", f.(interface {
-			Stat() (os.FileInfo, error)
-		}).Stat(), f)
+		http.ServeContent(w, r, "index.html", st.ModTime(), f)
 		return
 	}
 	defer f.Close()
@@ -346,10 +349,13 @@ func serveEmbeddedFS(w http.ResponseWriter, r *http.Request, fs http.FileSystem)
 			return
 		}
 		defer f2.Close()
+		st2, serr := f2.Stat()
+		if serr != nil {
+			writeJSON(w, 404, map[string]string{"error": "not found"})
+			return
+		}
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		http.ServeContent(w, r, "index.html", f2.(interface {
-			Stat() (os.FileInfo, error)
-		}).Stat(), f2)
+		http.ServeContent(w, r, "index.html", st2.ModTime(), f2)
 		return
 	}
 	http.ServeContent(w, r, target, st.ModTime(), f)
