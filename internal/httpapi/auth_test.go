@@ -1,6 +1,8 @@
 package httpapi
 
 import (
+	"bytes"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -66,26 +68,26 @@ func TestLoginSettingsAndEnforcement(t *testing.T) {
 		t.Fatalf("login: %d %s", rec.Code, rec.Body.String())
 	}
 	cookie := loginCookie(t, rec)
-	rec = requestWithCookie(t, fresh, "GET", "/api/projects", cookie)
+	rec = requestWithCookie(t, fresh, "GET", "/api/projects", nil, cookie)
 	if rec.Code != 200 {
 		t.Fatalf("authenticated API call failed: %d %s", rec.Code, rec.Body.String())
 	}
-	rec = requestWithCookie(t, fresh, "POST", "/api/auth/logout", cookie)
+	rec = requestWithCookie(t, fresh, "POST", "/api/auth/logout", nil, cookie)
 	if rec.Code != 200 {
 		t.Fatalf("logout: %d %s", rec.Code, rec.Body.String())
 	}
-	rec = requestWithCookie(t, fresh, "GET", "/api/projects", cookie)
+	rec = requestWithCookie(t, fresh, "GET", "/api/projects", nil, cookie)
 	if rec.Code != 401 {
 		t.Fatalf("call after logout should be 401, got %d", rec.Code)
 	}
 
 	// Turning login back off (authenticated) reopens the API.
-	rec = requestWithCookie(t, fresh, "POST", "/api/auth/login", map[string]any{"password": "secret-pass"})
+	rec = requestWithCookie(t, fresh, "POST", "/api/auth/login", map[string]any{"password": "secret-pass"}, nil)
 	if rec.Code != 200 {
 		t.Fatalf("re-login: %d", rec.Code)
 	}
 	cookie = loginCookie(t, rec)
-	rec = requestWithCookie(t, fresh, "PUT", "/api/settings/login", map[string]any{"enabled": false})
+	rec = requestWithCookie(t, fresh, "PUT", "/api/settings/login", map[string]any{"enabled": false}, cookie)
 	if rec.Code != 200 {
 		t.Fatalf("disable login: %d %s", rec.Code, rec.Body.String())
 	}
@@ -106,16 +108,27 @@ func loginCookie(t *testing.T, rec *httptest.ResponseRecorder) *http.Cookie {
 	return nil
 }
 
-func requestWithCookie(t *testing.T, h http.Handler, method, path string, cookie *http.Cookie) *httptest.ResponseRecorder {
+func requestWithCookie(t *testing.T, h http.Handler, method, path string, body any, cookie *http.Cookie) *httptest.ResponseRecorder {
 	t.Helper()
-	rec := httptest.NewRecorder()
-	var body *http.Request
-	body = httptest.NewRequest(method, path, nil)
-	body.Header.Set("content-type", "application/json")
-	if cookie != nil {
-		body.AddCookie(&http.Cookie{Name: cookie.Name, Value: cookie.Value})
+	var reader *bytes.Reader
+	if body != nil {
+		raw, err := json.Marshal(body)
+		if err != nil {
+			t.Fatal(err)
+		}
+		reader = bytes.NewReader(raw)
+	} else {
+		reader = bytes.NewReader(nil)
 	}
-	h.ServeHTTP(rec, body)
+	req := httptest.NewRequest(method, path, reader)
+	if body != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	if cookie != nil {
+		req.AddCookie(&http.Cookie{Name: cookie.Name, Value: cookie.Value})
+	}
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
 	return rec
 }
 
