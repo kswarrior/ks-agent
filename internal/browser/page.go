@@ -1129,6 +1129,9 @@ func (m *Manager) toolEvaluate(ctx context.Context, args map[string]any, opts To
 	if err != nil {
 		return nil, err
 	}
+	if err := m.verificationGuard(t); err != nil {
+		return nil, err
+	}
 	expression := argRawString(args, "expression")
 	if strings.TrimSpace(expression) == "" {
 		expression = argRawString(args, "script")

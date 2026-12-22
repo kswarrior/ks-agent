@@ -206,8 +206,12 @@ func (m *Manager) setCookieFromArgs(ctx context.Context, t *tab, entry map[strin
 			return nil, errors.New("cookie url must be an http(s) URL")
 		}
 		// If the caller passed a full page URL, reduce it to the origin so the
-		// cookie default path still works.
-		if parsed.Path == "" {
+		// cookie default path still works. An explicit path cannot be sent
+		// together with url in CDP, so use the domain+path form for it.
+		if explicitPath := argString(entry, "path"); explicitPath != "" {
+			params["domain"] = parsed.Hostname()
+			params["path"] = explicitPath
+		} else if parsed.Path == "" {
 			params["url"] = normalized
 		} else {
 			params["url"] = parsed.Scheme + "://" + parsed.Host + "/"
@@ -277,9 +281,12 @@ func (m *Manager) setCookieFromArgs(ctx context.Context, t *tab, entry map[strin
 	return meta, nil
 }
 
-func (m *Manager) toolCookiesSet(ctx context.Context, args map[string]any, _ ToolOptions) (any, error) {
+func (m *Manager) toolCookiesSet(ctx context.Context, args map[string]any, opts ToolOptions) (any, error) {
 	t, err := m.tabForArgs(ctx, args)
 	if err != nil {
+		return nil, err
+	}
+	if err := m.verificationGuard(t); err != nil {
 		return nil, err
 	}
 	entries := argSlice(args, "cookies")
@@ -288,6 +295,29 @@ func (m *Manager) toolCookiesSet(ctx context.Context, args map[string]any, _ Too
 	}
 	if len(entries) > 100 {
 		return nil, errors.New("too many cookies (limit 100)")
+	}
+	// Setting auth-like cookies can impersonate the user on a site; require
+	// confirmation when any cookie name looks credential-bearing.
+	sensitiveNames := []string{}
+	for _, raw := range entries {
+		if entry, ok := raw.(map[string]any); ok {
+			if n := argString(entry, "name"); n != "" && sensitiveKey(n) {
+				sensitiveNames = append(sensitiveNames, n)
+			}
+		}
+	}
+	if len(sensitiveNames) > 0 {
+		approved, err := requireConfirmation(ctx, opts, UserPrompt{
+			Header:   "Confirm setting authentication cookies",
+			Question: fmt.Sprintf("The assistant wants to set authentication-like cookie(s) %s. This can sign the browser in as another identity on the affected site(s). Allow setting these cookies? (values are never shown to you here)", strings.Join(sensitiveNames, ", ")),
+			Options:  []string{"Allow", "Cancel"},
+		})
+		if err != nil {
+			return nil, err
+		}
+		if !approved {
+			return map[string]any{"setCount": 0, "cancelled": true, "message": "User declined setting authentication-like cookies."}, nil
+		}
 	}
 	results := make([]map[string]any, 0, len(entries))
 	failures := make([]map[string]any, 0)
@@ -392,12 +422,17 @@ func (m *Manager) toolCookiesClear(ctx context.Context, args map[string]any, opt
 		}
 		host := domain
 		if host == "" && rawURL != "" {
-			if parsed, err := url.Parse(rawURL); err == nil {
-				host = parsed.Hostname()
+			// Use the normalized URL: the raw argument may be a bare host
+			// ("example.com") whose Hostname() is empty, which would match
+			// (and delete) every cookie in the profile.
+			if rawParamsURL, _ := params["url"].(string); rawParamsURL != "" {
+				if parsed, err := url.Parse(rawParamsURL); err == nil {
+					host = parsed.Hostname()
+				}
 			}
 		}
-		if host == "" && name == "" {
-			host = domain
+		if host == "" {
+			return nil, errors.New("could not determine the cookie scope host; specify a domain or a full http(s) url")
 		}
 		deleted := 0
 		failures := 0
@@ -502,7 +537,7 @@ func (m *Manager) toolStorageGet(ctx context.Context, args map[string]any, _ Too
 	}
 	kind, err := normalizeStorageType(argString(args, "type"))
 	if err != nil {
-		kind = "both"
+		return nil, err
 	}
 	if argString(args, "type") == "" && !argBool(args, "session", false) && !argBool(args, "local", false) {
 		// Most callers want both when unspecified; include both.
@@ -552,6 +587,9 @@ func (m *Manager) toolStorageGet(ctx context.Context, args map[string]any, _ Too
 func (m *Manager) toolStorageSet(ctx context.Context, args map[string]any, opts ToolOptions) (any, error) {
 	t, err := m.tabForArgs(ctx, args)
 	if err != nil {
+		return nil, err
+	}
+	if err := m.verificationGuard(t); err != nil {
 		return nil, err
 	}
 	kind, err := normalizeStorageType(argString(args, "type"))
@@ -635,6 +673,26 @@ return {cleared: false, removed, origin: location.origin || ''};
 	}
 	if len(items) > 200 {
 		return nil, errors.New("too many items (limit 200)")
+	}
+	sensitiveWriteKeys := []string{}
+	for key := range items {
+		if sensitiveKey(key) {
+			sensitiveWriteKeys = append(sensitiveWriteKeys, key)
+		}
+	}
+	if len(sensitiveWriteKeys) > 0 {
+		sort.Strings(sensitiveWriteKeys)
+		approved, err := requireConfirmation(ctx, opts, UserPrompt{
+			Header:   "Confirm writing authentication-like storage keys",
+			Question: fmt.Sprintf("The assistant wants to write %s key(s) %s on this site. Authentication-like storage can change who the browser appears signed in as. Allow this write? (values are never shown to you here)", kind, strings.Join(sensitiveWriteKeys, ", ")),
+			Options:  []string{"Allow", "Cancel"},
+		})
+		if err != nil {
+			return nil, err
+		}
+		if !approved {
+			return map[string]any{"storage": kind, "stored": 0, "cancelled": true, "message": "User declined writing authentication-like storage keys."}, nil
+		}
 	}
 	keys := make([]string, 0, len(items))
 	for key := range items {
@@ -1003,6 +1061,31 @@ func (m *Manager) toolSessionRestore(ctx context.Context, args map[string]any, o
 	if err != nil {
 		return nil, err
 	}
+	// A session file carries authentication cookies/storage, so restoring
+	// one from outside the app's own session/profile/project locations
+	// requires explicit user approval.
+	insideApproved := false
+	for _, root := range []string{m.sessionDir(), m.cfg.ConfigDir, opts.ProjectRoot} {
+		if root != "" {
+			if inside, _ := pathWithinRoot(path, root); inside {
+				insideApproved = true
+				break
+			}
+		}
+	}
+	if !insideApproved {
+		approved, err := requireConfirmation(ctx, opts, UserPrompt{
+			Header:   "Confirm restoring browser session",
+			Question: fmt.Sprintf("The assistant wants to restore cookies and site storage from this session file:\n%s\n\nRestoring it can sign the browser in as whoever owns that session. Allow this restore?", path),
+			Options:  []string{"Allow", "Cancel"},
+		})
+		if err != nil {
+			return nil, err
+		}
+		if !approved {
+			return map[string]any{"restored": false, "cancelled": true, "message": "User declined restoring the session file."}, nil
+		}
+	}
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return nil, err
@@ -1031,6 +1114,9 @@ func (m *Manager) toolSessionRestore(ctx context.Context, args map[string]any, o
 			return nil, fmt.Errorf("tab_id %q not found", explicit)
 		}
 		t = found
+	}
+	if err := m.verificationGuard(t); err != nil {
+		return nil, err
 	}
 	restoreCookies := argBool(args, "cookies", true)
 	restoreTabs := argBool(args, "tabs", true)

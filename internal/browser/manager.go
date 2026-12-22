@@ -230,6 +230,9 @@ type Manager struct {
 
 	verification    *Verification
 	verificationTab string
+	// verificationTabs tracks pending challenges per tab so a challenge on
+	// one tab never overwrites (and unguards) a challenge on another.
+	verificationTabs map[string]*Verification
 
 	// lastProjectRoot remembers the most recent tool-call project root so
 	// browser_restart can restore file:// tabs (which require a root).

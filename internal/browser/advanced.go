@@ -413,9 +413,12 @@ func (m *Manager) toolDialogs(ctx context.Context, args map[string]any, _ ToolOp
 	return out, nil
 }
 
-func (m *Manager) toolHandleDialog(ctx context.Context, args map[string]any, _ ToolOptions) (any, error) {
+func (m *Manager) toolHandleDialog(ctx context.Context, args map[string]any, opts ToolOptions) (any, error) {
 	t, err := m.tabForArgs(ctx, args)
 	if err != nil {
+		return nil, err
+	}
+	if err := m.verificationGuard(t); err != nil {
 		return nil, err
 	}
 	pending := t.pendingDialog()
@@ -423,6 +426,22 @@ func (m *Manager) toolHandleDialog(ctx context.Context, args map[string]any, _ T
 		return map[string]any{"handled": false, "message": "No JavaScript dialog is open on this tab."}, nil
 	}
 	accept := argBool(args, "accept", true)
+	// Accepting a page confirm()/prompt() can trigger consequential page
+	// actions (including deletions) the user never saw; confirm first.
+	// Plain alerts carry no decision, so they need no card.
+	if accept && (pending.Type == "confirm" || pending.Type == "prompt") {
+		approved, err := requireConfirmation(ctx, opts, UserPrompt{
+			Header:   "Confirm page dialog",
+			Question: fmt.Sprintf("The page is showing a %s dialog:\n%s\n\nAccepting it can trigger actions on the page (such as deletions or submissions). Allow accepting this dialog?", pending.Type, redactSecrets(pending.Message)),
+			Options:  []string{"Accept dialog", "Cancel"},
+		})
+		if err != nil {
+			return nil, err
+		}
+		if !approved {
+			return map[string]any{"handled": false, "cancelled": true, "message": "User declined accepting the page dialog; it remains open."}, nil
+		}
+	}
 	promptText := argRawString(args, "prompt_text")
 	if promptText == "" {
 		promptText = argRawString(args, "text")
@@ -792,9 +811,18 @@ func (m *Manager) detectAndStoreVerification(ctx context.Context, t *tab) *Verif
 	if err != nil || !result.Detected {
 		if err == nil {
 			m.mu.Lock()
+			if m.verificationTabs != nil {
+				delete(m.verificationTabs, t.id)
+			}
 			if m.verificationTab == t.id {
 				m.verification = nil
 				m.verificationTab = ""
+				// Surface any other tab's pending challenge as primary.
+				for id, other := range m.verificationTabs {
+					m.verification = other
+					m.verificationTab = id
+					break
+				}
 			}
 			m.mu.Unlock()
 		}
@@ -810,24 +838,48 @@ func (m *Manager) detectAndStoreVerification(ctx context.Context, t *tab) *Verif
 	}
 	v.Message = verificationMessage(v)
 	m.mu.Lock()
+	if m.verificationTabs == nil {
+		m.verificationTabs = map[string]*Verification{}
+	}
+	m.verificationTabs[t.id] = v
 	m.verification = v
 	m.verificationTab = t.id
 	m.mu.Unlock()
 	return v
 }
 
+func (m *Manager) verificationForTab(t *tab) *Verification {
+	if t == nil {
+		return nil
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.verificationTabs != nil {
+		if v := m.verificationTabs[t.id]; v != nil && v.Detected {
+			return v
+		}
+	}
+	if m.verification != nil && m.verification.Detected && m.verificationTab == t.id {
+		return m.verification
+	}
+	return nil
+}
+
 func (m *Manager) verificationGuard(t *tab) error {
+	if v := m.verificationForTab(t); v != nil {
+		return fmt.Errorf("verification_required: %s", v.Message)
+	}
+	if t != nil {
+		return nil
+	}
+	// No tab context: fall back to any pending challenge (fail closed).
 	m.mu.Lock()
 	v := m.verification
-	tabID := m.verificationTab
 	m.mu.Unlock()
-	if v == nil || !v.Detected {
-		return nil
+	if v != nil && v.Detected {
+		return fmt.Errorf("verification_required: %s", v.Message)
 	}
-	if t != nil && tabID != "" && tabID != t.id {
-		return nil
-	}
-	return fmt.Errorf("verification_required: %s", v.Message)
+	return nil
 }
 
 func (m *Manager) toolVerificationStatus(ctx context.Context, args map[string]any, _ ToolOptions) (any, error) {
@@ -871,6 +923,26 @@ func (m *Manager) toolVerificationResume(ctx context.Context, args map[string]an
 		tabID = explicit
 	}
 	if pending == nil || !pending.Detected {
+		// Stored state can be stale (e.g. after a restart); re-check the
+		// live page before declaring automation unpaused.
+		checkTab := m.activeTab()
+		if tabID != "" {
+			m.mu.Lock()
+			if found := m.tabsByID[tabID]; found != nil && !found.closing {
+				checkTab = found
+			}
+			m.mu.Unlock()
+		}
+		if checkTab != nil {
+			if v := m.detectAndStoreVerification(ctx, checkTab); v != nil {
+				return map[string]any{
+					"resumed":      false,
+					"required":     true,
+					"verification": v,
+					"message":      "A verification challenge is present on the page. Ask the user to complete it in the browser window, then call browser_verification_resume again.",
+				}, nil
+			}
+		}
 		return map[string]any{"resumed": true, "required": false, "message": "No verification was pending."}, nil
 	}
 	wantHeaded := argBool(args, "headed", false)

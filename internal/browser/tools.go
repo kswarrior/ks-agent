@@ -788,6 +788,7 @@ func (m *Manager) restartLaunched(ctx context.Context, headless bool) error {
 	m.lastActive = time.Now()
 	m.verification = nil
 	m.verificationTab = ""
+	m.verificationTabs = map[string]*Verification{}
 	stop := make(chan struct{})
 	m.idleStop = stop
 	m.mu.Unlock()

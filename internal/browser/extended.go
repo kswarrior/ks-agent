@@ -1567,6 +1567,9 @@ func (m *Manager) toolDuplicateTab(ctx context.Context, args map[string]any, _ T
 	if err != nil {
 		return nil, err
 	}
+	if err := m.verificationGuard(t); err != nil {
+		return nil, err
+	}
 	brief := m.safeBrief(ctx, t)
 	target := brief.URL
 	if target == "" {
