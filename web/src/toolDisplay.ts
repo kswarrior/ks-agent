@@ -480,8 +480,12 @@ export function describeTool(
       return { primary: argsString(args, 'text') || argsString(args, 'query'), detail: '' }
     case 'browser_query':
       return { primary: argsString(args, 'selector') || argsString(args, 'text') || argsString(args, 'role'), detail: argsString(args, 'selector') && argsString(args, 'text') ? argsString(args, 'text') : '' }
-    case 'browser_evaluate': {
+    case 'browser_evaluate':
+    case 'browser_evaluate_readonly': {
       const expression = argsString(args, 'expression') || argsString(args, 'script')
+      if (/token|password|passwd|secret|cookie|authorization/i.test(expression)) {
+        return { primary: '••••••••', detail: '' }
+      }
       const compact = expression.replace(/\s+/g, ' ')
       return { primary: compact.length > 80 ? `${compact.slice(0, 80)}…` : compact, detail: '' }
     }
@@ -494,28 +498,42 @@ export function describeTool(
       return { primary: list.map((file) => baseName(file)).join(', '), detail: argsString(args, 'selector') || argsString(args, 'label') || argsString(args, 'name') }
     }
     case 'browser_download':
+    case 'browser_download_file':
       return {
         primary: argsString(args, 'url') || argsString(args, 'href') || argsString(args, 'selector') || argsString(args, 'text') || argsString(args, 'filename') || 'download',
         detail: argsString(args, 'path') || argsString(args, 'filename')
       }
     case 'browser_tab_new':
     case 'browser_window_new':
+    case 'browser_new_tab':
+    case 'browser_new_window':
       return { primary: argsString(args, 'url') || 'about:blank', detail: '' }
     case 'browser_tab_switch':
     case 'browser_tab_close':
+    case 'browser_switch_tab':
+    case 'browser_close_tab':
+    case 'browser_close_window':
       return { primary: argsString(args, 'tab_id') || (args.index !== undefined ? `tab #${String(args.index)}` : ''), detail: '' }
     case 'browser_cookies_get':
     case 'browser_cookies_clear':
+    case 'browser_get_cookies':
+    case 'browser_clear_cookies':
       return { primary: argsString(args, 'url') || argsString(args, 'domain') || argsString(args, 'name') || 'all cookies', detail: '' }
-    case 'browser_cookies_set': {
+    case 'browser_cookies_set':
+    case 'browser_set_cookie': {
       const cookies = Array.isArray(args.cookies) ? args.cookies.length : 1
       return { primary: argsString(args, 'name') || `${cookies} cookie${cookies === 1 ? '' : 's'}`, detail: argsString(args, 'domain') || argsString(args, 'url') }
     }
     case 'browser_storage_get':
     case 'browser_storage_set':
+    case 'browser_get_local_storage':
+    case 'browser_get_session_storage':
       return { primary: argsString(args, 'type') || (args.session ? 'session' : args.local ? 'local' : 'storage'), detail: argsString(args, 'key') || argsString(args, 'prefix') || '' }
     case 'browser_session_save':
     case 'browser_session_restore':
+    case 'browser_save_session':
+    case 'browser_restore_session':
+    case 'browser_clear_session':
       return { primary: argsString(args, 'name') || argsString(args, 'path') || 'session', detail: '' }
     case 'browser_clear_data': {
       const types = Array.isArray(args.types)
@@ -525,8 +543,13 @@ export function describeTool(
     }
     case 'browser_handle_dialog':
       return { primary: args.accept === false ? 'Dismiss' : 'Accept', detail: argsString(args, 'prompt_text') || argsString(args, 'text') }
+    case 'browser_accept_dialog':
+      return { primary: 'Accept', detail: argsString(args, 'prompt_text') || argsString(args, 'text') }
+    case 'browser_dismiss_dialog':
+      return { primary: 'Dismiss', detail: '' }
     case 'browser_screenshot':
-      return { primary: argsString(args, 'path') || argsString(args, 'filename') || (args.full_page || args.fullpage ? 'full page' : 'viewport'), detail: argsString(args, 'format') || 'png' }
+    case 'browser_screenshot_full_page':
+      return { primary: argsString(args, 'path') || argsString(args, 'filename') || (args.full_page || args.fullpage || name === 'browser_screenshot_full_page' ? 'full page' : 'viewport'), detail: argsString(args, 'format') || 'png' }
     case 'browser_analyze_screenshot': {
       const prompt = argsString(args, 'prompt') || argsString(args, 'question') || argsString(args, 'focus')
       const target = argsString(args, 'selector') || argsString(args, 'text') || 'viewport'
@@ -541,10 +564,16 @@ export function describeTool(
     case 'browser_wait':
       return { primary: `${args.ms ?? args.milliseconds ?? 500} ms`, detail: '' }
     case 'browser_wait_for':
-      return { primary: argsString(args, 'selector') || argsString(args, 'text') || argsString(args, 'url_contains') || argsString(args, 'load_state') || argsString(args, 'function') || 'condition', detail: argsString(args, 'state') || '' }
+    case 'browser_wait_for_element':
+    case 'browser_wait_for_text':
+    case 'browser_wait_for_navigation':
+    case 'browser_wait_for_load':
+      return { primary: argsString(args, 'selector') || argsString(args, 'text') || argsString(args, 'text_gone') || argsString(args, 'url_contains') || argsString(args, 'load_state') || argsString(args, 'function') || 'condition', detail: argsString(args, 'state') || '' }
     case 'browser_mouse_move':
+    case 'browser_move_mouse':
       return { primary: `(${args.x ?? 0}, ${args.y ?? 0})`, detail: '' }
     case 'browser_drag':
+    case 'browser_drag_and_drop':
       return {
         primary: argsString(args, 'from_selector') || argsString(args, 'from_text') || argsString(args, 'selector') || argsString(args, 'text') || `(${args.from_x ?? 0}, ${args.from_y ?? 0})`,
         detail: argsString(args, 'to_selector') || argsString(args, 'to_text') || argsString(args, 'target_selector') || `(${args.to_x ?? 0}, ${args.to_y ?? 0})`
@@ -552,7 +581,9 @@ export function describeTool(
     case 'browser_read_page':
     case 'browser_summarize_page':
     case 'browser_get_text':
+    case 'browser_get_page_text':
     case 'browser_get_html':
+    case 'browser_get_page_html':
     case 'browser_get_dom':
       return { primary: argsString(args, 'selector') || 'page', detail: argsString(args, 'focus') || argsString(args, 'question') || '' }
     default:
