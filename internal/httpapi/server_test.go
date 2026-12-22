@@ -25,6 +25,11 @@ import (
 
 func testServer(t *testing.T) http.Handler {
 	t.Helper()
+	return newTestServerWithConfig(t, &config.Config{})
+}
+
+func newTestServerWithConfig(t *testing.T, override *config.Config) http.Handler {
+	t.Helper()
 	root := t.TempDir()
 	cfg := &config.Config{
 		Root:            root,
@@ -38,6 +43,9 @@ func testServer(t *testing.T) http.Handler {
 		DistDir:         filepath.Join(root, "dist"),
 		PreviewBind:     "127.0.0.1",
 		ToolOutputLimit: 30000,
+	}
+	if override != nil {
+		cfg.LoginPassword = override.LoginPassword
 	}
 	for _, dir := range []string{cfg.ConfigDir, cfg.Workspace, cfg.SkillsDirs[0], cfg.DistDir} {
 		if err := os.MkdirAll(dir, 0o755); err != nil {
