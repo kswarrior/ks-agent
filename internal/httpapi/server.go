@@ -311,16 +311,6 @@ func (s *Server) static(w http.ResponseWriter, r *http.Request) {
 	http.ServeFile(w, r, target)
 }
 
-// staticFS returns an http.FileSystem over the embedded frontend when the
-// release build tag is set, or nil when running from source/dev builds.
-func staticFS() http.FileSystem {
-	fs, err := embeddedSubFS()
-	if err != nil {
-		return nil
-	}
-	return fs
-}
-
 func serveEmbeddedFS(w http.ResponseWriter, r *http.Request, fs http.FileSystem) {
 	if r.URL.Path == "/" {
 		r.URL.Path = "/index.html"
