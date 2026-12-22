@@ -1622,7 +1622,7 @@ func (m *Manager) toolCompareScreenshots(ctx context.Context, args map[string]an
 	}
 	return map[string]any{
 		"compared":       true,
-		"identical":      !resized && changed == 0 && maxDiff == 0,
+		"identical":      boundsA.Dx() == boundsB.Dx() && boundsA.Dy() == boundsB.Dy() && changed == 0 && maxDiff == 0,
 		"sameDimensions": boundsA.Dx() == boundsB.Dx() && boundsA.Dy() == boundsB.Dy(),
 		"resized":        resized,
 		"width":          targetW,
@@ -1847,7 +1847,10 @@ func (m *Manager) toolWaitForNavigation(ctx context.Context, args map[string]any
 		navigated := seq != beforeSeq || (brief.URL != "" && brief.URL != "about:blank" && brief.URL != before)
 		matched := false
 		if urlContains != "" {
-			matched = navigated && strings.Contains(brief.URL, urlContains)
+			// Playwright-style: a URL that already matches counts
+			// immediately; otherwise require a real navigation to it.
+			alreadyMatched := strings.Contains(before, urlContains)
+			matched = strings.Contains(brief.URL, urlContains) && (alreadyMatched || navigated)
 		} else {
 			matched = navigated && brief.URL != "" && brief.URL != "about:blank"
 		}
