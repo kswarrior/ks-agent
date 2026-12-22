@@ -556,7 +556,7 @@ func (m *Manager) toolSetUserAgent(ctx context.Context, args map[string]any, _ T
 		return m.tabCall(ctx, t, "Network.setUserAgentOverride", map[string]any{
 			"userAgent":      ua,
 			"acceptLanguage": "en-US,en;q=0.9",
-			"platform":       "Linux x86_64",
+			"platform":       uaPlatform(),
 		}, nil)
 	})
 	return map[string]any{

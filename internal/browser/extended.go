@@ -373,6 +373,9 @@ return {blurred: active !== el, activeTag: active ? active.tagName.toLowerCase()
 	if err := m.evalScript(ctx, t, map[string]any{"target": spec}, body, &out); err != nil {
 		return nil, err
 	}
+	if blurred, _ := out["blurred"].(bool); !blurred {
+		return nil, errors.New("element still has focus after blur")
+	}
 	out["element"] = info.Meta
 	out["url"] = m.mustCurrentURL(ctx, t)
 	return out, nil
@@ -985,7 +988,9 @@ if (args.target && Object.keys(args.target).length) {
   if (!el && args.label) {
     el = radios.find((r) => __ks.clean(__ks.fieldLabel(r)).toLowerCase().includes(String(args.label).toLowerCase())) || null;
   }
-  if (!el) el = radios[0] || null;
+  if (!el && !args.value && !args.label) el = radios[0] || null;
+  if (!el && (args.value || args.label)) throw new Error('No radio in group "' + args.name + '" matched the requested value/label');
+  if (!el) throw new Error('Radio group "' + args.name + '" has no available radio button');
 }
 if (!el) throw new Error('No radio button found');
 if (el.tagName !== 'INPUT' || (el.getAttribute('type') || '').toLowerCase() !== 'radio') throw new Error('Target is not a radio button');
@@ -1016,9 +1021,14 @@ return {
 
 func (m *Manager) toolWaitForDownload(ctx context.Context, args map[string]any, _ ToolOptions) (any, error) {
 	m.mu.Lock()
-	before := map[string]bool{}
-	for id := range m.downloads {
-		before[id] = true
+	// Only downloads already terminal at wait start are excluded from the
+	// loop scan. A download that began (e.g. from the previous click call)
+	// but is still in progress must be waited on, not skipped forever.
+	beforeTerminal := map[string]bool{}
+	for id, d := range m.downloads {
+		if d != nil && (d.State == "completed" || d.State == "canceled" || d.Error != "") {
+			beforeTerminal[id] = true
+		}
 	}
 	m.mu.Unlock()
 	downloadID := argString(args, "download_id")
@@ -1029,12 +1039,15 @@ func (m *Manager) toolWaitForDownload(ctx context.Context, args map[string]any, 
 		m.mu.Lock()
 		defer m.mu.Unlock()
 		var item *Download
-		for _, id := range m.downloadOrder {
+		// Newest first: with a filter, the most recent matching download
+		// is the one the wait is about, not the oldest ever recorded.
+		for idx := len(m.downloadOrder) - 1; idx >= 0; idx-- {
+			id := m.downloadOrder[idx]
 			d := m.downloads[id]
 			if d == nil {
 				continue
 			}
-			if skipBefore && before[id] {
+			if skipBefore && beforeTerminal[id] {
 				continue
 			}
 			if downloadID != "" && d.ID != downloadID {
@@ -1754,6 +1767,9 @@ func (m *Manager) toolWaitForNavigation(ctx context.Context, args map[string]any
 		return nil, err
 	}
 	before := m.safeBrief(ctx, t).URL
+	t.mu.Lock()
+	beforeSeq := t.navSeq
+	t.mu.Unlock()
 	urlContains := argString(args, "url_contains")
 	timeout := normalizeTimeout(args, "timeout_ms", 15000, 180000)
 	started := time.Now()
@@ -1763,11 +1779,18 @@ func (m *Manager) toolWaitForNavigation(ctx context.Context, args map[string]any
 			return nil, ctx.Err()
 		}
 		brief := m.safeBrief(ctx, t)
+		t.mu.Lock()
+		seq := t.navSeq
+		t.mu.Unlock()
+		// Require an actual navigation event after this call started:
+		// a url_contains already present in the current URL, or a reload
+		// to the same URL, must not be decided by string polling alone.
+		navigated := seq != beforeSeq || (brief.URL != "" && brief.URL != "about:blank" && brief.URL != before)
 		matched := false
 		if urlContains != "" {
-			matched = strings.Contains(brief.URL, urlContains)
+			matched = navigated && strings.Contains(brief.URL, urlContains)
 		} else {
-			matched = brief.URL != "" && brief.URL != "about:blank" && brief.URL != before
+			matched = navigated && brief.URL != "" && brief.URL != "about:blank"
 		}
 		if matched {
 			return map[string]any{
@@ -1803,6 +1826,9 @@ func (m *Manager) toolWaitForPopup(ctx context.Context, args map[string]any, _ T
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
 		}
+		// Poll CDP targets: page-opened popups are not registered in
+		// m.tabs until a sync discovers them.
+		m.syncTabs(ctx)
 		if nt := m.findNewTab(before); nt != nil {
 			brief := m.safeBrief(ctx, nt)
 			m.mu.Lock()
@@ -1958,11 +1984,22 @@ func readOnlyExpressionOK(expression string) bool {
 		"sendbeacon", "websocket", "postmessage", "settimeout(", "setinterval(",
 		"debugger", ".setattribute(", ".removeattribute(", ".appendchild(",
 		".insertbefore(", ".replacechild(", ".remove(", ".append(", ".prepend(",
+		".removechild(", ".replacewith(", ".insertadjacenthtml(", ".inseradjacenttext(",
+		".insertadjacentelement(", "execcommand(", "object.assign(", "object.defineproperty(",
+		"object.defineproperties(", ".dispatchEvent(", "addeventlistener(",
+		".style.", "location.assign(", "location.replace(", "location.reload(",
 		"import(", "require(", "eval(", "function(", "new worker",
 		"navigator.credentials", "paymentrequest", "rtcpeerconnection",
 		"getusermedia", "displaymedia", "serviceworker", "broadcastchannel",
 		"messagechannel", "eventsource", "showopenfilepicker", "showsavefilepicker",
 		"showdirectorypicker", "requestfilesystem", "webkitrequestfilesystem",
+	}
+	// Dynamic property access (window['fet'+'ch'](...), obj["cl"+"ick"]())
+	// defeats substring checks entirely (literals are stripped before the
+	// assignment scan, but method calls on computed names still mutate).
+	// Reject bracket-string access in read-only expressions outright.
+	if strings.Contains(expression, "['") || strings.Contains(expression, `["`) || strings.Contains(expression, "[`") {
+		return false
 	}
 	for _, token := range blocked {
 		if strings.Contains(lower, token) {

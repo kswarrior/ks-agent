@@ -1206,6 +1206,15 @@ func looksMutatingExpression(expression string) bool {
 		"document.cookie=", "setitem(", "removeitem(", "localstorage.clear", "sessionstorage.clear",
 		"delete ", "postmessage(", "createelement('form')", `createelement("form")`,
 		".innerhtml =", ".innerhtml=", ".outerhtml =", ".outerhtml=",
+		".removechild(", ".replacewith(", ".insertadjacent", "execcommand(",
+		"object.assign(", "object.defineproperty(", ".appendchild(", ".insertbefore(",
+		".setattribute(", ".removeattribute(",
+	}
+	// Computed property access (window['fet'+'ch'](...)) hides mutating
+	// calls from the substring scan; treat bracket-string access as
+	// potentially mutating so browser_evaluate asks first.
+	if strings.Contains(expression, "['") || strings.Contains(expression, `["`) {
+		return true
 	}
 	for _, token := range mutating {
 		if strings.Contains(lower, token) {

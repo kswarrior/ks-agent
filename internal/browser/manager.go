@@ -633,7 +633,7 @@ func (m *Manager) applySettingsToTab(ctx context.Context, t *tab) error {
 	}
 	if ua != "" {
 		_ = m.tabCall(ctx, t, "Network.setUserAgentOverride", map[string]any{
-			"userAgent": ua, "acceptLanguage": "en-US,en;q=0.9", "platform": "Linux x86_64",
+			"userAgent": ua, "acceptLanguage": "en-US,en;q=0.9", "platform": uaPlatform(),
 		}, nil)
 	}
 	if zoom > 0 {
@@ -909,6 +909,13 @@ func (m *Manager) handleEvent(method, sessionID string, raw json.RawMessage) {
 			t.mu.Lock()
 			if ev.Frame.URL != "" {
 				t.url = ev.Frame.URL
+				// Record every top-level navigation (clicks, redirects,
+				// back/forward) so browser_get_history is complete, not
+				// just tool-driven navigations.
+				t.history = append(t.history, HistoryEntry{URL: ev.Frame.URL, Action: "navigate", Timestamp: time.Now().UnixMilli()})
+				if len(t.history) > 300 {
+					t.history = t.history[len(t.history)-300:]
+				}
 			}
 			t.navSeq++
 			t.mu.Unlock()

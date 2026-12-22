@@ -279,6 +279,19 @@ func needsNoSandbox() bool {
 	return strings.EqualFold(strings.TrimSpace(os.Getenv("KS_BROWSER_NO_SANDBOX")), "1")
 }
 
+// uaPlatform returns the navigator.platform value matching the host OS so
+// client-hints platform does not contradict the UA string on macOS/Windows.
+func uaPlatform() string {
+	switch runtime.GOOS {
+	case "darwin":
+		return "MacIntel"
+	case "windows":
+		return "Win32"
+	default:
+		return "Linux x86_64"
+	}
+}
+
 func defaultUserAgent(version string) string {
 	platform := "X11; Linux x86_64"
 	switch runtime.GOOS {
