@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"os/exec"
+	"os/signal"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -300,7 +301,6 @@ func portListenerPID(port string) int {
 	if err != nil {
 		return 0
 	}
-	target := ""
 	inodes := map[string]bool{}
 	for _, entry := range entries {
 		dir := filepath.Join("/proc", entry.Name(), "fd")
@@ -318,7 +318,6 @@ func portListenerPID(port string) int {
 			}
 		}
 	}
-	_ = target
 	for _, entry := range entries {
 		data, err := os.ReadFile(filepath.Join("/proc", entry.Name(), "net", "tcp"))
 		if err != nil {
