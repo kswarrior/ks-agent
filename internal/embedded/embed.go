@@ -5,7 +5,7 @@
 
 package embedded
 
-import _ "embed"
+import "embed"
 
 //go:embed _assets/dist/*
 var Dist embed.FS
