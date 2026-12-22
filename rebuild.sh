@@ -31,6 +31,7 @@ cp -r dist/* "$ASSET_DIR/dist/"
 cp engine/target/release/ks-engine "$ASSET_DIR/ks-engine"
 
 echo "Building single-file release (release tag)..."
+rm -rf release
 mkdir -p release
 go build -trimpath -tags release -o release/ks-agent ./cmd/ks-agent
 
