@@ -18,6 +18,7 @@ import (
 	"ks-agent/internal/android"
 	"ks-agent/internal/apperr"
 	"ks-agent/internal/backup"
+	"ks-agent/internal/embedded"
 	"ks-agent/internal/config"
 	"ks-agent/internal/extensions"
 	"ks-agent/internal/fsx"
@@ -284,6 +285,11 @@ func (s *Server) static(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 404, map[string]string{"error": "not found"})
 		return
 	}
+	// release builds embed the frontend; dev builds read from dist/ on disk.
+	if fs := staticFS(); fs != nil {
+		serveEmbeddedFS(w, r, fs)
+		return
+	}
 	dist := s.cfg.DistDir
 	if st, err := os.Stat(dist); err != nil || !st.IsDir() {
 		if r.URL.Path == "/" {
@@ -303,6 +309,75 @@ func (s *Server) static(w http.ResponseWriter, r *http.Request) {
 		target = filepath.Join(dist, "index.html")
 	}
 	http.ServeFile(w, r, target)
+}
+
+// staticFS returns an http.FileSystem over the embedded frontend when the
+// release build tag is set, or nil when running from source/dev builds.
+func staticFS() http.FileSystem {
+	fs, err := embeddedSubFS()
+	if err != nil {
+		return nil
+	}
+	return fs
+}
+
+//go:build !release
+func embeddedSubFS() (http.FileSystem, error) {
+	return nil, nil
+}
+
+//go:build release
+func embeddedSubFS() (http.FileSystem, error) {
+	sub, err := fs.Sub(embedded.Dist, embedded.DistDirRoot)
+	if err != nil {
+		return nil, err
+	}
+	return http.FS(sub), nil
+}
+
+func serveEmbeddedFS(w http.ResponseWriter, r *http.Request, fs http.FileSystem) {
+	if r.URL.Path == "/" {
+		r.URL.Path = "/index.html"
+	}
+	clean := filepath.Clean(strings.TrimPrefix(r.URL.Path, "/"))
+	target := clean
+	if target == "." || target == "" {
+		target = "index.html"
+	}
+	f, err := fs.Open(target)
+	if err != nil {
+		f, openErr := fs.Open("index.html")
+		if openErr != nil {
+			writeJSON(w, 404, map[string]string{"error": "not found"})
+			return
+		}
+		defer f.Close()
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		http.ServeContent(w, r, "index.html", f.(interface {
+			Stat() (os.FileInfo, error)
+		}).Stat(), f)
+		return
+	}
+	defer f.Close()
+	st, err := f.Stat()
+	if err != nil {
+		writeJSON(w, 500, map[string]string{"error": err.Error()})
+		return
+	}
+	if st.IsDir() {
+		f2, openErr := fs.Open(filepath.Join(target, "index.html"))
+		if openErr != nil {
+			writeJSON(w, 404, map[string]string{"error": "not found"})
+			return
+		}
+		defer f2.Close()
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		http.ServeContent(w, r, "index.html", f2.(interface {
+			Stat() (os.FileInfo, error)
+		}).Stat(), f2)
+		return
+	}
+	http.ServeContent(w, r, target, st.ModTime(), f)
 }
 
 // Projects
