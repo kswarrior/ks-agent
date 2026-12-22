@@ -132,7 +132,13 @@ func FromEnv() *Config {
 			}
 		}
 		if engineBin == "" {
-			engineBin = candidates[0]
+			// Release builds embed the Rust engine binary; extract it to a
+			// temp file when no engine is found on disk.
+			if emb, ok := embeddedEngineBin(); ok {
+				engineBin = emb
+			} else {
+				engineBin = candidates[0]
+			}
 		}
 	}
 
