@@ -10,8 +10,8 @@ import (
 )
 
 func TestBrowserDisabledKillSwitch(t *testing.T) {
-	t.Setenv("KS_BROWSER_ENABLED", "")
-	m := New(&config.Config{BrowserEnabled: false, BrowserProfileDir: t.TempDir(), BrowserDownloadRoot: t.TempDir(), BrowserIdleTimeout: 60})
+	t.Setenv("KS_BROWSER_ENABLED", "false")
+	m := New(&config.Config{BrowserProfileDir: t.TempDir(), BrowserDownloadRoot: t.TempDir(), BrowserIdleTimeout: 60})
 	if _, err := m.ExecuteTool(context.Background(), "browser_launch", nil, ToolOptions{}); err == nil {
 		t.Fatal("expected launch to fail when browser is disabled")
 	}
@@ -30,7 +30,7 @@ func TestBrowserDisabledKillSwitch(t *testing.T) {
 }
 
 func TestBrowserEnabledByDefaultForZeroConfig(t *testing.T) {
-	t.Setenv("KS_BROWSER_ENABLED", "")
+	t.Setenv("KS_BROWSER_ENABLED", "true")
 	m := New(nil)
 	if m.cfg == nil || !m.cfg.BrowserEnabled {
 		t.Fatal("zero-value config should default to browser enabled")

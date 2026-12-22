@@ -247,11 +247,15 @@ func New(cfg *config.Config) *Manager {
 	if cfg.BrowserProfileDir == "" && cfg.BrowserIdleTimeout == 0 && cfg.BrowserDownloadRoot == "" {
 		// A zero-value config in tests should still behave like the default.
 		headless = true
-		cfg.BrowserEnabled = true
 	}
-	if env := strings.ToLower(strings.TrimSpace(os.Getenv("KS_BROWSER_ENABLED"))); env == "0" || env == "false" || env == "off" {
+	// The kill switch is env-authoritative at this layer: KS_BROWSER_ENABLED
+	// (the only way config.FromEnv produces false) disables the browser,
+	// while zero-value/hand-built configs default to enabled instead of
+	// silently disabling every tool (bool zero value is false).
+	switch strings.ToLower(strings.TrimSpace(os.Getenv("KS_BROWSER_ENABLED"))) {
+	case "0", "false", "no", "off":
 		cfg.BrowserEnabled = false
-	} else if env == "1" || env == "true" || env == "on" {
+	default:
 		cfg.BrowserEnabled = true
 	}
 	if headless {
