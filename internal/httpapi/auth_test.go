@@ -54,8 +54,7 @@ func TestLoginSettingsAndEnforcement(t *testing.T) {
 
 	// A fresh, unauthenticated client is locked out of the API.
 	fresh := newTestServerWithConfig(t, &config.Config{LoginPassword: "secret-pass"})
-	rec = request(t, fresh, "GET", "/api/projects", nil)
-	if rec.Code != 401 {
+	if rec := request(t, fresh, "GET", "/api/projects", nil); rec.Code != 401 {
 		t.Fatalf("unauthenticated API call should be 401, got %d", rec.Code)
 	}
 	if rec := request(t, fresh, "GET", "/api/health", nil); rec.Code != 200 {
@@ -75,16 +74,16 @@ func TestLoginSettingsAndEnforcement(t *testing.T) {
 	if rec.Code != 200 {
 		t.Fatalf("login: %d %s", rec.Code, rec.Body.String())
 	}
-	cookie := loginCookie(t, rec)
-	rec = requestWithCookie(t, fresh, "GET", "/api/projects", nil, cookie)
+	freshCookie := loginCookie(t, rec)
+	rec = requestWithCookie(t, fresh, "GET", "/api/projects", nil, freshCookie)
 	if rec.Code != 200 {
 		t.Fatalf("authenticated API call failed: %d %s", rec.Code, rec.Body.String())
 	}
-	rec = requestWithCookie(t, fresh, "POST", "/api/auth/logout", nil, cookie)
+	rec = requestWithCookie(t, fresh, "POST", "/api/auth/logout", nil, freshCookie)
 	if rec.Code != 200 {
 		t.Fatalf("logout: %d %s", rec.Code, rec.Body.String())
 	}
-	rec = requestWithCookie(t, fresh, "GET", "/api/projects", nil, cookie)
+	rec = requestWithCookie(t, fresh, "GET", "/api/projects", nil, freshCookie)
 	if rec.Code != 401 {
 		t.Fatalf("call after logout should be 401, got %d", rec.Code)
 	}
@@ -94,7 +93,6 @@ func TestLoginSettingsAndEnforcement(t *testing.T) {
 	if rec.Code != 200 {
 		t.Fatalf("re-login: %d", rec.Code)
 	}
-	cookie = loginCookie(t, rec)
 	rec = requestWithCookie(t, fresh, "PUT", "/api/settings/login", map[string]any{"enabled": false}, cookie)
 	if rec.Code != 200 {
 		t.Fatalf("disable login: %d %s", rec.Code, rec.Body.String())
