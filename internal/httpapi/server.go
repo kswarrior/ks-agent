@@ -11,6 +11,8 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"sync"
+	"time"
 
 	"ks-agent/internal/agentrunner"
 	"ks-agent/internal/android"
@@ -43,6 +45,10 @@ type Server struct {
 	terminal  *terminal.Manager
 	exts      *extensions.Host
 	mux       *http.ServeMux
+
+	authMu        sync.Mutex
+	sessions      map[string]time.Time
+	loginFailures map[string][]time.Time
 }
 
 func New(cfg *config.Config, st *store.Store, sk *skills.Registry, mc *mcp.Manager, ls *lsp.Manager, pv *preview.Manager, and *android.Manager, bk *backup.Service, kn *knowledge.Service, run *agentrunner.Manager, term *terminal.Manager, ext *extensions.Host) *Server {
@@ -58,11 +64,20 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.preview.Proxy().ServeHTTP(w, r)
 		return
 	}
+	if s.loginEffectivelyEnabled() && strings.HasPrefix(r.URL.Path, "/api/") && !loginExemptPath(r.URL.Path) && !s.authenticated(r) {
+		writeJSON(w, 401, map[string]string{"error": "login required"})
+		return
+	}
 	s.mux.ServeHTTP(w, r)
 }
 
 func (s *Server) routes() {
 	s.mux.HandleFunc("GET /api/health", s.health)
+	s.mux.HandleFunc("GET /api/auth/status", s.authStatus)
+	s.mux.HandleFunc("POST /api/auth/login", s.login)
+	s.mux.HandleFunc("POST /api/auth/logout", s.logout)
+	s.mux.HandleFunc("GET /api/settings/login", s.getLoginSettings)
+	s.mux.HandleFunc("PUT /api/settings/login", s.putLoginSettings)
 	s.mux.HandleFunc("GET /api/config", s.publicConfig)
 	s.mux.HandleFunc("GET /api/projects", s.listProjects)
 	s.mux.HandleFunc("GET /api/fs/directories", s.directories)

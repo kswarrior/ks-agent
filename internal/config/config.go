@@ -39,6 +39,10 @@ type Config struct {
 	AndroidBuildTimeoutSec   int
 	AndroidInstallTimeoutSec int
 
+	// LoginPassword is the optional UI login password (KS_LOGIN_PASSWORD).
+	// Login is only effective when this is set; the on/off toggle in
+	// Settings → Security persists the enabled flag in the DB.
+	LoginPassword       string
 	BrowserEnabled      bool
 	BrowserBin          string
 	BrowserProfileDir   string
@@ -167,6 +171,7 @@ func FromEnv() *Config {
 		AndroidBuildTimeoutSec:   envIntRange("KS_ANDROID_BUILD_TIMEOUT_SEC", 600, 30, 3600),
 		AndroidInstallTimeoutSec: envIntRange("KS_ANDROID_INSTALL_TIMEOUT_SEC", 300, 30, 3600),
 
+		LoginPassword:       loginPasswordFromEnv(),
 		BrowserEnabled:      envBool("KS_BROWSER_ENABLED", true),
 		BrowserBin:          strings.TrimSpace(os.Getenv("KS_BROWSER_BIN")),
 		BrowserProfileDir:   abs(envOr("KS_BROWSER_PROFILE_DIR", filepath.Join(configDir, "browser", "profile"))),
@@ -197,6 +202,13 @@ func absList(raw string) []string {
 		out = append(out, abs(part))
 	}
 	return out
+}
+
+func loginPasswordFromEnv() string {
+	if v := strings.TrimSpace(os.Getenv("KS_LOGIN_PASSWORD")); v != "" {
+		return v
+	}
+	return strings.TrimSpace(os.Getenv("KS_AUTH_PASSWORD"))
 }
 
 func envBool(key string, fallback bool) bool {
