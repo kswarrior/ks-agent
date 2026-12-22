@@ -1,7 +1,6 @@
 package httpapi
 
 import (
-	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -38,7 +37,7 @@ func TestLoginSettingsAndEnforcement(t *testing.T) {
 	}
 	// The browser that enabled login receives a session cookie, so this
 	// follow-up call is authenticated (cookie jar attached to h2).
-	settings := decode[map[string]any](t, requestWithClient(t, h2, "GET", "/api/settings/login", nil))
+	settings := decode[map[string]any](t, request(t, h2, "GET", "/api/settings/login", nil))
 	if settings["enabled"] != true {
 		t.Fatalf("login setting not persisted: %#v", settings)
 	}
