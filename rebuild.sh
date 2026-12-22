@@ -34,9 +34,6 @@ echo "Building single-file release (release tag)..."
 mkdir -p release
 go build -trimpath -tags release -o release/ks-agent ./cmd/ks-agent
 
-# Clean up build-time asset staging (embedded into the binary now).
-rm -rf "$ASSET_DIR"
-
 echo ""
 echo "Release published:"
 echo "  release/ks-agent   ($(du -sh release/ks-agent | cut -f1)) — single executable"
