@@ -93,7 +93,19 @@ KS_BROWSER_IDLE_TIMEOUT_SEC=1800
 KS_BROWSER_DOWNLOAD_DIR=/data/browser/downloads
 KS_BROWSER_UPLOAD_DIRS=/data/uploads      # path-list separated extra approved upload dirs
 KS_BROWSER_NO_SANDBOX=1                   # auto-enabled when running as root on Linux
+KS_LOGIN_PASSWORD=secret                  # optional UI login password (KS_AUTH_PASSWORD alias)
 ```
+
+### Optional login protection
+
+KS Agent has no built-in accounts. Set `KS_LOGIN_PASSWORD` (or
+`KS_AUTH_PASSWORD`) on the server, then turn **Login** on in
+Settings → Security. The password is required to use the UI/API; sessions
+last 7 days via an HttpOnly cookie (`/api/health`, `/api/auth/*` stay open,
+and repeated wrong passwords are rate-limited). With no password configured
+the toggle cannot be enabled and the app stays open exactly as before. The
+enabled flag persists in the database; turning Login off requires
+authentication once it is on.
 
 Previews are proxied through the agent's own origin at
 `/preview/<projectId>/` (HTTP + HMR WebSockets), so a single exposed port is

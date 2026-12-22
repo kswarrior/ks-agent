@@ -93,7 +93,8 @@ func TestLoginSettingsAndEnforcement(t *testing.T) {
 	if rec.Code != 200 {
 		t.Fatalf("re-login: %d", rec.Code)
 	}
-	rec = requestWithCookie(t, fresh, "PUT", "/api/settings/login", map[string]any{"enabled": false}, cookie)
+	reloginCookie := loginCookie(t, rec)
+	rec = requestWithCookie(t, fresh, "PUT", "/api/settings/login", map[string]any{"enabled": false}, reloginCookie)
 	if rec.Code != 200 {
 		t.Fatalf("disable login: %d %s", rec.Code, rec.Body.String())
 	}
