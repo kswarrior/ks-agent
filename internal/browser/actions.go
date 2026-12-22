@@ -508,7 +508,7 @@ func (m *Manager) toolMouseMove(ctx context.Context, args map[string]any, _ Tool
 	return map[string]any{"moved": true, "x": x, "y": y}, nil
 }
 
-func (m *Manager) toolDrag(ctx context.Context, args map[string]any, _ ToolOptions) (any, error) {
+func (m *Manager) toolDrag(ctx context.Context, args map[string]any, opts ToolOptions) (any, error) {
 	t, err := m.tabForArgs(ctx, args)
 	if err != nil {
 		return nil, err
@@ -569,22 +569,51 @@ func (m *Manager) toolDrag(ctx context.Context, args map[string]any, _ ToolOptio
 	if err != nil {
 		return nil, err
 	}
+	if disabled, _ := src.Meta["disabled"].(bool); disabled {
+		return nil, errors.New("drag source is disabled")
+	}
+	if dst.Meta != nil {
+		if disabled, _ := dst.Meta["disabled"].(bool); disabled {
+			return nil, errors.New("drag destination is disabled")
+		}
+	}
+	// Dropping onto a consequential control (delete/submit/buy) is like
+	// clicking it: require the same confirmation.
+	if need, reason := clickConfirmation(dst.Meta); need {
+		approved, err := requireConfirmation(ctx, opts, UserPrompt{
+			Header:   "Confirm browser drag",
+			Question: redactSecrets(reason + "\n\n" + describeTarget(dst.Meta) + "\n\nAllow this drag-and-drop?"),
+			Options:  []string{"Confirm", "Cancel"},
+		})
+		if err != nil {
+			return nil, err
+		}
+		if !approved {
+			return map[string]any{"dragged": false, "cancelled": true, "message": "User declined the drag-and-drop."}, nil
+		}
+	}
 	beforeTabs := m.tabIDSet()
 	beforeBrief := m.safeBrief(ctx, t)
-	_ = m.tabCall(ctx, t, "Input.dispatchMouseEvent", map[string]any{
+	if err := m.tabCall(ctx, t, "Input.dispatchMouseEvent", map[string]any{
 		"type": "mouseMoved", "x": src.Point.X, "y": src.Point.Y, "button": "none", "pointerType": "mouse",
-	}, nil)
-	_ = m.tabCall(ctx, t, "Input.dispatchMouseEvent", map[string]any{
+	}, nil); err != nil {
+		return nil, fmt.Errorf("drag mouse move failed: %w", err)
+	}
+	if err := m.tabCall(ctx, t, "Input.dispatchMouseEvent", map[string]any{
 		"type": "mousePressed", "x": src.Point.X, "y": src.Point.Y, "button": "left", "buttons": 1, "clickCount": 1, "pointerType": "mouse",
-	}, nil)
+	}, nil); err != nil {
+		return nil, fmt.Errorf("drag mouse press failed: %w", err)
+	}
 	steps := argInt(args, "steps", 12, 2, 60)
 	for i := 1; i <= steps; i++ {
 		ratio := float64(i) / float64(steps)
 		x := float64(src.Point.X) + (float64(dst.Point.X)-float64(src.Point.X))*ratio
 		y := float64(src.Point.Y) + (float64(dst.Point.Y)-float64(src.Point.Y))*ratio
-		_ = m.tabCall(ctx, t, "Input.dispatchMouseEvent", map[string]any{
+		if err := m.tabCall(ctx, t, "Input.dispatchMouseEvent", map[string]any{
 			"type": "mouseMoved", "x": x, "y": y, "button": "left", "buttons": 1, "pointerType": "mouse",
-		}, nil)
+		}, nil); err != nil {
+			return nil, fmt.Errorf("drag mouse move failed: %w", err)
+		}
 		_ = sleepCtx(ctx, 20*time.Millisecond)
 	}
 	if err := m.tabCall(ctx, t, "Input.dispatchMouseEvent", map[string]any{
@@ -1098,7 +1127,9 @@ func (m *Manager) toolPressKey(ctx context.Context, args map[string]any, opts To
 	if err != nil {
 		return nil, err
 	}
-	if strings.EqualFold(parsed.Key, "Enter") && parsed.Modifiers == 0 {
+	// Any Enter (including Control/Meta+Enter, a common submit shortcut)
+	// inside a non-search form needs confirmation.
+	if strings.EqualFold(parsed.Key, "Enter") {
 		var formInfo struct {
 			InForm     bool           `json:"inForm"`
 			SearchLike bool           `json:"searchLike"`

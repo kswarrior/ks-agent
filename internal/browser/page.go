@@ -175,7 +175,8 @@ func (m *Manager) navigateTo(ctx context.Context, t *tab, targetURL, waitUntil s
 	}
 	m.syncTabs(ctx)
 	brief := m.pageBrief(ctx, t)
-	t.appendHistory(HistoryEntry{URL: brief.URL, Title: brief.Title, Action: "navigate", Timestamp: time.Now().UnixMilli()})
+	// History recording happens in the Page.frameNavigated handler so
+	// click/redirect/back navigations are captured too (no duplicates).
 	verification := m.detectAndStoreVerification(ctx, t)
 	out := map[string]any{
 		"url":        brief.URL,

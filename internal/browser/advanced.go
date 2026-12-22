@@ -670,14 +670,18 @@ if (mem) result.usedJSHeapSize = mem.usedJSHeapSize || 0, result.totalJSHeapSize
 return result;
 `
 	var nav map[string]any
-	_ = m.evalScript(ctx, t, nil, navBody, &nav)
+	navErr := m.evalScript(ctx, t, nil, navBody, &nav)
 	brief := m.pageBrief(ctx, t)
-	return map[string]any{
+	out := map[string]any{
 		"url":        brief.URL,
 		"title":      brief.Title,
 		"metrics":    metrics,
 		"navigation": nav,
-	}, nil
+	}
+	if navErr != nil {
+		out["navigationError"] = redactSecrets(navErr.Error())
+	}
+	return out, nil
 }
 
 // ---------------------------------------------------------------------------

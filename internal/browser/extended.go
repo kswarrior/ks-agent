@@ -159,7 +159,7 @@ func (m *Manager) toolGetHistory(ctx context.Context, args map[string]any, _ Too
 			Transition string `json:"transitionType"`
 		} `json:"entries"`
 	}
-	_ = m.tabCall(ctx, t, "Page.getNavigationHistory", nil, &hist)
+	historyErr := m.tabCall(ctx, t, "Page.getNavigationHistory", nil, &hist)
 	t.mu.Lock()
 	recorded := append([]HistoryEntry(nil), t.history...)
 	t.mu.Unlock()
@@ -188,7 +188,7 @@ func (m *Manager) toolGetHistory(ctx context.Context, args map[string]any, _ Too
 		recordedOut = recordedOut[len(recordedOut)-limit:]
 	}
 	brief := m.safeBrief(ctx, t)
-	return map[string]any{
+	out := map[string]any{
 		"url":           redactSecrets(brief.URL),
 		"title":         redactSecrets(brief.Title),
 		"tabId":         t.id,
@@ -197,7 +197,11 @@ func (m *Manager) toolGetHistory(ctx context.Context, args map[string]any, _ Too
 		"entries":       entries,
 		"recordedCount": len(recordedOut),
 		"recorded":      recordedOut,
-	}, nil
+	}
+	if historyErr != nil {
+		out["historyError"] = redactSecrets(historyErr.Error())
+	}
+	return out, nil
 }
 
 // ---------------------------------------------------------------------------
@@ -712,7 +716,7 @@ const jsonLd = [];
 for (const script of Array.from(document.querySelectorAll('script[type="application/ld+json"]')).slice(0, 10)) {
   const text = (script.textContent || '').trim();
   if (!text) continue;
-  try { jsonLd.push(JSON.parse(text.slice(0, 20000))); } catch (e) { jsonLd.push({parseError: true, raw: text.slice(0, 500)}); }
+  try { jsonLd.push(JSON.parse(text)); } catch (e) { jsonLd.push({parseError: true, raw: text.slice(0, 500), error: String(e && e.message || e)}); }
 }
 return {
   url: location.href || '',
@@ -773,7 +777,7 @@ const jsonLd = [];
 for (const script of Array.from(document.querySelectorAll('script[type="application/ld+json"]')).slice(0, 10)) {
   const text = (script.textContent || '').trim();
   if (!text) continue;
-  try { jsonLd.push(JSON.parse(text.slice(0, 20000))); } catch (e) {}
+  try { jsonLd.push(JSON.parse(text)); } catch (e) { jsonLd.push({parseError: true, raw: text.slice(0, 500), error: String(e && e.message || e)}); }
 }
 return {
   url: location.href || '',
@@ -801,7 +805,7 @@ const jsonLd = [];
 for (const script of Array.from(document.querySelectorAll('script[type="application/ld+json"]')).slice(0, 20)) {
   const text = (script.textContent || '').trim();
   if (!text) continue;
-  try { jsonLd.push(JSON.parse(text.slice(0, 30000))); } catch (e) { jsonLd.push({parseError: true, raw: text.slice(0, 300)}); }
+  try { jsonLd.push(JSON.parse(text)); } catch (e) { jsonLd.push({parseError: true, raw: text.slice(0, 300), error: String(e && e.message || e)}); }
 }
 const microdata = Array.from(document.querySelectorAll('[itemscope]')).slice(0, 40).map((el) => {
   const props = {};
@@ -1157,11 +1161,6 @@ func resolveOutputPath(ctx context.Context, rawPath, defaultBase, ext string, op
 			allowed = true
 		}
 	}
-	if cfgRoot, _ := os.UserConfigDir(); cfgRoot != "" {
-		if ok, _ := pathWithinRoot(candidate, cfgRoot); ok {
-			allowed = true
-		}
-	}
 	if !allowed {
 		if ok, _ := pathWithinRoot(candidate, m.cfg.ConfigDir); ok {
 			allowed = true
@@ -1237,6 +1236,19 @@ func (m *Manager) toolPrintPage(ctx context.Context, args map[string]any, opts T
 	if err := os.MkdirAll(filepath.Dir(absPath), 0o755); err != nil {
 		return nil, fmt.Errorf("create output directory: %w", err)
 	}
+	if info, statErr := os.Stat(absPath); statErr == nil && info.Mode().IsRegular() && !argBool(args, "overwrite", false) {
+		approved, cerr := requireConfirmation(ctx, opts, UserPrompt{
+			Header:   "Confirm overwriting file",
+			Question: fmt.Sprintf("The assistant wants to overwrite the existing file:\n%s\n\nAllow replacing it with the printed PDF?", absPath),
+			Options:  []string{"Overwrite", "Cancel"},
+		})
+		if cerr != nil {
+			return nil, cerr
+		}
+		if !approved {
+			return map[string]any{"saved": false, "cancelled": true, "message": "User declined overwriting the existing file."}, nil
+		}
+	}
 	if err := os.WriteFile(absPath, data, 0o644); err != nil {
 		return nil, fmt.Errorf("write PDF: %w", err)
 	}
@@ -1282,6 +1294,19 @@ return args.outer === false ? el.innerHTML : el.outerHTML;
 	}
 	if err := os.MkdirAll(filepath.Dir(absPath), 0o755); err != nil {
 		return nil, fmt.Errorf("create output directory: %w", err)
+	}
+	if info, statErr := os.Stat(absPath); statErr == nil && info.Mode().IsRegular() && !argBool(args, "overwrite", false) {
+		approved, cerr := requireConfirmation(ctx, opts, UserPrompt{
+			Header:   "Confirm overwriting file",
+			Question: fmt.Sprintf("The assistant wants to overwrite the existing file:\n%s\n\nAllow replacing it with the saved page HTML?", absPath),
+			Options:  []string{"Overwrite", "Cancel"},
+		})
+		if cerr != nil {
+			return nil, cerr
+		}
+		if !approved {
+			return map[string]any{"saved": false, "cancelled": true, "message": "User declined overwriting the existing file."}, nil
+		}
 	}
 	if err := os.WriteFile(absPath, []byte(html), 0o644); err != nil {
 		return nil, fmt.Errorf("write page: %w", err)
@@ -1372,7 +1397,7 @@ func (m *Manager) toolInspectVisualLayout(ctx context.Context, args map[string]a
 			Height float64 `json:"height"`
 		} `json:"cssContentSize"`
 	}
-	_ = m.tabCall(ctx, t, "Page.getLayoutMetrics", nil, &metrics)
+	metricsErr := m.tabCall(ctx, t, "Page.getLayoutMetrics", nil, &metrics)
 	body := `
 const doc = document.documentElement;
 const body = document.body || doc;
@@ -1409,6 +1434,9 @@ return {
 		"contentSize":    metrics.ContentSize,
 		"cssContentSize": metrics.CSSContentSize,
 	}
+	if metricsErr != nil {
+		out["layoutError"] = redactSecrets(metricsErr.Error())
+	}
 	out["url"] = m.mustCurrentURL(ctx, t)
 	out["tabId"] = t.id
 	return out, nil
@@ -1439,11 +1467,6 @@ func resolveReadPath(rawPath string, opts ToolOptions, m *Manager, ctx context.C
 	allowed := false
 	if root := strings.TrimSpace(opts.ProjectRoot); root != "" {
 		if ok, _ := pathWithinRoot(candidate, root); ok {
-			allowed = true
-		}
-	}
-	if cfgRoot, _ := os.UserConfigDir(); cfgRoot != "" {
-		if ok, _ := pathWithinRoot(candidate, cfgRoot); ok {
 			allowed = true
 		}
 	}
@@ -1513,21 +1536,36 @@ func (m *Manager) toolCompareScreenshots(ctx context.Context, args map[string]an
 		return nil, errors.New("image has invalid dimensions")
 	}
 	maxDim := argInt(args, "max_dim", 1600, 256, 4096)
-	scale := 1.0
-	if boundsA.Dx() > maxDim || boundsA.Dy() > maxDim {
-		scale = float64(maxDim) / float64(maxInt(boundsA.Dx(), boundsA.Dy()))
+	// Scale each image independently (aspect preserved), then compare the
+	// shared top-left crop. Resizing B to A's aspect would distort it and
+	// can manufacture false "identical" results.
+	fit := func(b image.Rectangle) (int, int) {
+		w, h := b.Dx(), b.Dy()
+		if w > maxDim || h > maxDim {
+			s := float64(maxDim) / float64(maxInt(w, h))
+			w, h = int(float64(w)*s), int(float64(h)*s)
+		}
+		if w < 1 {
+			w = 1
+		}
+		if h < 1 {
+			h = 1
+		}
+		return w, h
 	}
-	targetW := int(float64(boundsA.Dx()) * scale)
-	targetH := int(float64(boundsA.Dy()) * scale)
-	if targetW < 1 {
-		targetW = 1
+	wa, ha := fit(boundsA)
+	wb, hb := fit(boundsB)
+	imgA2 := resizeImage(imgA, boundsA, wa, ha)
+	imgB2 := resizeImage(imgB, boundsB, wb, hb)
+	targetW := wa
+	if wb < targetW {
+		targetW = wb
 	}
-	if targetH < 1 {
-		targetH = 1
+	targetH := ha
+	if hb < targetH {
+		targetH = hb
 	}
-	imgA2 := resizeImage(imgA, boundsA, targetW, targetH)
-	imgB2 := resizeImage(imgB, boundsB, targetW, targetH)
-	resized := boundsA.Dx() != boundsB.Dx() || boundsA.Dy() != boundsB.Dy()
+	resized := boundsA.Dx() != boundsB.Dx() || boundsA.Dy() != boundsB.Dy() || wa != boundsA.Dx() || wb != boundsB.Dx()
 	threshold := argInt(args, "threshold", 8, 0, 255)
 	total := targetW * targetH
 	changed := 0
@@ -1584,7 +1622,8 @@ func (m *Manager) toolCompareScreenshots(ctx context.Context, args map[string]an
 	}
 	return map[string]any{
 		"compared":       true,
-		"identical":      changed == 0,
+		"identical":      !resized && changed == 0 && maxDiff == 0,
+		"sameDimensions": boundsA.Dx() == boundsB.Dx() && boundsA.Dy() == boundsB.Dy(),
 		"resized":        resized,
 		"width":          targetW,
 		"height":         targetH,
@@ -1649,6 +1688,26 @@ func (m *Manager) toolCloseWindow(ctx context.Context, args map[string]any, _ To
 			m.mu.Lock()
 			t.windowID = windowID
 			m.mu.Unlock()
+		}
+	}
+	// Resolve any sibling tabs whose windowId was never recorded so the
+	// whole window (not just tabs that recorded theirs) is closed.
+	if windowID != 0 {
+		m.mu.Lock()
+		candidates := append([]*tab(nil), m.tabs...)
+		m.mu.Unlock()
+		for _, item := range candidates {
+			if item == nil || item.closing || item.windowID != 0 {
+				continue
+			}
+			var win struct {
+				WindowID int64 `json:"windowId"`
+			}
+			if err := m.browserCall(ctx, "Browser.getWindowForTarget", map[string]any{"targetId": item.id}, &win); err == nil && win.WindowID != 0 {
+				m.mu.Lock()
+				item.windowID = win.WindowID
+				m.mu.Unlock()
+			}
 		}
 	}
 	m.mu.Lock()
