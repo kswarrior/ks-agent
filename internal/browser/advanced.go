@@ -89,7 +89,7 @@ func (m *Manager) toolWindowNew(ctx context.Context, args map[string]any, opts T
 		return nil, err
 	}
 	m.syncTabs(ctx)
-	t, err := m.createTabLocked(ctx, normalized, true, true)
+	t, err := m.createTabLocked(ctx, normalized, argBool(args, "active", true), true)
 	if err != nil {
 		return nil, err
 	}
@@ -866,6 +866,10 @@ func (m *Manager) toolVerificationResume(ctx context.Context, args map[string]an
 	tabID := m.verificationTab
 	headless := m.launchHeadless
 	m.mu.Unlock()
+	// An explicit tab_id overrides the stored verification tab.
+	if explicit := argString(args, "tab_id"); explicit != "" {
+		tabID = explicit
+	}
 	if pending == nil || !pending.Detected {
 		return map[string]any{"resumed": true, "required": false, "message": "No verification was pending."}, nil
 	}

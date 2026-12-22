@@ -558,6 +558,15 @@ func (m *Manager) toolStorageSet(ctx context.Context, args map[string]any, opts 
 	if err != nil {
 		return nil, err
 	}
+	// Honor the session/local boolean shorthand documented in the tool
+	// schema when no explicit type was given (mirrors toolStorageGet).
+	if argString(args, "type") == "" {
+		if argBool(args, "session", false) && !argBool(args, "local", false) {
+			kind = "session"
+		} else if argBool(args, "local", false) && !argBool(args, "session", false) {
+			kind = "local"
+		}
+	}
 	if kind == "both" {
 		return nil, errors.New("choose one storage type: local or session")
 	}
@@ -1011,6 +1020,17 @@ func (m *Manager) toolSessionRestore(ctx context.Context, args map[string]any, o
 	t, err := m.ensureTab(ctx)
 	if err != nil {
 		return nil, err
+	}
+	// Honor an explicit tab_id: restore storage onto that tab instead of
+	// the active tab.
+	if explicit := argString(args, "tab_id"); explicit != "" {
+		m.mu.Lock()
+		found := m.tabsByID[explicit]
+		m.mu.Unlock()
+		if found == nil || found.closing {
+			return nil, fmt.Errorf("tab_id %q not found", explicit)
+		}
+		t = found
 	}
 	restoreCookies := argBool(args, "cookies", true)
 	restoreTabs := argBool(args, "tabs", true)

@@ -927,7 +927,7 @@ func (m *Manager) toolSelectRadio(ctx context.Context, args map[string]any, _ To
 	// drive the radio-group lookup below and must not be treated as a locator
 	// (otherwise __ks.resolve would match the first radio of the group).
 	elemSpec := map[string]any{}
-	for _, key := range []string{"selector", "index", "text", "exact", "role", "x", "y"} {
+	for _, key := range []string{"selector", "index", "text", "exact", "role", "placeholder", "x", "y"} {
 		if v, ok := args[key]; ok {
 			elemSpec[key] = v
 		}

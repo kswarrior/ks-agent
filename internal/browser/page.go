@@ -412,6 +412,13 @@ func maxInt(a, b int) int {
 }
 
 func (m *Manager) toolWait(ctx context.Context, args map[string]any, _ ToolOptions) (any, error) {
+	// Validate an explicit tab_id if the caller supplied one (the wait
+	// itself does not need the tab, but a typo'd id should error loudly).
+	if argString(args, "tab_id") != "" {
+		if _, err := m.tabForArgs(ctx, args); err != nil {
+			return nil, err
+		}
+	}
 	ms := argInt(args, "ms", argInt(args, "milliseconds", 500, 0, 60000), 0, 60000)
 	if !sleepCtx(ctx, time.Duration(ms)*time.Millisecond) {
 		return nil, ctx.Err()
@@ -544,7 +551,7 @@ try {
 		if loadState != "" {
 			brief := m.pageBrief(ctx, t)
 			switch loadState {
-			case "domcontentloaded":
+			case "domcontentloaded", "interactive":
 				if !(brief.ReadyState == "interactive" || brief.ReadyState == "complete") {
 					ok = false
 				}
