@@ -119,7 +119,7 @@ pub fn defs() -> Vec<Value> {
     let mut out = Vec::new();
     out.push(json!({"type":"function","function":{
         "name":"list_chat_extensions",
-        "description":"List configured skills, MCP servers and language servers with their project scope and whether they are enabled in this chat.",
+        "description":"List configured skills, knowledge, MCP servers, language servers and the browser tools with their project scope and whether they are enabled in this chat.",
         "parameters":{"type":"object","properties":{}}
     }}));
     out.push(tool("read_file", "Read a UTF-8 text file inside the project. Returns numbered lines. Use offset/limit for large files.", json!({

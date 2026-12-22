@@ -183,6 +183,7 @@ func (m *Manager) Cancel(chatID string) bool {
 	}
 	m.mu.Lock()
 	pending := []chan string{}
+	cancelled := []string{}
 	for qid, waiterRun := range m.questionRuns {
 		if waiterRun == run.ID {
 			if ch := m.questions[qid]; ch != nil {
@@ -190,9 +191,13 @@ func (m *Manager) Cancel(chatID string) bool {
 			}
 			delete(m.questionRuns, qid)
 			delete(m.questions, qid)
+			cancelled = append(cancelled, qid)
 		}
 	}
 	m.mu.Unlock()
+	for _, qid := range cancelled {
+		_ = m.store.CancelQuestion(qid)
+	}
 	for _, ch := range pending {
 		select {
 		case ch <- "":

@@ -18,7 +18,8 @@ const KIND_LABEL: Record<ExtensionKind, string> = {
   skill: 'Skills',
   knowledge: 'Knowledge',
   mcp: 'MCP servers',
-  lsp: 'Language servers'
+  lsp: 'Language servers',
+  browser: 'Browser'
 }
 
 export function ChatExtensionsSection({
@@ -95,11 +96,24 @@ export function ChatExtensionsSection({
       }
     })
 
+    const browser: Item[] = [
+      {
+        kind: 'browser',
+        name: 'browser',
+        label: 'AI browser (Chromium)',
+        detail: 'Web search (Google/Bing), navigation, forms, downloads, tabs and sessions',
+        enabled: extensions?.browserEnabled ?? true,
+        scope: 'common',
+        title: 'Disable to block all browser_* tools in this chat'
+      }
+    ]
+
     return [
       { kind: 'skill' as const, items: sortItems(skills) },
       { kind: 'knowledge' as const, items: sortItems(knowledge) },
       { kind: 'mcp' as const, items: sortItems(mcp) },
-      { kind: 'lsp' as const, items: sortItems(lsp) }
+      { kind: 'lsp' as const, items: sortItems(lsp) },
+      { kind: 'browser' as const, items: sortItems(browser) }
     ]
   }, [extensions])
 

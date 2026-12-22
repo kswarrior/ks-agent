@@ -298,6 +298,15 @@ export function shortenPath(path: string, max = 72): string {
   return `${path.slice(0, head)}...${path.slice(-tail)}`
 }
 
+// True when a browser target looks like a credential/secret field; its
+// typed or filled value must never be previewed in the UI.
+function targetLooksSensitive(args: Record<string, unknown>): boolean {
+  const hay = [argsString(args, 'selector'), argsString(args, 'label'), argsString(args, 'name'), argsString(args, 'placeholder'), argsString(args, 'role')]
+    .join(' ')
+    .toLowerCase()
+  return /pass|pwd|token|secret|otp|pin|code|card|cvc|cvv|ssn|api[-_ ]?key|auth/.test(hay)
+}
+
 export function describeTool(
   name: string,
   args: Record<string, unknown>,
@@ -420,6 +429,9 @@ export function describeTool(
     case 'browser_type': {
       const target = argsString(args, 'selector') || argsString(args, 'label') || argsString(args, 'placeholder') || argsString(args, 'name') || argsString(args, 'role')
       const text = argsString(args, 'text') || argsString(args, 'value')
+      if (text && targetLooksSensitive(args)) {
+        return { primary: target || 'focused field', detail: '••••••••' }
+      }
       return { primary: target || 'focused field', detail: text ? (text.length > 48 ? `${text.slice(0, 48)}…` : text) : '' }
     }
     case 'browser_press_key':
@@ -433,7 +445,7 @@ export function describeTool(
       const fields = Array.isArray(args.fields) ? args.fields : []
       if (!fields.length) {
         const target = argsString(args, 'selector') || argsString(args, 'label') || argsString(args, 'placeholder') || argsString(args, 'name')
-        return { primary: target, detail: argsString(args, 'value') }
+        return { primary: target, detail: targetLooksSensitive(args) ? '••••••••' : argsString(args, 'value') }
       }
       const labels = fields
         .map((entry) => {

@@ -73,6 +73,7 @@ echo "Database: $DB_PATH"
   KS_DATA_DIR="$RUN_DIR/storage" \
   KS_DB_PATH="$DB_PATH" \
   KS_ENGINE_BIN="$REPO/bin/ks-engine" \
+  KS_BROWSER_HEADLESS="${KS_BROWSER_HEADLESS:-1}" \
   nohup "$REPO/bin/ks-agent" > "$LOG_FILE" 2>&1 &
   echo $! > "$PID_FILE"
 )

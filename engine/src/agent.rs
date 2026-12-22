@@ -980,6 +980,15 @@ fn browser_is_write_tool(name: &str) -> bool {
             | "browser_clear_cookies"
             | "browser_accept_dialog"
             | "browser_dismiss_dialog"
+            // File-writing browser tools: screenshots/print/save persist
+            // files into the project, so read-only and report-only
+            // subagents must not run them.
+            | "browser_screenshot"
+            | "browser_screenshot_full_page"
+            | "browser_screenshot_element"
+            | "browser_analyze_screenshot"
+            | "browser_print_page"
+            | "browser_save_page"
     )
 }
 
@@ -1265,7 +1274,7 @@ fn subagent_prompt(role: &str, params: &RunParams) -> String {
          - For project images, GIFs and videos use the media tools (open_image, preview_image, analyze_image, describe_image, gif_*, video_*). Vision/audio analysis requires the current model capability; never guess media content when a tool reports a capability error.\n\
          - For Android apps, use android_preview to build the debug APK, start/reuse the real emulator, install/launch the app, inspect the live screen and interact (tap/swipe/text/key/back/home/recents/rotate); stop it when done to release emulator RAM.\n\
          - For web browsing and online research, use the browser_* tools. Search with browser_search (Google/Bing, no API keys), open pages with browser_open_result or browser_navigate, inspect before acting with browser_snapshot, read with browser_read_page/browser_summarize_page, and interact with browser_click/browser_type/browser_fill_form/browser_scroll. Verify actions with snapshot or screenshots.\n\
-         - Never solve or bypass CAPTCHAs, Cloudflare challenges, OTPs or logins. If a page requires human verification, stop and report that the user must complete it in the real browser window; the main agent can run browser_verification_resume after the user confirms. Consequential actions (purchases, payments, deletions, important form submissions, downloads/uploads outside approved paths, sensitive inputs) require explicit user confirmation; if confirmation is unavailable, do not perform them and report the blocker. Never echo passwords, tokens, cookie values or session secrets.\n\
+         - Never solve or bypass CAPTCHAs, Cloudflare challenges, OTPs or logins. If a page requires human verification, stop and report exactly which page/challenge is pending so the user can complete it in the real browser window (browser_launch with headless=false, then browser_verification_resume); resume the task only after the user confirms completion. Consequential actions (purchases, payments, deletions, important form submissions, downloads/uploads outside approved paths, sensitive inputs) require explicit user confirmation; if confirmation is unavailable, do not perform them and report the blocker. Never echo passwords, tokens, cookie values or session secrets.\n\
          - Keep the final report focused: status, findings or files changed, commands run, and exact errors if any.",
         params.project_path
     );

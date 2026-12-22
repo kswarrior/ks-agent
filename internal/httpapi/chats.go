@@ -12,6 +12,7 @@ import (
 
 	"ks-agent/internal/agentrunner"
 	"ks-agent/internal/apperr"
+	"ks-agent/internal/browser"
 	"ks-agent/internal/model"
 )
 
@@ -169,7 +170,13 @@ func (s *Server) chatExtensionState(chatID, projectID string) (model.ChatExtensi
 		}
 		return out
 	}
-	state := model.ChatExtensionsState{Skills: []model.ChatSkill{}, Knowledge: []model.ChatKnowledge{}, McpServers: []model.ChatMcpServer{}, LspServers: []model.ChatLspServer{}}
+	state := model.ChatExtensionsState{Skills: []model.ChatSkill{}, Knowledge: []model.ChatKnowledge{}, McpServers: []model.ChatMcpServer{}, LspServers: []model.ChatLspServer{}, BrowserEnabled: true}
+	if s.cfg != nil && !s.cfg.BrowserEnabled {
+		state.BrowserEnabled = false
+	}
+	if disabledSet("browser")["browser"] || disabledSet("browser")["*"] {
+		state.BrowserEnabled = false
+	}
 	for _, item := range s.skills.ListForProject(projectID) {
 		if item.Projects == nil {
 			item.Projects = []string{}
@@ -234,8 +241,8 @@ func (s *Server) patchChatExtensions(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	kind := strVal(body["kind"])
-	if kind != "skill" && kind != "knowledge" && kind != "mcp" && kind != "lsp" {
-		writeJSON(w, 400, map[string]string{"error": "kind must be skill, knowledge, mcp or lsp"})
+	if kind != "skill" && kind != "knowledge" && kind != "mcp" && kind != "lsp" && kind != "browser" {
+		writeJSON(w, 400, map[string]string{"error": "kind must be skill, knowledge, mcp, lsp or browser"})
 		return
 	}
 	rawName := strings.TrimSpace(strVal(body["name"]))
@@ -293,6 +300,12 @@ func (s *Server) patchChatExtensions(w http.ResponseWriter, r *http.Request) {
 				available = true
 				break
 			}
+		}
+	case "browser":
+		// The browser is a single per-chat toggle ("browser") or an
+		// individual browser_* tool name.
+		if name == "browser" || name == "*" || browser.IsTool(name) {
+			available = true
 		}
 	}
 	if !available {

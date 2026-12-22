@@ -292,6 +292,9 @@ type ChatExtensionsState struct {
 	Knowledge  []ChatKnowledge `json:"knowledge"`
 	McpServers []ChatMcpServer `json:"mcpServers"`
 	LspServers []ChatLspServer `json:"lspServers"`
+	// BrowserEnabled reflects the per-chat browser toggle combined with the
+	// global KS_BROWSER_ENABLED server setting.
+	BrowserEnabled bool `json:"browserEnabled"`
 }
 
 type ChatSkill struct {

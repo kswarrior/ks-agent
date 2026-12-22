@@ -28,6 +28,39 @@ func TestFromEnvDefaultsAndOverrides(t *testing.T) {
 	}
 }
 
+func TestBrowserEnvParsing(t *testing.T) {
+	root := t.TempDir()
+	t.Setenv("KS_ROOT_DIR", root)
+	t.Setenv("KS_BROWSER_ENABLED", "false")
+	t.Setenv("KS_BROWSER_HEADLESS", "true")
+	t.Setenv("KS_BROWSER_BIN", "/usr/bin/chromium")
+	t.Setenv("KS_BROWSER_IDLE_TIMEOUT_SEC", "120")
+	t.Setenv("KS_BROWSER_UPLOAD_DIRS", filepath.Join(root, "uploads")+string(os.PathListSeparator)+filepath.Join(root, "shared"))
+	cfg := FromEnv()
+	if cfg.BrowserEnabled {
+		t.Fatal("KS_BROWSER_ENABLED=false should disable the browser")
+	}
+	if !cfg.BrowserHeadless {
+		t.Fatal("KS_BROWSER_HEADLESS=true should be honored")
+	}
+	if cfg.BrowserBin != "/usr/bin/chromium" {
+		t.Fatalf("BrowserBin = %q", cfg.BrowserBin)
+	}
+	if cfg.BrowserIdleTimeout != 120 {
+		t.Fatalf("BrowserIdleTimeout = %d", cfg.BrowserIdleTimeout)
+	}
+	if len(cfg.BrowserUploadDirs) != 2 {
+		t.Fatalf("BrowserUploadDirs = %v", cfg.BrowserUploadDirs)
+	}
+	if cfg.BrowserProfileDir == "" || cfg.BrowserDownloadRoot == "" {
+		t.Fatal("browser profile/download defaults should be set")
+	}
+	t.Setenv("KS_BROWSER_ENABLED", "1")
+	if !FromEnv().BrowserEnabled {
+		t.Fatal("KS_BROWSER_ENABLED=1 should enable the browser")
+	}
+}
+
 func TestExplicitDatabasePathIsManaged(t *testing.T) {
 	root := t.TempDir()
 	t.Setenv("KS_ROOT_DIR", root)

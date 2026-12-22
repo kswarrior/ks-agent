@@ -198,7 +198,7 @@ export interface KnowledgeJob {
   error?: string
 }
 
-export type ExtensionKind = 'skill' | 'mcp' | 'lsp' | 'knowledge'
+export type ExtensionKind = 'skill' | 'mcp' | 'lsp' | 'knowledge' | 'browser'
 
 export interface SkillInfo {
   name: string
@@ -261,6 +261,7 @@ export interface ChatExtensionsState {
   knowledge: ChatKnowledgeInfo[]
   mcpServers: Array<McpServerInfo & { enabled: boolean }>
   lspServers: Array<LspServerInfo & { enabled: boolean }>
+  browserEnabled: boolean
 }
 
 export interface RetrySettings {

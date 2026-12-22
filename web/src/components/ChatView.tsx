@@ -333,6 +333,19 @@ function estimateContextTokens(
 }
 
 const SPECIAL_ARG_KEYS = new Set([
+  // Sensitive browser arguments are never rendered verbatim: typed text may
+  // be a password, cookie/storage values are secrets, and evaluate scripts
+  // can embed credentials. describeTool shows only redacted previews.
+  'text',
+  'value',
+  'expression',
+  'script',
+  'cookies',
+  'items',
+  'fields',
+  'values',
+  'option_value',
+  'prompt_text',
   'path',
   'paths',
   'query',

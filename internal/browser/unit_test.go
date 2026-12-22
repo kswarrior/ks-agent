@@ -1,10 +1,41 @@
 package browser
 
 import (
+	"context"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"ks-agent/internal/config"
 )
+
+func TestBrowserDisabledKillSwitch(t *testing.T) {
+	t.Setenv("KS_BROWSER_ENABLED", "")
+	m := New(&config.Config{BrowserEnabled: false, BrowserProfileDir: t.TempDir(), BrowserDownloadRoot: t.TempDir(), BrowserIdleTimeout: 60})
+	if _, err := m.ExecuteTool(context.Background(), "browser_launch", nil, ToolOptions{}); err == nil {
+		t.Fatal("expected launch to fail when browser is disabled")
+	}
+	if _, err := m.ExecuteTool(context.Background(), "browser_navigate", map[string]any{"url": "https://example.com"}, ToolOptions{}); err == nil {
+		t.Fatal("expected navigate to fail when browser is disabled")
+	}
+	// Status/info remain available so callers can explain the state.
+	res, err := m.ExecuteTool(context.Background(), "browser_status", nil, ToolOptions{})
+	if err != nil {
+		t.Fatalf("status should work when disabled: %v", err)
+	}
+	out, _ := sanitizeToolResult(res).(map[string]any)
+	if out["enabled"] != false {
+		t.Fatalf("expected enabled=false in status: %#v", out)
+	}
+}
+
+func TestBrowserEnabledByDefaultForZeroConfig(t *testing.T) {
+	t.Setenv("KS_BROWSER_ENABLED", "")
+	m := New(nil)
+	if m.cfg == nil || !m.cfg.BrowserEnabled {
+		t.Fatal("zero-value config should default to browser enabled")
+	}
+}
 
 func TestRedactSecretsAndStructuredValues(t *testing.T) {
 	raw := "Authorization: Bearer abcdefghijklmnopqrstuvwxyz012345 token=supersecret123 password=hunter2"
