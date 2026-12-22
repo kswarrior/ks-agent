@@ -108,7 +108,64 @@ function readActiveSelection(value: unknown): { projectId?: string; chatId?: str
   }
 }
 
+function LoginGate({ onSignedIn }: { onSignedIn: () => void }) {
+  const [password, setPassword] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+
+  const submit = async () => {
+    if (!password || busy) return
+    setBusy(true)
+    setError(null)
+    try {
+      await api.login(password)
+      setPassword('')
+      onSignedIn()
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : String(caught))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <div className="app-shell" style={{ alignItems: 'center', justifyContent: 'center', display: 'flex', height: '100vh' }}>
+      <form
+        className="chat-extensions-inline"
+        style={{ maxWidth: 380, width: '100%', display: 'flex', flexDirection: 'column', gap: 12 }}
+        onSubmit={(event) => {
+          event.preventDefault()
+          void submit()
+        }}
+      >
+        <strong>KS Agent sign-in</strong>
+        <span className="muted small">Login is enabled on this server. Enter the configured password to continue.</span>
+        <input
+          type="password"
+          value={password}
+          autoFocus
+          placeholder="Password"
+          aria-label="Password"
+          onChange={(event) => setPassword(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.key === 'Enter') {
+              event.preventDefault()
+              void submit()
+            }
+          }}
+        />
+        {error && <div className="chat-extensions-error">{error}</div>}
+        <button type="submit" disabled={busy || !password}>
+          {busy ? 'Signing in…' : 'Sign in'}
+        </button>
+      </form>
+    </div>
+  )
+}
+
 export default function App() {
+  const [authRequired, setAuthRequired] = useState(false)
+  const [authChecked, setAuthChecked] = useState(false)
   const [projects, setProjects] = useState<Project[]>([])
   const [activeProjectId, setActiveProjectId] = useState<string | null>(null)
   const [chats, setChats] = useState<Chat[]>([])
@@ -155,6 +212,25 @@ export default function App() {
     const onResize = () => setLargeScreen(window.innerWidth > 860)
     window.addEventListener('resize', onResize)
     return () => window.removeEventListener('resize', onResize)
+  }, [])
+
+  useEffect(() => {
+    let cancelled = false
+    void api
+      .getAuthStatus()
+      .then((status) => {
+        if (cancelled) return
+        setAuthRequired(status.enabled && !status.authenticated)
+        setAuthChecked(true)
+      })
+      .catch(() => {
+        // Auth check unavailable: assume no login (fail open like the API,
+        // which only enforces login when a password is configured).
+        if (!cancelled) setAuthChecked(true)
+      })
+    return () => {
+      cancelled = true
+    }
   }, [])
   const [showCreate, setShowCreate] = useState(false)
   const [showSettings, setShowSettings] = useState(false)
@@ -1356,6 +1432,13 @@ export default function App() {
     await providerStore.setBrowserProviderStorage(enabled, { providers, models })
     setBrowserProviderStorage(enabled)
     await refreshSettings()
+  }
+
+  if (!authChecked) {
+    return <div className="app-shell" style={{ alignItems: 'center', justifyContent: 'center', display: 'flex', height: '100vh' }} />
+  }
+  if (authRequired) {
+    return <LoginGate onSignedIn={() => setAuthRequired(false)} />
   }
 
   return (

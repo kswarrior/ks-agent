@@ -2388,6 +2388,33 @@ export function SettingsModal({
       </div>
       <div className="settings-card retry-master">
         <div className="settings-card-main">
+          <strong>Login</strong>
+          <span className="muted small">
+            {loginSettings === null
+              ? 'Checking login status…'
+              : loginSettings.passwordSet
+                ? 'Require a password to use KS Agent. Set it on the server with the KS_LOGIN_PASSWORD environment variable; sessions last 7 days.'
+                : 'Set the KS_LOGIN_PASSWORD environment variable on the server to enable password sign-in, then turn this on.'}
+          </span>
+        </div>
+        <label className="switch">
+          <input
+            type="checkbox"
+            checked={loginSettings?.enabled ?? false}
+            onChange={(event) => void changeLoginEnabled(event.target.checked)}
+            disabled={loginBusy || loginSettings === null || (loginSettings?.passwordSet === false && !event.target.checked)}
+            aria-label="Login"
+          />
+          <span className="switch-track" aria-hidden="true" />
+        </label>
+      </div>
+      {loginSettings && loginSettings.passwordSet && loginSettings.enabled && (
+        <button className="btn" onClick={() => void signOut()} disabled={loginBusy}>
+          Sign out
+        </button>
+      )}
+      <div className="settings-card retry-master">
+        <div className="settings-card-main">
           <strong>Store providers and models in this browser</strong>
           <span className="muted small">
             Off: providers, models and API keys are saved in the host SQLite database. On: they are saved in this
