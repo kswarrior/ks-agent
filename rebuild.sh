@@ -2,15 +2,16 @@
 # Rebuild KS Agent from the latest source and publish a self-contained
 # release "library" folder at ./release/ containing:
 #
-#   release/bin/ks-agent   - Go server binary
-#   release/bin/ks-engine  - Rust engine binary
-#   release/dist/          - built frontend (served by the server)
-#   release/README.md      - what this folder is + how to run it
-#   release/MANIFEST.json  - build timestamp, commit, artifact sizes
+#   release/ks-agent   - runnable CLI: ./ks-agent launch [--port 8080]
+#                        ./ks-agent stop | status | help | version
+#   release/ks-engine  - Rust engine binary (auto-discovered next to ks-agent)
+#   release/dist/      - built frontend (served by the server)
+#   release/README.md  - what this folder is + how to run it
+#   release/MANIFEST.json - build timestamp, commit, artifact info
 #
 # The release folder is standalone: copy it elsewhere and run
-#   KS_ENGINE_BIN=<dir>/bin/ks-engine <dir>/bin/ks-agent
-# to start it (the server auto-serves the sibling dist/ frontend).
+#   ./ks-agent launch --port 8080
+# (launch defaults to port 8080 even without --port).
 #
 # Usage: bash rebuild.sh | KS_SKIP_SOURCE_BUILD=1 bash rebuild.sh (package
 # the already-built bin/ + dist/ into release/ without recompiling)
@@ -28,7 +29,7 @@ fi
 
 echo "Publishing release to $RELEASE_DIR ..."
 rm -rf "$RELEASE_DIR"
-mkdir -p "$RELEASE_DIR/bin"
+mkdir -p "$RELEASE_DIR"
 
 # Required build artifacts must exist before publishing.
 for artifact in bin/ks-agent bin/ks-engine dist/index.html; do
@@ -38,8 +39,11 @@ for artifact in bin/ks-agent bin/ks-engine dist/index.html; do
   fi
 done
 
-cp bin/ks-agent "$RELEASE_DIR/bin/ks-agent"
-cp bin/ks-engine "$RELEASE_DIR/bin/ks-engine"
+# ks-agent lives at the release root so `./ks-agent launch` works directly.
+cp bin/ks-agent "$RELEASE_DIR/ks-agent"
+chmod +x "$RELEASE_DIR/ks-agent"
+cp bin/ks-engine "$RELEASE_DIR/ks-engine"
+chmod +x "$RELEASE_DIR/ks-engine"
 cp -R dist "$RELEASE_DIR/dist"
 
 COMMIT="$(git -C "$REPO" rev-parse --short HEAD 2>/dev/null || echo unknown)"
@@ -51,8 +55,8 @@ cat > "$RELEASE_DIR/MANIFEST.json" <<EOF
   "commit": "$COMMIT",
   "branch": "$BRANCH",
   "artifacts": {
-    "server": "bin/ks-agent",
-    "engine": "bin/ks-engine",
+    "server": "ks-agent",
+    "engine": "ks-engine",
     "frontend": "dist/"
   }
 }
@@ -63,20 +67,33 @@ cat > "$RELEASE_DIR/README.md" <<'EOF'
 
 Self-contained build of KS Agent (Go server + Rust engine + React frontend).
 
-Run it (port 8080):
+Launch (default port 8080):
 
-    PORT=8080 KS_ENGINE_BIN="$PWD/bin/ks-engine" ./bin/ks-agent
+    ./ks-agent launch --port 8080
+    ./ks-agent launch            # same: 8080 is the default
+
+Background daemon:
+
+    ./ks-agent launch --daemon
+    ./ks-agent status
+    ./ks-agent stop
+
+Other commands:
+
+    ./ks-agent help
+    ./ks-agent version
 
 The server automatically serves the frontend from the sibling `dist/`
-directory. Runtime state (database, uploads, browser profile, logs) defaults
-under `./.ks-agent/`; point it elsewhere with `KS_DATA_DIR`,
+directory and discovers `./ks-engine` next to itself. Runtime state
+(database, uploads, browser profile, logs) defaults under `./.ks-agent/`;
+point it elsewhere with `KS_ROOT_DIR`, `KS_DATA_DIR`,
 `KS_BROWSER_PROFILE_DIR`, etc. (see the repository README for all env vars).
-
-Stop it with Ctrl+C. MANIFEST.json records the build commit and timestamp.
+Foreground launch stops with Ctrl+C. MANIFEST.json records the build commit
+and timestamp.
 EOF
 
 echo "Release published:"
-echo "  $RELEASE_DIR/bin/ks-agent"
-echo "  $RELEASE_DIR/bin/ks-engine"
+echo "  $RELEASE_DIR/ks-agent"
+echo "  $RELEASE_DIR/ks-engine"
 echo "  $RELEASE_DIR/dist/        ($(du -sh "$RELEASE_DIR/dist" | cut -f1))"
 echo "  $RELEASE_DIR/MANIFEST.json"
