@@ -13,6 +13,6 @@ var Dist embed.FS
 //go:embed _assets/ks-engine
 var Engine []byte
 
-// DistDirRoot is the embed path containing the built frontend assets.
-//go:embed _assets/dist/* produces paths under _assets/dist/.
+// DistDirRoot is the embed path containing the built frontend assets
+// (_assets/dist/, matching the //go:embed pattern above).
 const DistDirRoot = "_assets/dist"
