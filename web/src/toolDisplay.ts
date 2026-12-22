@@ -396,10 +396,14 @@ export function describeTool(
         detail: path || displayPath('.', rootPath)
       }
     case 'browser_navigate':
+    case 'browser_open':
+    case 'browser_go_to_url':
       return { primary: argsString(args, 'url') || argsString(args, 'href'), detail: '' }
     case 'browser_search':
     case 'browser_search_google':
-    case 'browser_search_bing': {
+    case 'browser_search_bing':
+    case 'browser_get_search_results':
+    case 'browser_extract_search_links': {
       const query = argsString(args, 'query') || argsString(args, 'q')
       const queries = Array.isArray(args.queries)
         ? args.queries.filter((value): value is string => typeof value === 'string' && value.trim().length > 0)
@@ -410,7 +414,8 @@ export function describeTool(
         detail: queries.length > 1 ? `${queries.length} queries · ${engine}` : name === 'browser_search' ? engine : ''
       }
     }
-    case 'browser_open_result': {
+    case 'browser_open_result':
+    case 'browser_open_search_result': {
       const url = argsString(args, 'url') || argsString(args, 'href')
       if (url) return { primary: url, detail: '' }
       if (args.index !== undefined) return { primary: `result #${Number(args.index) + 1}`, detail: '' }
@@ -421,6 +426,16 @@ export function describeTool(
     case 'browser_right_click':
     case 'browser_hover':
     case 'browser_get_attributes':
+    case 'browser_get_element_attributes':
+    case 'browser_get_element_info':
+    case 'browser_find_element':
+    case 'browser_check_checkbox':
+    case 'browser_uncheck_checkbox':
+    case 'browser_select_radio':
+    case 'browser_focus':
+    case 'browser_blur':
+    case 'browser_clear_input':
+    case 'browser_scroll_to_element':
     case 'browser_screenshot_element': {
       const primary = argsString(args, 'selector') || argsString(args, 'text') || argsString(args, 'label') || argsString(args, 'name') || argsString(args, 'role')
       if (!primary && args.x !== undefined && args.y !== undefined) return { primary: `(${args.x}, ${args.y})`, detail: '' }
@@ -435,7 +450,8 @@ export function describeTool(
       return { primary: target || 'focused field', detail: text ? (text.length > 48 ? `${text.slice(0, 48)}…` : text) : '' }
     }
     case 'browser_press_key':
-      return { primary: argsString(args, 'key') || argsString(args, 'combo'), detail: '' }
+    case 'browser_key_combination':
+      return { primary: argsString(args, 'key') || argsString(args, 'combo') || argsString(args, 'combination') || argsString(args, 'keys'), detail: '' }
     case 'browser_select_option': {
       const target = argsString(args, 'selector') || argsString(args, 'label') || argsString(args, 'name')
       const value = argsString(args, 'value') || argsString(args, 'option_label') || argsString(args, 'value_label')
