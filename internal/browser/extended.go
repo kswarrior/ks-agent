@@ -73,6 +73,9 @@ func (m *Manager) toolRestart(ctx context.Context, args map[string]any) (any, er
 		return nil, err
 	}
 	if !wasRunning {
+		m.mu.Lock()
+		m.launchHeadless = headless
+		m.mu.Unlock()
 		if err := m.ensureStarted(ctx); err != nil {
 			return nil, err
 		}
@@ -80,7 +83,11 @@ func (m *Manager) toolRestart(ctx context.Context, args map[string]any) (any, er
 	status := m.toolStatus(ctx)
 	status["ok"] = true
 	status["restarted"] = wasRunning
-	status["message"] = "Browser restarted; previous tabs were restored."
+	if wasRunning {
+		status["message"] = fmt.Sprintf("Browser restarted; %d tab(s) restored.", int(toFloat(status["tabCount"])))
+	} else {
+		status["message"] = "Browser started."
+	}
 	return status, nil
 }
 

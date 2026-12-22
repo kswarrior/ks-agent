@@ -221,7 +221,9 @@ func requireConfirmation(ctx context.Context, opts ToolOptions, prompt UserPromp
 func (m *Manager) ExecuteTool(ctx context.Context, name string, args map[string]any, opts ToolOptions) (any, error) {
 	result, err := m.executeTool(ctx, name, args, opts)
 	if err != nil {
-		return nil, err
+		// Errors can embed page-controlled text (JS exception messages,
+		// URLs); redact with the same rules as successful results.
+		return nil, errors.New(redactSecrets(err.Error()))
 	}
 	return sanitizeToolResult(result), nil
 }
@@ -253,6 +255,11 @@ func (m *Manager) executeTool(ctx context.Context, name string, args map[string]
 	// every other tool fails closed instead of launching Chromium.
 	if m.cfg != nil && !m.cfg.BrowserEnabled && name != "browser_status" && name != "browser_get_info" {
 		return nil, errors.New("browser tools are disabled on this server (KS_BROWSER_ENABLED=false)")
+	}
+	if root := strings.TrimSpace(opts.ProjectRoot); root != "" {
+		m.mu.Lock()
+		m.lastProjectRoot = root
+		m.mu.Unlock()
 	}
 	if args == nil {
 		args = map[string]any{}
@@ -793,9 +800,12 @@ func (m *Manager) restartLaunched(ctx context.Context, headless bool) error {
 		m.mu.Lock()
 		existing := append([]*tab(nil), m.tabs...)
 		m.mu.Unlock()
+		m.mu.Lock()
+		projectRoot := m.lastProjectRoot
+		m.mu.Unlock()
 		created := make([]*tab, 0, len(urls))
 		for i, u := range urls {
-			if _, err := m.normalizeURL(u, ""); err != nil && u != "about:blank" {
+			if _, err := m.normalizeURL(u, projectRoot); err != nil && u != "about:blank" {
 				continue
 			}
 			t, err := m.createTabLocked(ctx, u, i == activeIndex, false)
@@ -803,6 +813,11 @@ func (m *Manager) restartLaunched(ctx context.Context, headless bool) error {
 				continue
 			}
 			created = append(created, t)
+		}
+		// A restart must not silently drop a human-verification pause:
+		// re-detect on every restored tab.
+		for _, t := range created {
+			_ = m.detectAndStoreVerification(ctx, t)
 		}
 		if len(created) > 0 {
 			m.mu.Lock()

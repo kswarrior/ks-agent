@@ -230,6 +230,10 @@ type Manager struct {
 
 	verification    *Verification
 	verificationTab string
+
+	// lastProjectRoot remembers the most recent tool-call project root so
+	// browser_restart can restore file:// tabs (which require a root).
+	lastProjectRoot string
 }
 
 func New(cfg *config.Config) *Manager {
