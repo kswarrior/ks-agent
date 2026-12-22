@@ -2,12 +2,16 @@ package config
 
 import (
 	"fmt"
+	"io"
 	"net"
 	"os"
+	"os/user"
 	"path/filepath"
 	"runtime"
 	"strconv"
 	"strings"
+
+	"ks-agent/internal/embedded"
 )
 
 type Config struct {
@@ -303,3 +307,32 @@ func abs(p string) string {
 }
 
 func ExpandPath(p string) string { return abs(strings.TrimSpace(p)) }
+
+// embeddedEngineBin extracts the embedded Rust engine binary to a temp file
+// (release builds only) and returns its path, or ok=false when not built with
+// the release tag.
+func embeddedEngineBin() (string, bool) {
+	return embeddedEngineBinImpl()
+}
+
+//go:build !release
+func embeddedEngineBinImpl() (string, bool) { return "", false }
+
+//go:build release
+func embeddedEngineBinImpl() (string, bool) {
+	if len(embedded.Engine) == 0 {
+		return "", false
+	}
+	dir, err := os.MkdirTemp("", "ks-agent-engine-*")
+	if err != nil {
+		return "", false
+	}
+	path := filepath.Join(dir, "ks-engine")
+	if runtime.GOOS == "windows" {
+		path += ".exe"
+	}
+	if err := os.WriteFile(path, embedded.Engine, 0o755); err != nil {
+		return "", false
+	}
+	return path, true
+}
