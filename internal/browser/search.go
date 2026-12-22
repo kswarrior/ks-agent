@@ -245,7 +245,7 @@ if (engine === 'bing') {
   if (prev) prevUrl = absUrl(prev.href || prev.getAttribute('href'));
 }
 if (engine === 'duckduckgo' && results.length) {
-  // The html endpoint paginates with an `s` offset submitted by its
+  // The html endpoint paginates with an "s" offset submitted by its
   // "More results" form; mirror it as a GET URL.
   try {
     const qp = new URL(location.href).searchParams;

@@ -114,7 +114,8 @@ enough. `KS_PREVIEW_BIND` controls the optional direct proxy bind address.
   webfetch/websearch, plan/task updates, previews, skills, questions, MCP tools
 - AI browser: native Chromium/Chrome control over CDP (no Node browser runtime
   and no search API keys) with persistent profiles, multi-tab/window support,
-  Google/Bing search + pagination, page reading/summaries, forms, uploads and
+  Bing/DuckDuckGo search + pagination (Google available but often
+  CAPTCHA-blocks server IPs), page reading/summaries, forms, uploads and
   downloads, screenshots with inline vision analysis, cookies/storage/session
   save-restore, console/network/dialog inspection, emulation, and human
   verification handling
@@ -166,8 +167,9 @@ are thin aliases of the canonical tools so both vocabularies work:
   `browser_wait_for`, `browser_wait_for_load`, `browser_open` /
   `browser_go_to_url` (aliases of navigate), `browser_get_url`,
   `browser_get_title`, `browser_get_history`
-- Search: `browser_search` (Google or Bing), `browser_search_google`,
-  `browser_search_bing`, `browser_search_next`, `browser_search_prev`,
+- Search: `browser_search` (Bing by default; DuckDuckGo or Google via
+  `engine`), `browser_search_bing`, `browser_search_duckduckgo`,
+  `browser_search_google`, `browser_search_next`, `browser_search_prev`,
   `browser_open_result`, `browser_get_search_results`,
   `browser_extract_search_links`, `browser_next_results_page`,
   `browser_prev_results_page`, `browser_open_search_result` (aliases)

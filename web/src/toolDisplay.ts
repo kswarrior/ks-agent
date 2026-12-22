@@ -65,6 +65,7 @@ const TOOL_META: Record<string, ToolMeta> = {
   browser_search: { action: 'Web search', running: 'Searching' },
   browser_search_google: { action: 'Google', running: 'Searching Google' },
   browser_search_bing: { action: 'Bing', running: 'Searching Bing' },
+  browser_search_duckduckgo: { action: 'DuckDuckGo', running: 'Searching DuckDuckGo' },
   browser_search_next: { action: 'Next results', running: 'Loading next results' },
   browser_search_prev: { action: 'Previous results', running: 'Loading previous results' },
   browser_open_result: { action: 'Open result', running: 'Opening result' },
@@ -402,13 +403,14 @@ export function describeTool(
     case 'browser_search':
     case 'browser_search_google':
     case 'browser_search_bing':
+    case 'browser_search_duckduckgo':
     case 'browser_get_search_results':
     case 'browser_extract_search_links': {
       const query = argsString(args, 'query') || argsString(args, 'q')
       const queries = Array.isArray(args.queries)
         ? args.queries.filter((value): value is string => typeof value === 'string' && value.trim().length > 0)
         : []
-      const engine = argsString(args, 'engine') || (name === 'browser_search_bing' ? 'bing' : 'google')
+      const engine = argsString(args, 'engine') || (name === 'browser_search_bing' ? 'bing' : name === 'browser_search_duckduckgo' ? 'duckduckgo' : name === 'browser_search_google' ? 'google' : 'bing')
       return {
         primary: query || queries.join(' · '),
         detail: queries.length > 1 ? `${queries.length} queries · ${engine}` : name === 'browser_search' ? engine : ''

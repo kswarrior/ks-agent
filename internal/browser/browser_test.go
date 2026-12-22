@@ -908,6 +908,7 @@ func TestBrowserLiveGoogleAndBingSearch(t *testing.T) {
 	}
 	check("browser_search_google", "google")
 	check("browser_search_bing", "bing")
+	check("browser_search_duckduckgo", "duckduckgo")
 	// Multi-query search on Bing (Google may present a CAPTCHA in CI).
 	t.Run("multi", func(t *testing.T) {
 		m, _, project, _ := newTestBrowser(t)

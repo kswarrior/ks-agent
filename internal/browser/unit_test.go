@@ -114,6 +114,29 @@ func TestSearchURLBuildersAndPagination(t *testing.T) {
 	if !strings.HasPrefix(bing, "https://www.bing.com/search?") || !strings.Contains(bing, "q=golang+browser") {
 		t.Fatalf("unexpected bing URL: %s", bing)
 	}
+	duck := buildSearchURL("duckduckgo", "golang browser", 10)
+	if !strings.HasPrefix(duck, "https://html.duckduckgo.com/html/?") || !strings.Contains(duck, "q=golang+browser") {
+		t.Fatalf("unexpected duckduckgo URL: %s", duck)
+	}
+	if !looksLikeSearchURL("duckduckgo", "https://html.duckduckgo.com/html/?q=test&s=20") {
+		t.Fatal("duckduckgo search URL not recognized")
+	}
+	if got := searchPageNumber("duckduckgo", "https://html.duckduckgo.com/html/?q=test&s=20", 1); got != 3 {
+		t.Fatalf("duckduckgo page number = %d, want 3", got)
+	}
+	if got := validPaginationURL("duckduckgo", "https://html.duckduckgo.com/html/?q=test&s=10"); got == "" {
+		t.Fatal("duckduckgo pagination URL rejected")
+	}
+	if eng, err := searchEngineForTool("browser_search_duckduckgo", nil); err != nil || eng != "duckduckgo" {
+		t.Fatalf("duckduckgo tool engine = %q err=%v", eng, err)
+	}
+	if eng, err := searchEngineForTool("browser_search", map[string]any{"engine": "ddg"}); err != nil || eng != "duckduckgo" {
+		t.Fatalf("ddg alias engine = %q err=%v", eng, err)
+	}
+	// Bing is the default engine (Google often CAPTCHA-blocks server IPs).
+	if eng, err := searchEngineForTool("browser_search", nil); err != nil || eng != "bing" {
+		t.Fatalf("default engine = %q err=%v, want bing", eng, err)
+	}
 	if !looksLikeSearchURL("google", "https://www.google.com/search?q=test&start=10") {
 		t.Fatal("google search URL not recognized")
 	}
