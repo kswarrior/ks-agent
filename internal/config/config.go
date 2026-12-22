@@ -312,27 +312,3 @@ func ExpandPath(p string) string { return abs(strings.TrimSpace(p)) }
 func embeddedEngineBin() (string, bool) {
 	return embeddedEngineBinImpl()
 }
-
-//go:build !release
-
-func embeddedEngineBinImpl() (string, bool) { return "", false }
-
-//go:build release
-
-func embeddedEngineBinImpl() (string, bool) {
-	if len(embedded.Engine) == 0 {
-		return "", false
-	}
-	dir, err := os.MkdirTemp("", "ks-agent-engine-*")
-	if err != nil {
-		return "", false
-	}
-	path := filepath.Join(dir, "ks-engine")
-	if runtime.GOOS == "windows" {
-		path += ".exe"
-	}
-	if err := os.WriteFile(path, embedded.Engine, 0o755); err != nil {
-		return "", false
-	}
-	return path, true
-}
