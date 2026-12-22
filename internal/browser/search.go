@@ -72,6 +72,24 @@ const decodeBing = (href) => {
   if (/(^|\.)(doubleclick\.net|bat\.bing\.com)$/.test(host)) return '';
   return u;
 };
+const decodeDuckDuckGo = (href) => {
+  const u = absUrl(href);
+  if (!isHttp(u)) return '';
+  let parsed;
+  try { parsed = new URL(u); } catch (e) { return ''; }
+  const host = parsed.hostname.toLowerCase();
+  if (host === 'duckduckgo.com' || host.endsWith('.duckduckgo.com')) {
+    if (parsed.pathname.toLowerCase().indexOf('/l/') === 0) {
+      const target = parsed.searchParams.get('uddg') || '';
+      try {
+        const decoded = decodeURIComponent(target);
+        return isHttp(decoded) ? decoded : '';
+      } catch (e) { return isHttp(target) ? target : ''; }
+    }
+    return '';
+  }
+  return u;
+};
 const displayFor = (u) => {
   try {
     const parsed = new URL(u);
@@ -81,7 +99,7 @@ const displayFor = (u) => {
 };
 const push = (title, href, display, snippet, source) => {
   if (results.length >= limit) return;
-  const url = engine === 'bing' ? decodeBing(href) : engine === 'google' ? decodeGoogle(href) : absUrl(href);
+  const url = engine === 'bing' ? decodeBing(href) : engine === 'google' ? decodeGoogle(href) : engine === 'duckduckgo' ? decodeDuckDuckGo(href) : absUrl(href);
   if (!url || !isHttp(url)) return;
   const cleanTitle = clean(title).slice(0, 300);
   if (!cleanTitle) return;
@@ -165,6 +183,28 @@ if (engine === 'bing') {
   }
 }
 
+if (engine === 'duckduckgo') {
+  // html.duckduckgo.com/html results: a.result__a title links (href via
+  // /l/?uddg= redirect), .result__snippet text, .result__url display URL.
+  const anchors = Array.from(document.querySelectorAll('a.result__a, a.result-link, .result h2 a[href], .links_main a[href]')).filter(__ks.visible);
+  for (const a of anchors) {
+    if (results.length >= limit) break;
+    const title = clean(a.innerText || a.textContent || '');
+    if (!title) continue;
+    const container = a.closest('.result, .links_main, tr, li, div') || a.parentElement;
+    const urlEl = container ? container.querySelector('.result__url') : null;
+    const display = urlEl ? clean(urlEl.innerText || urlEl.textContent || '') : '';
+    const snippetEl = container ? container.querySelector('.result__snippet, .result__snippet, [class*="snippet"]') : null;
+    let snippet = snippetEl ? clean(snippetEl.innerText || snippetEl.textContent || '') : '';
+    if (!snippet && container) {
+      const lines = String(container.innerText || container.textContent || '').split(/\n+/).map(clean)
+        .filter((line) => line && line !== title && line !== display);
+      snippet = lines.slice(0, 3).join(' ');
+    }
+    push(title, a.href || a.getAttribute('href') || '', display, snippet);
+  }
+}
+
 if (!results.length) {
   const anchors = Array.from(document.querySelectorAll('main a[href], article a[href], #search a[href], #rso a[href], #b_results a[href], [role="main"] a[href]')).filter(__ks.visible);
   for (const a of anchors) {
@@ -204,6 +244,20 @@ if (engine === 'bing') {
   const prev = pool.find((a) => a.classList.contains('sb_pagP') || /prev/i.test(a.getAttribute('title') || '') || /prev/i.test(a.getAttribute('aria-label') || '') || linkText(a) === 'previous' || linkText(a) === 'prev');
   if (prev) prevUrl = absUrl(prev.href || prev.getAttribute('href'));
 }
+if (engine === 'duckduckgo' && results.length) {
+  // The html endpoint paginates with an `s` offset submitted by its
+  // "More results" form; mirror it as a GET URL.
+  try {
+    const qp = new URL(location.href).searchParams;
+    const q = qp.get('q') || '';
+    const offset = parseInt(qp.get('s') || '0', 10) || 0;
+    const hasMoreForm = Array.from(document.querySelectorAll('form')).some((f) => f.querySelector('input[name="s"]'));
+    if (q && hasMoreForm) {
+      nextUrl = location.origin + '/html/?q=' + encodeURIComponent(q) + '&s=' + String(offset + 10);
+      if (offset >= 10) prevUrl = location.origin + '/html/?q=' + encodeURIComponent(q) + '&s=' + String(offset - 10);
+    }
+  } catch (e) {}
+}
 if (!nextUrl) {
   const relNext = allLinks.find((a) => (a.getAttribute('rel') || '').toLowerCase().split(/\s+/).indexOf('next') >= 0);
   if (relNext) nextUrl = absUrl(relNext.href || relNext.getAttribute('href'));
@@ -229,7 +283,7 @@ return {
   noResultsText: noResultsMatch ? clean(noResultsMatch[0]) : '',
   resultStats: resultStats,
   pageTextLength: bodyText.length,
-  captchaLike: /unusual traffic|not a robot|verify you are human|just a moment|access denied|automated queries/i.test(((document.title || '') + ' ' + bodyText.slice(0, 3000)))
+  captchaLike: /unusual traffic|not a robot|verify you are human|just a moment|access denied|automated queries|bots use duckduckgo|anomaly-modal/i.test(((document.title || '') + ' ' + bodyText.slice(0, 3000)))
 };
 `
 
@@ -246,7 +300,9 @@ const visible = (el) => {
 };
 const countVisible = (selector) => Array.from(document.querySelectorAll(selector)).filter(visible).length;
 let count = 0;
-if (args.engine === 'bing') {
+if (args.engine === 'duckduckgo') {
+  count = countVisible('a.result__a, a.result-link') || countVisible('.result');
+} else if (args.engine === 'bing') {
   count = countVisible('#b_results li.b_algo') || countVisible('#b_results > li h2 a[href]');
 } else {
   count = countVisible('#search a[href] h3, #rso a[href] h3, #search h3 a[href], #rso h3 a[href]');
@@ -340,12 +396,18 @@ func searchEngineForTool(name string, args map[string]any) (string, error) {
 		raw = "google"
 	case "browser_search_bing":
 		raw = "bing"
+	case "browser_search_duckduckgo":
+		raw = "duckduckgo"
 	}
 	if raw == "" {
 		raw = firstNonEmpty(argString(args, "engine"), argString(args, "provider"), argString(args, "search_engine"))
 	}
 	if raw == "" {
-		raw = "google"
+		// Bing is the default engine: Google aggressively blocks many
+		// server/datacenter IPs with "unusual traffic" CAPTCHAs, while
+		// Bing and DuckDuckGo usually serve automated Chromium searches.
+		// Google remains available via browser_search_google / engine=google.
+		raw = "bing"
 	}
 	lower := strings.ToLower(strings.TrimSpace(raw))
 	lower = strings.TrimPrefix(lower, "https://")
@@ -356,8 +418,10 @@ func searchEngineForTool(name string, args map[string]any) (string, error) {
 		return "google", nil
 	case lower == "bing" || strings.HasPrefix(lower, "bing."):
 		return "bing", nil
+	case lower == "duckduckgo" || lower == "ddg" || lower == "duck" || strings.HasPrefix(lower, "duckduckgo."):
+		return "duckduckgo", nil
 	default:
-		return "", fmt.Errorf("unsupported search engine %q (use google or bing)", raw)
+		return "", fmt.Errorf("unsupported search engine %q (use bing, duckduckgo or google)", raw)
 	}
 }
 
@@ -370,6 +434,11 @@ func buildSearchURL(engine, query string, limit int) string {
 		values.Set("setlang", "en-us")
 		values.Set("cc", "us")
 		return "https://www.bing.com/search?" + values.Encode()
+	case "duckduckgo":
+		// The html endpoint ignores result-count params; extraction
+		// applies the limit. kl pins the region/language like gl/hl do.
+		values.Set("kl", "us-en")
+		return "https://html.duckduckgo.com/html/?" + values.Encode()
 	default:
 		values.Set("num", strconv.Itoa(limit))
 		values.Set("hl", "en")
@@ -393,6 +462,8 @@ func looksLikeSearchURL(engine, rawURL string) bool {
 	switch engine {
 	case "bing":
 		return (host == "bing.com" || strings.HasSuffix(host, ".bing.com")) && strings.HasPrefix(path, "/search")
+	case "duckduckgo":
+		return (host == "duckduckgo.com" || strings.HasSuffix(host, ".duckduckgo.com")) && (path == "/html" || strings.HasPrefix(path, "/html/"))
 	default:
 		return strings.Contains(host, "google.") && strings.HasPrefix(path, "/search")
 	}
@@ -408,6 +479,12 @@ func searchPageNumber(engine, rawURL string, fallback int) int {
 	}
 	values := parsed.Query()
 	switch engine {
+	case "duckduckgo":
+		if offsetRaw := strings.TrimSpace(values.Get("s")); offsetRaw != "" {
+			if offset, err := strconv.Atoi(offsetRaw); err == nil && offset >= 0 {
+				return offset/10 + 1
+			}
+		}
 	case "bing":
 		if firstRaw := strings.TrimSpace(values.Get("first")); firstRaw != "" {
 			if first, err := strconv.Atoi(firstRaw); err == nil && first > 0 {
@@ -451,6 +528,10 @@ func validPaginationURL(engine, rawURL string) string {
 	switch engine {
 	case "bing":
 		if host != "bing.com" && !strings.HasSuffix(host, ".bing.com") {
+			return ""
+		}
+	case "duckduckgo":
+		if host != "duckduckgo.com" && !strings.HasSuffix(host, ".duckduckgo.com") {
 			return ""
 		}
 	default:
@@ -955,6 +1036,10 @@ func (m *Manager) reconstructSearchState(ctx context.Context, t *tab, limit int)
 	if host == "bing.com" || strings.HasSuffix(host, ".bing.com") {
 		if strings.HasPrefix(strings.ToLower(parsed.Path), "/search") {
 			engine = "bing"
+		}
+	} else if host == "duckduckgo.com" || strings.HasSuffix(host, ".duckduckgo.com") {
+		if path := strings.ToLower(parsed.Path); path == "/html" || strings.HasPrefix(path, "/html/") {
+			engine = "duckduckgo"
 		}
 	} else if isGoogleHostname(host) {
 		if strings.HasPrefix(strings.ToLower(parsed.Path), "/search") {

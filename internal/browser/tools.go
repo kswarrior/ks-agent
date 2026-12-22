@@ -53,6 +53,7 @@ var toolNames = []string{
 	"browser_search",
 	"browser_search_google",
 	"browser_search_bing",
+	"browser_search_duckduckgo",
 	"browser_search_next",
 	"browser_search_prev",
 	"browser_open_result",
@@ -337,7 +338,7 @@ func (m *Manager) executeTool(ctx context.Context, name string, args map[string]
 		return m.toolScreenshotElement(ctx, args, opts)
 	case "browser_analyze_screenshot":
 		return m.toolAnalyzeScreenshot(ctx, args, opts)
-	case "browser_search", "browser_search_google", "browser_search_bing":
+	case "browser_search", "browser_search_google", "browser_search_bing", "browser_search_duckduckgo":
 		return m.toolSearch(ctx, name, args, opts)
 	case "browser_search_next":
 		return m.toolSearchNext(ctx, args, opts)

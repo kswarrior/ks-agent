@@ -47,8 +47,8 @@ func TestExtendedToolRegistration(t *testing.T) {
 		}
 		seen[name] = true
 	}
-	if len(names) != 143 {
-		t.Fatalf("expected 143 browser tools, got %d", len(names))
+	if len(names) != 144 {
+		t.Fatalf("expected 144 browser tools, got %d", len(names))
 	}
 	for _, name := range extendedToolNames {
 		if !seen[name] {

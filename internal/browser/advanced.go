@@ -765,6 +765,12 @@ if (!type && password && loginish) {
   type = 'login';
   reasons.push('Sign-in page requiring interactive authentication');
 }
+const ddgAnomaly = lowURL.includes('duckduckgo.com')
+  && (/bots use duckduckgo|unfortunately|anomaly/i.test(bodyText.slice(0, 3000)) && has('.anomaly-modal__mask, .anomaly-modal__box, form[action*="anomaly"]'));
+if (!type && ddgAnomaly) {
+  type = 'blocked';
+  reasons.push('DuckDuckGo presented a bot/anomaly challenge page');
+}
 const blockedish = /access denied|request blocked|forbidden|too many requests|rate limit|bot detected|automated queries|unusual traffic/.test(lowTitle + ' ' + bodyText.slice(0, 2000));
 if (!type && blockedish) {
   type = 'blocked';
