@@ -489,7 +489,7 @@ func (m *Manager) Start(opts StartOptions) (*model.Chat, error) {
 	}
 
 	disabled, _ := m.store.ListChatDisabled(chat.ID)
-	disabledSets := map[string][]string{"skill": disabled["skill"], "knowledge": disabled["knowledge"], "mcp": disabled["mcp"], "lsp": disabled["lsp"]}
+	disabledSets := map[string][]string{"skill": disabled["skill"], "knowledge": disabled["knowledge"], "mcp": disabled["mcp"], "lsp": disabled["lsp"], "browser": disabled["browser"]}
 	m.mcp.Ready(opts.Project.ID)
 	messages, _ := m.store.ListMessages(chat.ID)
 	summary, _ := m.store.GetChatSummary(chat.ID)
@@ -766,6 +766,9 @@ func (m *Manager) executeTool(ctx context.Context, raw json.RawMessage) (any, er
 	case p.Name == "android_preview":
 		return m.androidTool(ctx, p)
 	case browser.IsTool(p.Name):
+		if browserDisabled := setOf(disabled["browser"]); browserDisabled["browser"] || browserDisabled["*"] || browserDisabled[p.Name] {
+			return model.ToolResult{OK: false, Output: "Browser tools are disabled for this chat. The user can re-enable them in the chat extensions panel."}, nil
+		}
 		return m.executeBrowserTool(ctx, p)
 	case strings.HasPrefix(p.Name, "mcp_"):
 		if result, ok := m.mcp.Call(p.Name, p.Args, p.ProjectID, setOf(disabled["mcp"])); ok {
@@ -881,6 +884,11 @@ func (m *Manager) executeBrowserTool(ctx context.Context, p toolParams) (any, er
 			root = path
 		}
 	}
+	if root == "" {
+		// Fail closed like the media/preview tools: without a project root
+		// the browser cannot confine downloads, uploads or screenshots.
+		return model.ToolResult{OK: false, Output: "project path is unavailable"}, nil
+	}
 	run := m.GetByID(p.RunID)
 	provider := &model.Provider{BaseURL: p.Provider.BaseURL, APIKey: p.Provider.APIKey}
 	mdl := &model.ModelEntry{
@@ -937,14 +945,20 @@ func (m *Manager) executeBrowserTool(ctx context.Context, p toolParams) (any, er
 	if err != nil {
 		return model.ToolResult{OK: false, Output: err.Error()}, nil
 	}
+	var output string
 	if text, ok := result.(string); ok {
-		return model.ToolResult{OK: true, Output: text}, nil
+		output = text
+	} else if data, merr := json.Marshal(result); merr != nil {
+		output = fmt.Sprintf("%v", result)
+	} else {
+		output = string(data)
 	}
-	data, err := json.Marshal(result)
-	if err != nil {
-		return model.ToolResult{OK: true, Output: fmt.Sprintf("%v", result)}, nil
+	// Bound browser payloads (page HTML/text can be large) the same way
+	// other tool outputs are bounded before they enter model history.
+	if limit := m.cfg.ToolOutputLimit; limit > 0 && len(output) > limit*2 {
+		output = output[:limit*2] + "\n[... browser output truncated]"
 	}
-	return model.ToolResult{OK: true, Output: string(data)}, nil
+	return model.ToolResult{OK: true, Output: output}, nil
 }
 
 func (m *Manager) askBrowserConfirmation(ctx context.Context, p toolParams, prompt browser.UserPrompt) (bool, error) {
@@ -992,6 +1006,7 @@ func (m *Manager) askBrowserConfirmation(ctx context.Context, p toolParams, prom
 		delete(m.questions, q.ID)
 		delete(m.questionRuns, q.ID)
 		m.mu.Unlock()
+		_ = m.store.CancelQuestion(q.ID)
 		return false, ctx.Err()
 	}
 }
@@ -1122,6 +1137,16 @@ func (m *Manager) chatExtensionsStatus(projectID string, disabled map[string][]s
 		}
 		lines = append(lines, fmt.Sprintf("- %s: %s", item.Name, state))
 	}
+	browserDisabled := setOf(disabled["browser"])
+	browserState := "enabled (Chromium via CDP; search, navigation, forms, files, tabs, sessions)"
+	if m.cfg != nil && !m.cfg.BrowserEnabled {
+		browserState = "disabled globally (KS_BROWSER_ENABLED=false)"
+	} else if browserDisabled["browser"] || browserDisabled["*"] {
+		browserState = "disabled in this chat"
+	} else if len(browserDisabled) > 0 {
+		browserState = fmt.Sprintf("enabled; %d specific browser tool(s) disabled in this chat", len(browserDisabled))
+	}
+	lines = append(lines, fmt.Sprintf("Browser: %s", browserState))
 	lines = append(lines, fmt.Sprintf("Language servers (%d configured):", len(lspItems)))
 	if len(lspItems) == 0 {
 		lines = append(lines, "- none")

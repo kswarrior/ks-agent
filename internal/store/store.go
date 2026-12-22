@@ -1461,6 +1461,16 @@ func (s *Store) AnswerQuestion(id, answer string, selected *string) (*model.Ques
 	return s.getQuestion(id)
 }
 
+// CancelQuestion marks a pending question as cancelled (e.g. the run was
+// stopped or the confirmation context expired) so it cannot resurface as a
+// stale pending card in later runs.
+func (s *Store) CancelQuestion(id string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	_, err := s.db.Exec(`UPDATE questions SET status = 'cancelled', answered_at = ? WHERE id = ? AND status = 'pending'`, Now(), id)
+	return err
+}
+
 func (s *Store) DeleteQuestion(id string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()

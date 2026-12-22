@@ -240,6 +240,12 @@ func New(cfg *config.Config) *Manager {
 	if cfg.BrowserProfileDir == "" && cfg.BrowserIdleTimeout == 0 && cfg.BrowserDownloadRoot == "" {
 		// A zero-value config in tests should still behave like the default.
 		headless = true
+		cfg.BrowserEnabled = true
+	}
+	if env := strings.ToLower(strings.TrimSpace(os.Getenv("KS_BROWSER_ENABLED"))); env == "0" || env == "false" || env == "off" {
+		cfg.BrowserEnabled = false
+	} else if env == "1" || env == "true" || env == "on" {
+		cfg.BrowserEnabled = true
 	}
 	if headless {
 		if env := strings.ToLower(strings.TrimSpace(os.Getenv("KS_BROWSER_HEADLESS"))); env == "0" || env == "false" || env == "off" {

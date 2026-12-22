@@ -248,6 +248,12 @@ func (m *Manager) executeTool(ctx context.Context, name string, args map[string]
 	if ctx == nil {
 		ctx = context.Background()
 	}
+	// Global kill switch (KS_BROWSER_ENABLED=false): status/info stay
+	// available so the model can explain why the browser is unavailable;
+	// every other tool fails closed instead of launching Chromium.
+	if m.cfg != nil && !m.cfg.BrowserEnabled && name != "browser_status" && name != "browser_get_info" {
+		return nil, errors.New("browser tools are disabled on this server (KS_BROWSER_ENABLED=false)")
+	}
 	if args == nil {
 		args = map[string]any{}
 	}
@@ -567,6 +573,7 @@ func (m *Manager) toolStatus(ctx context.Context) map[string]any {
 	m.mu.Unlock()
 
 	out := map[string]any{
+		"enabled":           m.cfg == nil || m.cfg.BrowserEnabled,
 		"running":           running,
 		"launching":         launching,
 		"pid":               pid,

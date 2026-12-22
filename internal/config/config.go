@@ -39,6 +39,7 @@ type Config struct {
 	AndroidBuildTimeoutSec   int
 	AndroidInstallTimeoutSec int
 
+	BrowserEnabled      bool
 	BrowserBin          string
 	BrowserProfileDir   string
 	BrowserHeadless     bool
@@ -166,6 +167,7 @@ func FromEnv() *Config {
 		AndroidBuildTimeoutSec:   envIntRange("KS_ANDROID_BUILD_TIMEOUT_SEC", 600, 30, 3600),
 		AndroidInstallTimeoutSec: envIntRange("KS_ANDROID_INSTALL_TIMEOUT_SEC", 300, 30, 3600),
 
+		BrowserEnabled:      envBool("KS_BROWSER_ENABLED", true),
 		BrowserBin:          strings.TrimSpace(os.Getenv("KS_BROWSER_BIN")),
 		BrowserProfileDir:   abs(envOr("KS_BROWSER_PROFILE_DIR", filepath.Join(configDir, "browser", "profile"))),
 		BrowserHeadless:     envBool("KS_BROWSER_HEADLESS", defaultBrowserHeadless()),
