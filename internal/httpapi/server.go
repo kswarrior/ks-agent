@@ -18,7 +18,6 @@ import (
 	"ks-agent/internal/android"
 	"ks-agent/internal/apperr"
 	"ks-agent/internal/backup"
-	"ks-agent/internal/embedded"
 	"ks-agent/internal/config"
 	"ks-agent/internal/extensions"
 	"ks-agent/internal/fsx"
