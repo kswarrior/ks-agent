@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { createPortal } from 'react-dom'
+import * as api from '../api'
 import { getDatabaseSettings, getRetrySettings, moveDatabase, resetRetrySettings, updateRetrySettings } from '../api'
 import {
   createModel,
@@ -878,6 +879,66 @@ export function SettingsModal({
     setTab(next)
     setView('list')
     setError(null)
+  }
+
+  const [loginSettings, setLoginSettings] = useState<api.LoginSettings | null>(null)
+  const [loginBusy, setLoginBusy] = useState(false)
+
+  useEffect(() => {
+    let cancelled = false
+    void api
+      .getLoginSettings()
+      .then((settings) => {
+        if (!cancelled) setLoginSettings(settings)
+      })
+      .catch(() => {
+        if (!cancelled) setLoginSettings(null)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [])
+
+  const changeLoginEnabled = async (enabled: boolean) => {
+    setLoginBusy(true)
+    setError(null)
+    setSecurityNotice(null)
+    try {
+      const settings = await api.setLoginEnabled(enabled)
+      setLoginSettings(settings)
+      setSecurityNotice(
+        enabled
+          ? 'Login is on. New sessions must sign in with the server password; this browser stays signed in.'
+          : 'Login is off. KS Agent no longer requires a password.'
+      )
+    } catch (caught) {
+      if (caught instanceof api.LoginRequiredError && window.confirm('Login is now required. Reload and sign in with the server password?')) {
+        window.location.reload()
+      } else {
+        setError(caught instanceof Error ? caught.message : String(caught))
+      }
+    } finally {
+      setLoginBusy(false)
+    }
+  }
+
+  const signOut = async () => {
+    setLoginBusy(true)
+    setError(null)
+    setSecurityNotice(null)
+    try {
+      await api.logout()
+      setLoginSettings((current) => (current ? { ...current, effectiveEnabled: false } : current))
+      setSecurityNotice('Signed out. Reload and sign in with the password to continue.')
+    } catch (caught) {
+      if (caught instanceof api.LoginRequiredError) {
+        setSecurityNotice('Signed out. Reload and sign in with the password to continue.')
+      } else {
+        setError(caught instanceof Error ? caught.message : String(caught))
+      }
+    } finally {
+      setLoginBusy(false)
+    }
   }
 
   const changeSecurityStorage = async (enabled: boolean) => {
@@ -2401,8 +2462,8 @@ export function SettingsModal({
           <input
             type="checkbox"
             checked={loginSettings?.enabled ?? false}
-            onChange={(event) => void changeLoginEnabled(event.target.checked)}
-            disabled={loginBusy || loginSettings === null || (loginSettings?.passwordSet === false && !event.target.checked)}
+            onChange={(event) => void changeLoginEnabled((event.target as HTMLInputElement).checked)}
+            disabled={loginBusy || loginSettings === null || (loginSettings.passwordSet === false && !loginSettings.enabled)}
             aria-label="Login"
           />
           <span className="switch-track" aria-hidden="true" />
