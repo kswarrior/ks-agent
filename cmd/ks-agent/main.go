@@ -318,24 +318,37 @@ func portListenerPID(port string) int {
 			}
 		}
 	}
-	for _, entry := range entries {
-		data, err := os.ReadFile(filepath.Join("/proc", entry.Name(), "net", "tcp"))
-		if err != nil {
-			continue
+	wantPort, convErr := strconv.Atoi(port)
+	if convErr != nil {
+		return 0
+	}
+	// The listener may bind v4 or v6; /proc/net/tcp{,6} use hex ports.
+	for _, table := range []string{"tcp", "tcp6"} {
+		entries64, dirErr := os.ReadDir("/proc")
+		if dirErr != nil {
+			break
 		}
-		for _, line := range strings.Split(string(data), "\n") {
-			fields := strings.Fields(line)
-			if len(fields) < 10 {
+		_ = entries64
+		for _, entry := range entries {
+			data, err := os.ReadFile(filepath.Join("/proc", entry.Name(), "net", table))
+			if err != nil {
 				continue
 			}
-			local := fields[1]
-			lport := local[strings.LastIndex(local, ":")+1:]
-			if lport != port || fields[3] != "0A" {
-				continue
-			}
-			if inodes[fields[9]] {
-				if pid, err := strconv.Atoi(entry.Name()); err == nil {
-					return pid
+			for _, line := range strings.Split(string(data), "\n") {
+				fields := strings.Fields(line)
+				if len(fields) < 10 {
+					continue
+				}
+				local := fields[1]
+				hexPort := local[strings.LastIndex(local, ":")+1:]
+				n, parseErr := strconv.ParseInt(hexPort, 16, 32)
+				if parseErr != nil || int(n) != wantPort || fields[3] != "0A" {
+					continue
+				}
+				if inodes[fields[9]] {
+					if pid, pidErr := strconv.Atoi(entry.Name()); pidErr == nil {
+						return pid
+					}
 				}
 			}
 		}
