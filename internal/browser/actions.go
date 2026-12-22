@@ -1720,6 +1720,8 @@ if (!el && spec.text) {
     return label.includes(needle) || (parent && __ks.clean(parent.innerText).toLowerCase().includes(needle));
   }) || null;
 }
+const locatorGiven = !!(spec.selector || spec.label || spec.name || spec.text);
+if (!el && locatorGiven) throw new Error('No file input matched the provided locator; refusing to upload to an unrelated input');
 if (!el) el = inputs.find((input) => !input.disabled) || inputs[0] || null;
 if (!el) throw new Error('No file input found on the page');
 return el;
@@ -1789,9 +1791,12 @@ return el;
 		names = append(names, filepath.Base(path))
 	}
 	brief := m.safeBrief(ctx, t)
+	partial := verify.Count != len(absPaths)
 	return map[string]any{
-		"uploaded":      verify.Count > 0,
+		"uploaded":      verify.Count > 0 && !partial,
+		"partial":       partial,
 		"count":         verify.Count,
+		"expectedCount": len(absPaths),
 		"files":         names,
 		"inputMultiple": verify.Multiple,
 		"accept":        verify.Accept,
@@ -1818,7 +1823,10 @@ func sanitizeFilename(name string) string {
 
 func (m *Manager) resolveDownloadDest(ctx context.Context, args map[string]any, opts ToolOptions, urlPath string) (dir string, finalPath string, err error) {
 	rawPath := strings.TrimSpace(argString(args, "path"))
-	rawFilename := sanitizeFilename(argString(args, "filename"))
+	rawFilename := ""
+	if argString(args, "filename") != "" {
+		rawFilename = sanitizeFilename(argString(args, "filename"))
+	}
 	root := strings.TrimSpace(opts.ProjectRoot)
 	approved := []string{}
 	if root != "" {

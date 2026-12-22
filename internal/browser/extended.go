@@ -217,15 +217,22 @@ func (m *Manager) toolScrollToElement(ctx context.Context, args map[string]any, 
 		return nil, errors.New("provide selector, text, role/name, label, placeholder, name, or x/y coordinates")
 	}
 	align := firstNonEmpty(argString(args, "align"), "center")
+	switch align {
+	case "start", "center", "end", "nearest":
+	default:
+		return nil, fmt.Errorf("invalid align %q (use start, center, end or nearest)", align)
+	}
 	body := `
 const el = __ks.resolve(args.target);
 const before = el.getBoundingClientRect();
 el.scrollIntoView({block: args.align, inline: 'center'});
 const after = el.getBoundingClientRect();
 const meta = __ks.meta(el);
+const inView = after.top >= -1 && after.left >= -1 && after.bottom <= window.innerHeight + 8 && after.right <= window.innerWidth + 8;
 return {
   element: meta,
   rect: {x: Math.round(after.x), y: Math.round(after.y), width: Math.round(after.width), height: Math.round(after.height)},
+  inView,
   scrolled: Math.abs(before.top - after.top) > 1 || Math.abs(before.left - after.left) > 1,
   scrollX: Math.round(window.scrollX || 0),
   scrollY: Math.round(window.scrollY || 0)
@@ -239,7 +246,12 @@ return {
 	for k, v := range m.scrollMetrics(ctx, t) {
 		out[k] = v
 	}
-	out["scrolledTo"] = true
+	if inView, _ := out["inView"].(bool); inView {
+		out["scrolledTo"] = true
+	} else {
+		out["scrolledTo"] = false
+		out["message"] = "element was scrolled toward view but is not fully inside the viewport (nested scroller or fixed positioning)"
+	}
 	return out, nil
 }
 
@@ -291,7 +303,7 @@ return {valueLength: after && after.hasValue ? String(el.value || (el.isContentE
 	if err := m.evalScript(ctx, t, map[string]any{"target": spec}, body, &out); err != nil {
 		return nil, err
 	}
-	out["cleared"] = true
+	out["cleared"] = toFloat(out["valueLength"]) == 0
 	out["field"] = redactFieldMeta(info.Meta)
 	out["url"] = m.mustCurrentURL(ctx, t)
 	if sensitive, _ := out["sensitive"].(bool); sensitive || fieldIsSensitive(info) {
@@ -320,14 +332,15 @@ func (m *Manager) toolFocus(ctx context.Context, args map[string]any, _ ToolOpti
 	body := `
 const el = __ks.resolve(args.target);
 el.focus();
-el.dispatchEvent(new FocusEvent('focus', {bubbles: false}));
-el.dispatchEvent(new FocusEvent('focusin', {bubbles: true}));
 const active = document.activeElement;
 return {focused: active === el, activeTag: active ? active.tagName.toLowerCase() : '', activeSelector: active ? __ks.selector(active) : ''};
 `
 	var out map[string]any
 	if err := m.evalScript(ctx, t, map[string]any{"target": spec}, body, &out); err != nil {
 		return nil, err
+	}
+	if focused, _ := out["focused"].(bool); !focused {
+		return nil, errors.New("element did not receive focus (it may not be focusable)")
 	}
 	out["element"] = info.Meta
 	out["url"] = m.mustCurrentURL(ctx, t)
@@ -353,8 +366,6 @@ func (m *Manager) toolBlur(ctx context.Context, args map[string]any, _ ToolOptio
 	body := `
 const el = __ks.resolve(args.target);
 el.blur();
-el.dispatchEvent(new FocusEvent('blur', {bubbles: false}));
-el.dispatchEvent(new FocusEvent('focusout', {bubbles: true}));
 const active = document.activeElement;
 return {blurred: active !== el, activeTag: active ? active.tagName.toLowerCase() : '', activeSelector: active ? __ks.selector(active) : ''};
 `
@@ -372,8 +383,22 @@ return {blurred: active !== el, activeTag: active ? active.tagName.toLowerCase()
 // ---------------------------------------------------------------------------
 
 type axValue struct {
-	Value string `json:"value"`
+	// CDP AXValue.value is `any`: numbers for spinbutton/slider/meter,
+	// booleans for toggles. Typing it as string failed the whole decode
+	// on any page containing such a node.
+	Value any    `json:"value"`
 	Type  string `json:"type"`
+}
+
+func axString(v axValue) string {
+	switch typed := v.Value.(type) {
+	case string:
+		return typed
+	case nil:
+		return ""
+	default:
+		return fmt.Sprint(typed)
+	}
 }
 
 type axNode struct {
@@ -420,23 +445,24 @@ func (m *Manager) toolAccessibilityTree(ctx context.Context, args map[string]any
 		if node.Ignored && !includeIgnored {
 			continue
 		}
-		role := node.Role.Value
+		role := axString(node.Role)
 		entry := map[string]any{
 			"nodeId":   node.NodeID,
+			"parentId": node.ParentID,
 			"role":     role,
-			"name":     redactSecrets(node.Name.Value),
+			"name":     redactSecrets(axString(node.Name)),
 			"ignored":  node.Ignored,
 			"childIds": node.ChildIDs,
 		}
 		if desc := axText(node.Description); desc != "" {
 			entry["description"] = redactSecrets(truncateText(desc, 300))
 		}
-		if node.Value.Value != "" {
+		if valueText := axString(node.Value); valueText != "" {
 			if sensitiveRoles[role] {
 				entry["value"] = redactedMarker
 				entry["valueRedacted"] = true
 			} else {
-				entry["value"] = redactSecrets(truncateText(node.Value.Value, 300))
+				entry["value"] = redactSecrets(truncateText(valueText, 300))
 			}
 		}
 		nodes = append(nodes, entry)
@@ -482,7 +508,9 @@ if (args.selector) {
 } else if (args.role) {
   const role = String(args.role).toLowerCase();
   const needle = __ks.clean(args.name || '').toLowerCase();
-  list = Array.from(document.querySelectorAll('[role="' + role + '"],' + role)).filter(__ks.visible);
+  list = Array.from(document.querySelectorAll('a[href],button,input,select,textarea,h1,h2,h3,h4,h5,h6,img,nav,main,header,footer,form,table,ul,ol,li,[role],[tabindex]'))
+    .filter(__ks.visible)
+    .filter((item) => __ks.roleOf(item) === role);
   if (needle) list = list.filter((el) => __ks.clean(__ks.textOf(el) + ' ' + (el.getAttribute('aria-label') || '')).toLowerCase().includes(needle));
 } else {
   throw new Error('Provide selector, text, or role (and optional name)');

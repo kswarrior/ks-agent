@@ -146,7 +146,9 @@ const __ks = (() => {
     } else if (args.role) {
       const role = String(args.role).toLowerCase();
       const name = clean(args.name || args.text || '').toLowerCase();
-      let matches = Array.from(document.querySelectorAll('[role="' + role + '"],' + role)).filter(visible);
+      let matches = Array.from(document.querySelectorAll('a[href],button,input,select,textarea,h1,h2,h3,h4,h5,h6,img,nav,main,header,footer,form,table,ul,ol,li,[role],[tabindex]'))
+        .filter(visible)
+        .filter((item) => roleOf(item) === role);
       if (name) {
         matches = matches.filter((item) => {
           const value = clean(textOf(item) + ' ' + (item.getAttribute('aria-label') || '') + ' ' + (item.getAttribute('title') || '')).toLowerCase();
@@ -381,6 +383,41 @@ const __ks = (() => {
     if (typeof selectorOrSpec === 'string') return resolve({ selector: selectorOrSpec });
     return resolve(selectorOrSpec || {});
   };
-  return { clean, esc, attrEsc, visible, selector, isInteractive, textOf, fieldLabel, resolve, resolveField, rectOf, fieldInfo, formMeta, meta, setNativeValue, setChecked, setSelect, fillField };
+  const roleOf = (el) => {
+    if (!el || el.nodeType !== 1) return '';
+    const explicit = (el.getAttribute('role') || '').trim().toLowerCase();
+    if (explicit) return explicit.split(/\s+/)[0];
+    const tag = el.tagName.toLowerCase();
+    const type = (el.getAttribute('type') || '').toLowerCase();
+    if (tag === 'a') return el.hasAttribute('href') ? 'link' : '';
+    if (tag === 'button') return 'button';
+    if (tag === 'input') {
+      if (type === 'checkbox') return 'checkbox';
+      if (type === 'radio') return 'radio';
+      if (type === 'search') return 'searchbox';
+      if (type === 'range') return 'slider';
+      if (type === 'number') return 'spinbutton';
+      if (type === 'button' || type === 'submit' || type === 'reset' || type === 'image') return 'button';
+      if (type === 'hidden') return '';
+      return 'textbox';
+    }
+    if (tag === 'textarea') return 'textbox';
+    if (tag === 'select') return el.multiple ? 'listbox' : 'combobox';
+    if (/^h[1-6]$/.test(tag)) return 'heading';
+    if (tag === 'img') return el.hasAttribute('alt') ? 'img' : 'presentation';
+    if (tag === 'nav') return 'navigation';
+    if (tag === 'main') return 'main';
+    if (tag === 'header') return 'banner';
+    if (tag === 'footer') return 'contentinfo';
+    if (tag === 'form') return 'form';
+    if (tag === 'table') return 'table';
+    if (tag === 'ul' || tag === 'ol') return 'list';
+    if (tag === 'li') return 'listitem';
+    if (tag === 'progress') return 'progressbar';
+    if (tag === 'meter') return 'meter';
+    if (tag === 'label') return '';
+    return '';
+  };
+  return { clean, esc, attrEsc, visible, selector, isInteractive, textOf, fieldLabel, roleOf, resolve, resolveField, rectOf, fieldInfo, formMeta, meta, setNativeValue, setChecked, setSelect, fillField };
 })();
 `

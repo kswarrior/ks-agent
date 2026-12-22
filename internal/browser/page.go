@@ -100,16 +100,32 @@ func pathWithinRoot(path, root string) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	if resolved, err := filepath.EvalSymlinks(rootAbs); err == nil {
-		rootAbs = resolved
+	// Resolve symlinks on the deepest existing ancestor so a not-yet-created
+	// file under a symlinked directory inside the root cannot escape it.
+	resolveExisting := func(p string) string {
+		if resolved, err := filepath.EvalSymlinks(p); err == nil {
+			return resolved
+		}
+		suffix := []string{}
+		dir := p
+		for {
+			parent := filepath.Dir(dir)
+			if parent == dir {
+				return p
+			}
+			suffix = append([]string{filepath.Base(dir)}, suffix...)
+			if resolved, err := filepath.EvalSymlinks(parent); err == nil {
+				return filepath.Join(append([]string{resolved}, suffix...)...)
+			}
+			dir = parent
+		}
 	}
+	rootAbs = resolveExisting(rootAbs)
 	pathAbs, err := filepath.Abs(path)
 	if err != nil {
 		return false, err
 	}
-	if resolved, err := filepath.EvalSymlinks(pathAbs); err == nil {
-		pathAbs = resolved
-	}
+	pathAbs = resolveExisting(pathAbs)
 	rel, err := filepath.Rel(rootAbs, pathAbs)
 	if err != nil {
 		return false, nil
