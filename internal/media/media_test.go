@@ -139,8 +139,64 @@ func TestHandleOpenImageEmitsMarkerAndAnalyzeHonorsVisionCapability(t *testing.T
 	if !called || !strings.Contains(analysis, "A small blue gradient.") {
 		t.Fatalf("vision analyze_image = %q called=%v", analysis, called)
 	}
-	if strings.Contains(analysis, MarkerPrefix) {
-		t.Fatalf("analysis output should not include display markers: %q", analysis)
+	// The analyzed image must also render inline in chat.
+	markers := testMarkers(t, analysis)
+	if len(markers) != 1 || markers[0].Type != "image" || markers[0].Path != "images/demo.png" {
+		t.Fatalf("analyze_image markers = %#v output=%q", markers, analysis)
+	}
+	if strings.Contains(StripMarkers(analysis), MarkerPrefix) {
+		t.Fatalf("StripMarkers left a marker in %q", StripMarkers(analysis))
+	}
+}
+
+func TestAnalyzeImageTiffCreatesInlinePreview(t *testing.T) {
+	root := t.TempDir()
+	dir := filepath.Join(root, "images")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	img := image.NewNRGBA(image.Rect(0, 0, 12, 8))
+	for y := 0; y < 8; y++ {
+		for x := 0; x < 12; x++ {
+			img.SetNRGBA(x, y, color.NRGBA{R: uint8(x * 10), G: 40, B: uint8(y * 20), A: 255})
+		}
+	}
+	file, err := os.Create(filepath.Join(dir, "scan.tiff"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := tiff.Encode(file, img, nil); err != nil {
+		file.Close()
+		t.Fatal(err)
+	}
+	if err := file.Close(); err != nil {
+		t.Fatal(err)
+	}
+	vision := VisionModel{
+		Name: "VisionModel", ModelID: "vision-model", Vision: true,
+		Caller: func(_ context.Context, _ string, _ []map[string]any) (string, error) {
+			return "A scanned gradient.", nil
+		},
+	}
+	analysis, err := Handle(context.Background(), root, "analyze_image", map[string]any{
+		"path": "images/scan.tiff", "prompt": "What is this?",
+	}, vision)
+	if err != nil {
+		t.Fatalf("vision analyze_image tiff: %v", err)
+	}
+	if !strings.Contains(analysis, "A scanned gradient.") {
+		t.Fatalf("analysis = %q", analysis)
+	}
+	markers := testMarkers(t, analysis)
+	if len(markers) != 1 || markers[0].Type != "image" || !strings.HasPrefix(markers[0].Path, ".ks-agent/media/preview-") {
+		t.Fatalf("tiff analyze_image markers = %#v output=%q", markers, analysis)
+	}
+	if info, err := os.Stat(filepath.Join(root, filepath.FromSlash(markers[0].Path))); err != nil || info.Size() == 0 {
+		t.Fatalf("tiff preview file missing: %v", err)
+	}
+	// The preview must be a browser-displayable image type.
+	if contentType, ok := ContentTypeForPath(markers[0].Path); !ok || !strings.HasPrefix(contentType, "image/") {
+		t.Fatalf("preview path not inline-displayable: %q (%v)", markers[0].Path, contentType)
 	}
 }
 
