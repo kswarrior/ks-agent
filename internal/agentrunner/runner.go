@@ -810,21 +810,7 @@ func (m *Manager) executeMediaTool(ctx context.Context, p toolParams) (any, erro
 		return model.ToolResult{OK: false, Output: "project path is unavailable"}, nil
 	}
 
-	run := m.GetByID(p.RunID)
-	provider := &model.Provider{BaseURL: p.Provider.BaseURL, APIKey: p.Provider.APIKey}
-	mdl := &model.ModelEntry{
-		ID: p.Model.ID, Name: p.Model.Name, ModelID: p.Model.ModelID,
-		ContextWindow: p.Model.ContextWindow, Vision: p.Model.Vision, Audio: p.Model.Audio,
-	}
-	if strings.TrimSpace(mdl.ModelID) == "" && run != nil && run.activeModel != nil {
-		copied := *run.activeModel
-		mdl = &copied
-	}
-	if strings.TrimSpace(provider.BaseURL) == "" && run != nil && run.activeProvider != nil {
-		copied := *run.activeProvider
-		provider = &copied
-	}
-
+	provider, mdl := m.toolModelFor(p)
 	vision := media.VisionModel{
 		Name:    mdl.Name,
 		ModelID: mdl.ModelID,
@@ -839,19 +825,8 @@ func (m *Manager) executeMediaTool(ctx context.Context, p toolParams) (any, erro
 		}
 	}
 
-	mediaCtx := ctx
-	if run != nil && run.Ctx != nil {
-		var cancel context.CancelFunc
-		mediaCtx, cancel = context.WithCancel(ctx)
-		defer cancel()
-		go func(runCtx, callCtx context.Context) {
-			select {
-			case <-runCtx.Done():
-				cancel()
-			case <-callCtx.Done():
-			}
-		}(run.Ctx, mediaCtx)
-	}
+	mediaCtx, cancel := m.runToolContext(ctx, p.RunID)
+	defer cancel()
 
 	output, handleErr := media.Handle(mediaCtx, root, p.Name, p.Args, vision)
 	if handleErr != nil {
