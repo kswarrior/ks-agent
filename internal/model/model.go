@@ -418,6 +418,17 @@ type ToolDef struct {
 	Function ToolFunction `json:"function"`
 }
 
+type ToolInfo struct {
+	Name        string `json:"name"`
+	Description string `json:"description"`
+	Category    string `json:"category"`
+}
+
+type ToolSettings struct {
+	Tools    []ToolInfo `json:"tools"`
+	Disabled []string   `json:"disabled"`
+}
+
 type ToolFunction struct {
 	Name        string         `json:"name"`
 	Description string         `json:"description"`
