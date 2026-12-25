@@ -37,7 +37,8 @@ import type {
   RunModeOptions,
   SkillDetail,
   SkillInfo,
-  SubagentRecord
+  SubagentRecord,
+  ToolSettings
 } from './types'
 
 export class LoginRequiredError extends Error {
@@ -457,6 +458,10 @@ export const resetRetrySettings = () =>
 export const getDatabaseSettings = () => req<DatabaseSettings>('/api/settings/database')
 export const moveDatabase = (directory: string) =>
   req<DatabaseSettings>('/api/settings/database', json('PUT', { directory }))
+
+export const getToolSettings = () => req<ToolSettings>('/api/settings/tools')
+export const setToolEnabled = (name: string, enabled: boolean) =>
+  req<ToolSettings>('/api/settings/tools', json('PUT', { name, enabled }))
 
 export const listExtensions = () => req<ExtensionInfo[]>('/api/extensions')
 export const reloadExtensions = () => req<ExtensionInfo[]>('/api/extensions/reload', { method: 'POST' })

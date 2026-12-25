@@ -4,8 +4,9 @@ import { getDatabaseSettings, getRetrySettings, moveDatabase, resetRetrySettings
 import type { DatabaseSettings, ModelEntry, ProviderPublic, RetrySettings } from '../types'
 import { Modal } from './Modal'
 import { ProvidersManager } from './ProvidersManager'
+import { ToolsSettings } from './ToolsSettings'
 
-type SettingsTab = 'providers' | 'retry' | 'database' | 'security'
+type SettingsTab = 'providers' | 'tools' | 'retry' | 'database' | 'security'
 const RETRY_STATUS_CODES = [408, 409, 425, 429]
 
 function parseStatusCodes(value: string): { codes: number[]; invalid: string[] } {
@@ -645,6 +646,14 @@ export function SettingsModal({
           Providers
         </button>
         <button
+          className={`settings-tab ${tab === 'tools' ? 'active' : ''}`}
+          onClick={() => openTab('tools')}
+          role="tab"
+          aria-selected={tab === 'tools'}
+        >
+          Tools
+        </button>
+        <button
           className={`settings-tab ${tab === 'retry' ? 'active' : ''}`}
           onClick={() => openTab('retry')}
           role="tab"
@@ -679,6 +688,8 @@ export function SettingsModal({
           browserProviderStorage={browserProviderStorage}
           onRefresh={onRefresh}
         />
+      ) : tab === 'tools' ? (
+        <ToolsSettings />
       ) : tab === 'retry' ? (
         retryPanel
       ) : tab === 'database' ? (

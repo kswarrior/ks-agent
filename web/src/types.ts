@@ -287,6 +287,17 @@ export interface DatabaseSettings {
   managedByEnv: boolean
 }
 
+export interface ToolInfo {
+  name: string
+  description: string
+  category: string
+}
+
+export interface ToolSettings {
+  tools: ToolInfo[]
+  disabled: string[]
+}
+
 export interface FailureInfo {
   message: string
   status?: number
