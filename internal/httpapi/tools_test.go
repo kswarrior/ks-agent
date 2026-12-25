@@ -10,7 +10,7 @@ func TestToolSettingsRoutes(t *testing.T) {
 
 	initial := decode[map[string]any](t, request(t, h, "GET", "/api/settings/tools", nil))
 	tools, ok := initial["tools"].([]any)
-	if !ok || len(tools) < 196 {
+	if !ok || len(tools) < 197 {
 		t.Fatalf("tools = %#v", initial["tools"])
 	}
 	if disabled, ok := initial["disabled"].([]any); !ok || len(disabled) != 0 {

@@ -2606,7 +2606,7 @@ mod tests {
             .filter_map(|entry| entry.get("name"))
             .filter_map(Value::as_str)
             .collect();
-        assert_eq!(names.len(), 196);
+        assert_eq!(names.len(), 197);
         assert!(names.contains(&"run_shell"));
         assert!(names.contains(&"delegate_task"));
         let shell = entries

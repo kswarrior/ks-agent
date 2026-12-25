@@ -213,6 +213,7 @@ var fallbackBuiltinToolNames = []string{
 	"browser_get_network_requests",
 	"browser_get_page_performance",
 	"browser_evaluate_readonly",
+	"list_chat_extensions",
 	"delegate_task",
 }
 
