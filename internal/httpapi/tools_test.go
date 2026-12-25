@@ -17,16 +17,27 @@ func TestToolSettingsRoutes(t *testing.T) {
 		t.Fatalf("disabled = %#v", initial["disabled"])
 	}
 
-	var sawShell bool
+	categories := map[string]string{}
 	for _, raw := range tools {
 		tool, _ := raw.(map[string]any)
-		if tool["name"] == "run_shell" {
-			sawShell = tool["category"] == "Shell"
-			break
-		}
+		name, _ := tool["name"].(string)
+		category, _ := tool["category"].(string)
+		categories[name] = category
 	}
-	if !sawShell {
-		t.Fatalf("expected run_shell in Shell category: %#v", tools)
+	for name, want := range map[string]string{
+		"read_file":            "Files",
+		"run_shell":            "Shell",
+		"git_status":           "Git",
+		"webfetch":             "Web & Research",
+		"list_chat_extensions": "Agent & Planning",
+		"delegate_task":        "Agent & Planning",
+		"preview_app":          "Preview & Android",
+		"open_image":           "Media",
+		"browser_launch":       "Browser",
+	} {
+		if categories[name] != want {
+			t.Fatalf("tool %q category = %q, want %q", name, categories[name], want)
+		}
 	}
 
 	rec := request(t, h, "PUT", "/api/settings/tools", map[string]any{"name": "run_shell", "enabled": false})
