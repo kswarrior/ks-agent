@@ -11,15 +11,15 @@ import (
 
 func TestResolvePreviewViewport(t *testing.T) {
 	cases := []struct {
-		name           string
-		device         string
-		width          int
-		height         int
-		scale          float64
-		mobile         *bool
-		wantName       string
-		want           Viewport
-		wantErr        string
+		name     string
+		device   string
+		width    int
+		height   int
+		scale    float64
+		mobile   *bool
+		wantName string
+		want     Viewport
+		wantErr  string
 	}{
 		{name: "phone preset", device: "phone", wantName: "phone", want: Viewport{Width: 390, Height: 844, DeviceScaleFactor: 1, Mobile: true}},
 		{name: "tablet preset", device: "tablet", wantName: "tablet", want: Viewport{Width: 768, Height: 1024, DeviceScaleFactor: 1, Mobile: true}},
