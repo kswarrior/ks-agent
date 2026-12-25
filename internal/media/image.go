@@ -372,6 +372,42 @@ func displayImageTool(root string, args map[string]any) (string, error) {
 	return WithMarkers(fmt.Sprintf("Displayed %s in chat (%dx%d, %s).", cleanRel, config.Width, config.Height, format), marker), nil
 }
 
+// encodePreviewImage scales img to fit maxW x maxH and encodes it as a
+// browser-displayable image. Images with transparency become PNG; everything
+// else becomes JPEG. It returns the file extension, the encoded bytes and the
+// scaled dimensions.
+func encodePreviewImage(img image.Image, maxW, maxH, quality int) (string, []byte, int, int, error) {
+	scaled := scaleToBounds(img, maxW, maxH)
+	width, height := scaled.Bounds().Dx(), scaled.Bounds().Dy()
+	var ext string
+	var encoded bytes.Buffer
+	if imageHasAlpha(scaled) {
+		ext = "png"
+		if err := png.Encode(&encoded, scaled); err != nil {
+			return "", nil, 0, 0, fmt.Errorf("cannot encode preview: %w", err)
+		}
+	} else {
+		ext = "jpg"
+		if err := jpeg.Encode(&encoded, scaled, &jpeg.Options{Quality: quality}); err != nil {
+			return "", nil, 0, 0, fmt.Errorf("cannot encode preview: %w", err)
+		}
+	}
+	return ext, encoded.Bytes(), width, height, nil
+}
+
+// saveEncodedPreview writes an encoded preview under the project media folder
+// and returns its project-relative path.
+func saveEncodedPreview(root, cleanRel, ext string, data []byte) (string, error) {
+	outFull, outRel, err := saveMediaFile(root, "preview", ext, cleanRel)
+	if err != nil {
+		return "", err
+	}
+	if err := os.WriteFile(outFull, data, 0o644); err != nil {
+		return "", fmt.Errorf("cannot write preview: %w", err)
+	}
+	return outRel, nil
+}
+
 func previewImageTool(root string, args map[string]any) (string, error) {
 	full, cleanRel, _, err := resolveProjectFile(root, stringArg(args, "path"))
 	if err != nil {
@@ -399,40 +435,60 @@ func previewImageTool(root string, args map[string]any) (string, error) {
 			note = " (first frame of animated GIF; use gif_preview for a contact sheet or gif_extract_frames for frames)"
 		}
 	}
-	scaled := scaleToBounds(img, maxWidth, maxHeight)
-	hasAlpha := imageHasAlpha(scaled)
-	var ext, mediaType string
-	var encoded bytes.Buffer
-	if hasAlpha {
-		ext, mediaType = "png", "image/png"
-		if err := png.Encode(&encoded, scaled); err != nil {
-			return "", fmt.Errorf("cannot encode preview: %w", err)
-		}
-	} else {
-		ext, mediaType = "jpg", "image/jpeg"
-		if err := jpeg.Encode(&encoded, scaled, &jpeg.Options{Quality: quality}); err != nil {
-			return "", fmt.Errorf("cannot encode preview: %w", err)
-		}
-	}
-	_ = mediaType
-	outFull, outRel, err := saveMediaFile(root, "preview", ext, cleanRel)
+	ext, encoded, width, height, err := encodePreviewImage(img, maxWidth, maxHeight, quality)
 	if err != nil {
 		return "", err
 	}
-	if err := os.WriteFile(outFull, encoded.Bytes(), 0o644); err != nil {
-		return "", fmt.Errorf("cannot write preview: %w", err)
+	outRel, err := saveEncodedPreview(root, cleanRel, ext, encoded)
+	if err != nil {
+		return "", err
 	}
 	marker := Marker{
 		Type:    "image",
 		Path:    outRel,
 		Alt:     "Preview of " + filepathBase(cleanRel),
-		Caption: fmt.Sprintf("Preview of %s (%dx%d)", cleanRel, scaled.Bounds().Dx(), scaled.Bounds().Dy()),
+		Caption: fmt.Sprintf("Preview of %s (%dx%d)", cleanRel, width, height),
 	}
 	text := fmt.Sprintf(
 		"Created image preview %s from %s.\nDimensions: %dx%d (source %dx%d)\nFile size: %s%s",
-		outRel, cleanRel, scaled.Bounds().Dx(), scaled.Bounds().Dy(), img.Bounds().Dx(), img.Bounds().Dy(), formatBytes(int64(encoded.Len())), note,
+		outRel, cleanRel, width, height, img.Bounds().Dx(), img.Bounds().Dy(), formatBytes(int64(len(encoded))), note,
 	)
 	return WithMarkers(text, marker), nil
+}
+
+// analysisImageMarker returns the inline chat marker for a successfully
+// analyzed image. Browser-displayable sources are referenced directly; other
+// formats (for example TIFF) get a generated PNG/JPEG preview under
+// .ks-agent/media so the analyzed image still renders inline in chat.
+func analysisImageMarker(root, cleanRel, format string, img image.Image, width, height int) (Marker, error) {
+	markerType := "image"
+	if format == "gif" {
+		markerType = "gif"
+	}
+	if contentType, ok := browserImageContentType(format); ok {
+		if servedType, servedOK := ContentTypeForPath(cleanRel); servedOK && servedType == contentType {
+			return Marker{
+				Type:    markerType,
+				Path:    cleanRel,
+				Alt:     filepathBase(cleanRel),
+				Caption: fmt.Sprintf("%dx%d · %s", width, height, format),
+			}, nil
+		}
+	}
+	ext, encoded, previewWidth, previewHeight, err := encodePreviewImage(img, 1600, 1600, 85)
+	if err != nil {
+		return Marker{}, err
+	}
+	outRel, err := saveEncodedPreview(root, cleanRel, ext, encoded)
+	if err != nil {
+		return Marker{}, err
+	}
+	return Marker{
+		Type:    "image",
+		Path:    outRel,
+		Alt:     "Preview of " + filepathBase(cleanRel),
+		Caption: fmt.Sprintf("Preview of %s (%dx%d · %s)", cleanRel, previewWidth, previewHeight, format),
+	}, nil
 }
 
 func imageHasAlpha(img image.Image) bool {
