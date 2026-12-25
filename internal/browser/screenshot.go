@@ -587,36 +587,10 @@ func (m *Manager) toolAnalyzeScreenshot(ctx context.Context, args map[string]any
 	if err != nil {
 		return nil, err
 	}
-	data, err := os.ReadFile(outcome.AbsPath)
-	if err != nil {
-		return nil, fmt.Errorf("read saved screenshot: %w", err)
-	}
-	dataURL, sentWidth, sentHeight, err := screenshotDataURL(data, outcome.Format, maxDim)
+	text, err := screenshotVisionAnalysis(ctx, outcome, targetLabel, prompt, detail, maxDim, opts.Vision)
 	if err != nil {
 		return nil, err
 	}
-	imageURL := map[string]any{"url": dataURL}
-	if detail != "" {
-		imageURL["detail"] = detail
-	}
-	system := "You are a precise multimodal vision analyst. Inspect the supplied browser screenshot carefully and answer only from what is actually visible. If something is unclear or unreadable, say so instead of guessing. Do not invent objects, text, people or details."
-	header := fmt.Sprintf("Browser screenshot (%s) of %q at %s\nSaved file: %s (%dx%d)\n\n%s", targetLabel, firstNonEmpty(outcome.Title, "untitled page"), outcome.URL, outcome.Path, sentWidth, sentHeight, prompt)
-	content := []map[string]any{
-		{"type": "text", "text": header},
-		{"type": "image_url", "image_url": imageURL},
-	}
-	analysisCtx, cancel := context.WithTimeout(ctx, 120*time.Second)
-	defer cancel()
-	analysis, err := opts.Vision.Caller(analysisCtx, system, content)
-	if err != nil {
-		return nil, fmt.Errorf("screenshot analysis failed with %s: %w", visionModelLabel(opts.Vision), err)
-	}
-	analysis = strings.TrimSpace(analysis)
-	if analysis == "" {
-		return nil, errors.New("vision model returned an empty analysis")
-	}
-	text := fmt.Sprintf("Screenshot analysis\nFile: %s\nPage: %s\nURL: %s\nModel: %s\n\n%s",
-		outcome.Path, firstNonEmpty(outcome.Title, "untitled page"), outcome.URL, visionModelLabel(opts.Vision), analysis)
 	if elementMeta != nil {
 		text = fmt.Sprintf("%s\nElement: %s", text, describeTarget(elementMeta))
 	}
@@ -631,4 +605,42 @@ func (m *Manager) toolAnalyzeScreenshot(ctx context.Context, args map[string]any
 		return media.WithMarkers(text, marker), nil
 	}
 	return text + "\n\nNote: the screenshot was saved outside the project, so it is not rendered inline.", nil
+}
+
+// screenshotVisionAnalysis sends a saved screenshot to the vision model and
+// returns the formatted analysis text (without the inline media marker).
+func screenshotVisionAnalysis(ctx context.Context, outcome *screenshotOutcome, targetLabel, prompt, detail string, maxDim int, vision media.VisionModel) (string, error) {
+	if err := requireVisionModel(vision); err != nil {
+		return "", err
+	}
+	data, err := os.ReadFile(outcome.AbsPath)
+	if err != nil {
+		return "", fmt.Errorf("read saved screenshot: %w", err)
+	}
+	dataURL, sentWidth, sentHeight, err := screenshotDataURL(data, outcome.Format, maxDim)
+	if err != nil {
+		return "", err
+	}
+	imageURL := map[string]any{"url": dataURL}
+	if detail != "" {
+		imageURL["detail"] = detail
+	}
+	system := "You are a precise multimodal vision analyst. Inspect the supplied browser screenshot carefully and answer only from what is actually visible. If something is unclear or unreadable, say so instead of guessing. Do not invent objects, text, people or details."
+	header := fmt.Sprintf("Browser screenshot (%s) of %q at %s\nSaved file: %s (%dx%d)\n\n%s", targetLabel, firstNonEmpty(outcome.Title, "untitled page"), outcome.URL, outcome.Path, sentWidth, sentHeight, prompt)
+	content := []map[string]any{
+		{"type": "text", "text": header},
+		{"type": "image_url", "image_url": imageURL},
+	}
+	analysisCtx, cancel := context.WithTimeout(ctx, 120*time.Second)
+	defer cancel()
+	analysis, err := vision.Caller(analysisCtx, system, content)
+	if err != nil {
+		return "", fmt.Errorf("screenshot analysis failed with %s: %w", visionModelLabel(vision), err)
+	}
+	analysis = strings.TrimSpace(analysis)
+	if analysis == "" {
+		return "", errors.New("vision model returned an empty analysis")
+	}
+	return fmt.Sprintf("Screenshot analysis\nFile: %s\nPage: %s\nURL: %s\nModel: %s\n\n%s",
+		outcome.Path, firstNonEmpty(outcome.Title, "untitled page"), outcome.URL, visionModelLabel(vision), analysis), nil
 }
