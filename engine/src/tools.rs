@@ -2632,6 +2632,14 @@ mod tests {
             .get("description")
             .and_then(Value::as_str)
             .is_some_and(|text| !text.is_empty()));
+        let preview = entries
+            .iter()
+            .find(|entry| entry.get("name").and_then(Value::as_str) == Some("preview_app"))
+            .expect("preview_app catalog entry");
+        assert!(preview
+            .get("description")
+            .and_then(Value::as_str)
+            .is_some_and(|text| text.contains("screenshot")));
     }
 
     #[test]
