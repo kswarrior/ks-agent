@@ -175,6 +175,8 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("POST /api/settings/retry/reset", s.resetRetry)
 	s.mux.HandleFunc("GET /api/settings/database", s.getDatabase)
 	s.mux.HandleFunc("PUT /api/settings/database", s.putDatabase)
+	s.mux.HandleFunc("GET /api/settings/tools", s.getTools)
+	s.mux.HandleFunc("PUT /api/settings/tools", s.putTools)
 	s.mux.HandleFunc("GET /api/ui-state", s.listUIState)
 	s.mux.HandleFunc("PUT /api/ui-state", s.putUIState)
 

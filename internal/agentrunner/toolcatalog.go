@@ -7,7 +7,7 @@ import (
 	"strings"
 	"time"
 
-	"ks-agent/internal/engine"
+	"ks-agent/internal/mcp"
 	"ks-agent/internal/model"
 )
 
@@ -322,6 +322,12 @@ func (m *Manager) disabledToolSet() map[string]bool {
 
 // SetDisabledToolNames stores the globally disabled tool names.
 func (m *Manager) SetDisabledToolNames(names []string) ([]string, error) {
+	m.toolSettingsMu.Lock()
+	defer m.toolSettingsMu.Unlock()
+	return m.setDisabledToolNamesLocked(names)
+}
+
+func (m *Manager) setDisabledToolNamesLocked(names []string) ([]string, error) {
 	normalized := normalizeToolNames(names)
 	data, err := json.Marshal(normalized)
 	if err != nil {
@@ -335,6 +341,8 @@ func (m *Manager) SetDisabledToolNames(names []string) ([]string, error) {
 
 // SetDisabledToolEnabled toggles one tool in the global disabled list.
 func (m *Manager) SetDisabledToolEnabled(name string, enabled bool) ([]string, error) {
+	m.toolSettingsMu.Lock()
+	defer m.toolSettingsMu.Unlock()
 	current := m.DisabledToolNames()
 	if enabled {
 		filtered := make([]string, 0, len(current))
@@ -343,9 +351,9 @@ func (m *Manager) SetDisabledToolEnabled(name string, enabled bool) ([]string, e
 				filtered = append(filtered, entry)
 			}
 		}
-		return m.SetDisabledToolNames(filtered)
+		return m.setDisabledToolNamesLocked(filtered)
 	}
-	return m.SetDisabledToolNames(append(current, name))
+	return m.setDisabledToolNamesLocked(append(current, name))
 }
 
 type engineToolCatalog struct {
@@ -395,7 +403,7 @@ func (m *Manager) ListTools(ctx context.Context) []model.ToolInfo {
 	if m.mcp != nil {
 		for _, server := range m.mcp.List() {
 			for _, tool := range server.Tools {
-				name := mcpToolName(server.Name, tool.Name)
+				name := mcp.ToolName(server.Name, tool.Name)
 				description := strings.TrimSpace(tool.Description)
 				if description != "" {
 					description = "[mcp:" + server.Name + "] " + description
@@ -427,25 +435,10 @@ func (m *Manager) ListTools(ctx context.Context) []model.ToolInfo {
 	return out
 }
 
-func mcpToolName(server, tool string) string {
-	// Mirrors mcp.ToolName without importing the mcp package name mapping.
-	return engineToolName(server, tool)
-}
-
-func engineToolName(server, tool string) string {
-	return "mcp_" + sanitizeToolSegment(server) + "_" + sanitizeToolSegment(tool)
-}
-
-func sanitizeToolSegment(value string) string {
-	var b strings.Builder
-	for _, r := range value {
-		if (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') || r == '_' || r == '-' {
-			b.WriteRune(r)
-		} else {
-			b.WriteByte('_')
-		}
+// ToolSettings returns the full tool catalog together with globally disabled names.
+func (m *Manager) ToolSettings(ctx context.Context) model.ToolSettings {
+	return model.ToolSettings{
+		Tools:    m.ListTools(ctx),
+		Disabled: m.DisabledToolNames(),
 	}
-	return b.String()
 }
-
-var _ = engine.Client{}

@@ -118,6 +118,8 @@ type Manager struct {
 
 	subagentMu sync.Mutex
 	subagents  map[string]*model.SubagentRecord
+
+	toolSettingsMu sync.Mutex
 }
 
 func New(cfg *config.Config, st *store.Store, sk *skills.Registry, mc *mcp.Manager, ls *lsp.Manager, pv *preview.Manager, and *android.Manager, kn *knowledge.Service, ext *extensions.Host) *Manager {
@@ -539,7 +541,8 @@ func (m *Manager) Start(opts StartOptions) (*model.Chat, error) {
 		"maxHistoryMessages": envInt("KS_MAX_HISTORY_MESSAGES", 120),
 		"system":             system, "messages": messages, "summary": summary,
 		"mcpTools": mcpTools, "disabled": disabledSets,
-		"agentMode": mode, "testFailurePolicy": testPolicy, "previewMismatchPolicy": previewPolicy,
+		"disabledTools": m.disabledToolSet(),
+		"agentMode":     mode, "testFailurePolicy": testPolicy, "previewMismatchPolicy": previewPolicy,
 		"subagentModels": subagentParams, "subagentMaxSteps": subagentMaxSteps,
 		"subagentMaxParallel": subagentMaxParallel,
 	}
