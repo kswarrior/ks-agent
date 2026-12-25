@@ -9,7 +9,7 @@ type OnboardingStep = 'welcome' | 'setup'
 const FEATURES = [
   {
     title: 'Your code stays local',
-    body: 'Projects, files, terminals and agent runs live on your machine. Only model requests go to the provider you choose.',
+    body: 'Projects, files, terminals and agent runs stay on your machine.',
     icon: (
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
         <rect x="4" y="10" width="16" height="10" rx="2" />
@@ -19,7 +19,7 @@ const FEATURES = [
   },
   {
     title: 'Bring any model',
-    body: 'Connect OpenAI, Gemini, DeepSeek, OpenRouter, Ollama or any OpenAI-compatible endpoint and pick its models.',
+    body: 'OpenAI, Gemini, DeepSeek, Ollama or any OpenAI-compatible endpoint.',
     icon: (
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
         <path d="M12 3v4M12 17v4M3 12h4M17 12h4M5.6 5.6l2.8 2.8M15.6 15.6l2.8 2.8M18.4 5.6l-2.8 2.8M8.4 15.6l-2.8 2.8" />
@@ -29,7 +29,7 @@ const FEATURES = [
   },
   {
     title: 'Real dev tools',
-    body: 'Chat with an agent that reads and edits files, runs commands, checks git, uses MCP tools, skills and language servers.',
+    body: 'Edits files, runs commands, checks git, uses tools and previews apps.',
     icon: (
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
         <path d="m8 9-3 3 3 3M16 9l3 3-3 3M13.5 6l-3 12" />
@@ -38,7 +38,7 @@ const FEATURES = [
   },
   {
     title: 'Built for projects',
-    body: 'Keep chats, summaries, previews and Android runs organized per project so every task stays in context.',
+    body: 'Chats, summaries and previews stay organized per project.',
     icon: (
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
         <path d="M3.5 7.5A2 2 0 0 1 5.5 5.5h4l2 2h7a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2Z" />

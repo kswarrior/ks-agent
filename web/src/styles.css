@@ -9512,21 +9512,59 @@ code {
   }
 
   .onboarding-welcome-main {
-    padding: 24px 16px 20px;
-    gap: 22px;
-    justify-content: flex-start;
+    padding: 20px 16px 16px;
+    gap: 18px;
+  }
+
+  .onboarding-hero {
+    gap: 9px;
+  }
+
+  .onboarding-hero h1 {
+    font-size: 28px;
+  }
+
+  .onboarding-hero p {
+    font-size: 13px;
+    line-height: 1.55;
   }
 
   .onboarding-features {
-    grid-template-columns: 1fr;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
   }
 
   .onboarding-feature {
-    padding: 13px;
+    flex-direction: column;
+    gap: 8px;
+    padding: 10px;
+    border-radius: 12px;
+  }
+
+  .onboarding-feature-icon {
+    flex-basis: 30px;
+    width: 30px;
+    height: 30px;
+    border-radius: 8px;
+  }
+
+  .onboarding-feature-icon svg {
+    width: 16px;
+    height: 16px;
+  }
+
+  .onboarding-feature strong {
+    margin-bottom: 2px;
+    font-size: 12.5px;
+  }
+
+  .onboarding-feature p {
+    font-size: 11.5px;
+    line-height: 1.45;
   }
 
   .onboarding-welcome-foot {
-    padding: 10px 16px calc(20px + env(safe-area-inset-bottom));
+    padding: 10px 16px calc(18px + env(safe-area-inset-bottom));
     text-align: center;
   }
 
@@ -9552,5 +9590,11 @@ code {
 
   .onboarding-finish-btn {
     width: 100%;
+  }
+}
+
+@media (max-width: 350px) {
+  .onboarding-features {
+    grid-template-columns: 1fr;
   }
 }
