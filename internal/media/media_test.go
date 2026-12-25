@@ -355,6 +355,59 @@ func TestGIFToolsPreviewExtractAndAnalyze(t *testing.T) {
 	if frameParts != 2 || !strings.Contains(analysis, "Frames analyzed: 2 of 3") || !strings.Contains(analysis, "moving pattern") {
 		t.Fatalf("analyze_gif parts=%d analysis=%q", frameParts, analysis)
 	}
+	// The analyzed GIF must also render inline in chat.
+	markers = testMarkers(t, analysis)
+	if len(markers) != 1 || markers[0].Type != "gif" || markers[0].Path != "anim/demo.gif" {
+		t.Fatalf("analyze_gif markers = %#v output=%q", markers, analysis)
+	}
+}
+
+func TestVideoAnalysisMarker(t *testing.T) {
+	root := t.TempDir()
+	frames := []image.Image{}
+	for index := 0; index < 3; index++ {
+		frame := image.NewNRGBA(image.Rect(0, 0, 16, 12))
+		for y := 0; y < 12; y++ {
+			for x := 0; x < 16; x++ {
+				frame.SetNRGBA(x, y, color.NRGBA{R: uint8(index * 80), G: uint8(x * 8), B: uint8(y * 8), A: 255})
+			}
+		}
+		frames = append(frames, frame)
+	}
+	timestamps := []float64{0, 0.5, 1}
+
+	// Browser-served containers point at the source video itself.
+	probe := &videoProbe{
+		Path: "videos/clip.mp4", Width: 16, Height: 12, Duration: 1.5,
+		Video: &ffprobeStream{CodecName: "h264"},
+	}
+	marker, err := videoAnalysisMarker(root, probe, frames, timestamps)
+	if err != nil {
+		t.Fatalf("videoAnalysisMarker mp4: %v", err)
+	}
+	if marker.Type != "video" || marker.Path != "videos/clip.mp4" || !strings.Contains(marker.Caption, "h264") {
+		t.Fatalf("mp4 marker = %#v", marker)
+	}
+	if _, err := os.Stat(filepath.Join(root, "videos", "clip.mp4")); !os.IsNotExist(err) {
+		t.Fatal("video marker must not write any files")
+	}
+
+	// Containers browsers cannot play get a generated contact sheet instead.
+	probe.Path = "videos/clip.avi"
+	marker, err = videoAnalysisMarker(root, probe, frames, timestamps)
+	if err != nil {
+		t.Fatalf("videoAnalysisMarker avi: %v", err)
+	}
+	if marker.Type != "image" || !strings.HasPrefix(marker.Path, ".ks-agent/media/preview-") {
+		t.Fatalf("avi marker = %#v", marker)
+	}
+	info, err := os.Stat(filepath.Join(root, filepath.FromSlash(marker.Path)))
+	if err != nil || info.Size() == 0 {
+		t.Fatalf("contact sheet missing: %v", err)
+	}
+	if contentType, ok := ContentTypeForPath(marker.Path); !ok || contentType != "image/png" {
+		t.Fatalf("contact sheet not inline-displayable: %q (%v)", marker.Path, contentType)
+	}
 }
 
 func TestOpenImageSkipsUnsupportedInlineFormat(t *testing.T) {
