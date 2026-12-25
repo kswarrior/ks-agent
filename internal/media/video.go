@@ -863,8 +863,61 @@ func videoAnalyzeTool(ctx context.Context, root string, args map[string]any, vis
 	if err != nil {
 		return "", fmt.Errorf("Video analysis failed with %s: %w", vision.label(), err)
 	}
-	return fmt.Sprintf(
+	text := fmt.Sprintf(
 		"Video analysis\nFile: %s\nFrames analyzed: %d\nModel: %s\n%s\n\n%s",
 		probe.Path, len(frames), vision.label(), audioNote, strings.TrimSpace(result),
-	), nil
+	)
+	// The analyzed video also renders inline in chat: browser-served containers
+	// are referenced directly; other containers get a contact sheet built from
+	// the frames already sampled for the analysis.
+	marker, markerErr := videoAnalysisMarker(root, probe, frames, timestamps)
+	if markerErr != nil {
+		return text + "\n\nInline display unavailable: " + markerErr.Error(), nil
+	}
+	return WithMarkers(text, marker), nil
+}
+
+// videoAnalysisMarker returns the inline chat marker for an analyzed video.
+// Browser-served containers point at the source file; other containers get a
+// contact sheet generated from the sampled analysis frames so the video still
+// has a visual in chat.
+func videoAnalysisMarker(root string, probe *videoProbe, frames []image.Image, timestamps []float64) (Marker, error) {
+	if contentType, ok := ContentTypeForPath(probe.Path); ok && strings.HasPrefix(contentType, "video/") {
+		codec := "video"
+		if probe.Video != nil {
+			codec = defaultString(probe.Video.CodecName, codec)
+		}
+		return Marker{
+			Type:    "video",
+			Path:    probe.Path,
+			Alt:     filepathBase(probe.Path),
+			Caption: fmt.Sprintf("%s · %dx%d · %s", formatDurationSeconds(probe.Duration), probe.Width, probe.Height, codec),
+		}, nil
+	}
+	if len(frames) == 0 {
+		return Marker{}, errors.New("no frames available for a video preview")
+	}
+	cells := make([]contactFrame, 0, len(frames))
+	for index, frame := range frames {
+		label := ""
+		if index < len(timestamps) {
+			label = formatTimestamp(timestamps[index])
+		}
+		cells = append(cells, contactFrame{Image: frame, Label: label})
+	}
+	sheet := buildContactSheet(cells, 0, 256)
+	var encoded bytes.Buffer
+	if err := png.Encode(&encoded, sheet); err != nil {
+		return Marker{}, fmt.Errorf("cannot encode video preview: %w", err)
+	}
+	outRel, err := saveEncodedPreview(root, probe.Path, "png", encoded.Bytes())
+	if err != nil {
+		return Marker{}, err
+	}
+	return Marker{
+		Type:    "image",
+		Path:    outRel,
+		Alt:     "Video preview of " + filepathBase(probe.Path),
+		Caption: fmt.Sprintf("Video preview · %d sampled frames · %s", len(cells), formatDurationSeconds(probe.Duration)),
+	}, nil
 }
