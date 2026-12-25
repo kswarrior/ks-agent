@@ -1208,26 +1208,9 @@ func (m *Manager) previewScreenshotTool(ctx context.Context, project *model.Proj
 		}
 		return model.ToolResult{OK: false, Output: fmt.Sprintf("preview is not running (status: %s%s). Start it first with preview_app action=start, then retry the screenshot.", state, detail)}, nil
 	}
-	base := ""
-	if status.URL != nil {
-		base = strings.TrimSpace(*status.URL)
-	}
-	if base == "" && status.Port > 0 {
-		base = fmt.Sprintf("http://localhost:%d/", status.Port)
-	}
-	if base == "" {
-		return model.ToolResult{OK: false, Output: "the preview URL is unavailable; restart the preview with preview_app action=start"}, nil
-	}
-	target := base
-	if raw := strings.TrimSpace(str(p.Args["url"])); raw != "" {
-		switch {
-		case strings.HasPrefix(raw, "http://"), strings.HasPrefix(raw, "https://"):
-			target = raw
-		case strings.HasPrefix(raw, "/"):
-			target = strings.TrimRight(base, "/") + raw
-		default:
-			target = strings.TrimRight(base, "/") + "/" + raw
-		}
+	target, err := previewCaptureTarget(status, str(p.Args["url"]))
+	if err != nil {
+		return model.ToolResult{OK: false, Output: err.Error()}, nil
 	}
 	capture := browser.PreviewCaptureOptions{
 		URL:       target,
@@ -1295,6 +1278,35 @@ func (m *Manager) previewScreenshotTool(ctx context.Context, project *model.Proj
 func (m *Manager) chatDisabledBrowser(chatID string) []string {
 	disabled, _ := m.store.ListChatDisabled(chatID)
 	return disabled["browser"]
+}
+
+// previewCaptureTarget resolves the URL a preview screenshot should capture.
+// The proxy URL reported by the preview manager wins; otherwise the dev
+// server port is used directly. A caller-supplied url may be an absolute
+// http(s) URL or a route relative to the preview base.
+func previewCaptureTarget(status model.PreviewStatus, rawURL string) (string, error) {
+	base := ""
+	if status.URL != nil {
+		base = strings.TrimSpace(*status.URL)
+	}
+	if base == "" && status.Port > 0 {
+		base = fmt.Sprintf("http://localhost:%d/", status.Port)
+	}
+	if base == "" {
+		return "", fmt.Errorf("the preview URL is unavailable; restart the preview with preview_app action=start")
+	}
+	raw := strings.TrimSpace(rawURL)
+	if raw == "" {
+		return base, nil
+	}
+	switch {
+	case strings.HasPrefix(raw, "http://"), strings.HasPrefix(raw, "https://"):
+		return raw, nil
+	case strings.HasPrefix(raw, "/"):
+		return strings.TrimRight(base, "/") + raw, nil
+	default:
+		return strings.TrimRight(base, "/") + "/" + raw, nil
+	}
 }
 
 // toolModelFor resolves the provider and model for a delegated tool call,
