@@ -322,6 +322,21 @@ export function describeTool(
       return { primary: argsString(args, 'url'), detail: '' }
     case 'preview_app': {
       const action = argsString(args, 'action') || 'start'
+      if (action === 'screenshot' || action === 'capture') {
+        const device = argsString(args, 'device') || 'desktop'
+        const width = args.width === undefined ? '' : String(args.width)
+        const height = args.height === undefined ? '' : String(args.height)
+        const size = device === 'custom' && width && height ? `${width}×${height}` : device
+        const detail = [
+          size,
+          argsString(args, 'url'),
+          args.full_page === true ? 'full page' : '',
+          args.analyze === true ? 'analyze' : ''
+        ]
+          .filter(Boolean)
+          .join(' · ')
+        return { primary: args.analyze === true ? 'Analyze preview' : 'Capture preview', detail }
+      }
       const port = args.port === undefined ? '' : String(args.port)
       return {
         primary: action === 'stop' ? 'Stop preview' : action === 'status' ? 'Preview status' : 'Start preview',

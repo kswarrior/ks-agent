@@ -70,7 +70,8 @@ function shouldOpenPreviewTool(name: string, argumentsText: string): boolean {
   try {
     const parsed = JSON.parse(argumentsText || '{}') as { action?: unknown }
     const action = typeof parsed.action === 'string' ? parsed.action : 'start'
-    return action !== 'status' && action !== 'stop'
+    // Screenshots render inline in chat; they should not pop the preview window.
+    return action !== 'status' && action !== 'stop' && action !== 'screenshot' && action !== 'capture'
   } catch {
     return true
   }
