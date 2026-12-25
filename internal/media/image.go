@@ -567,7 +567,14 @@ func analyzeImageTool(ctx context.Context, root string, args map[string]any, vis
 	if describe {
 		title = "Image description"
 	}
-	return fmt.Sprintf("%s\nFile: %s\nModel: %s\n\n%s", title, cleanRel, vision.label(), result), nil
+	text := fmt.Sprintf("%s\nFile: %s\nModel: %s\n\n%s", title, cleanRel, vision.label(), result)
+	// The analyzed image also renders inline in chat. Formats browsers cannot
+	// display (for example TIFF) get a generated preview instead.
+	marker, markerErr := analysisImageMarker(root, cleanRel, format, img, config.Width, config.Height)
+	if markerErr != nil {
+		return text + "\n\nInline display unavailable: " + markerErr.Error(), nil
+	}
+	return WithMarkers(text, marker), nil
 }
 
 func imageURLPart(dataURL, detail string) map[string]any {
