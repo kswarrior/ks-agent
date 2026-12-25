@@ -202,6 +202,9 @@ async fn main() {
                     let _ = engine.tx.send(message);
                 });
             }
+            "tools.list" => {
+                respond(Ok(json!({"tools": tools::catalog()})));
+            }
             "shutdown" => {
                 respond(Ok(json!({"ok": true})));
                 break;

@@ -6,7 +6,7 @@ use crate::Engine;
 use futures_util::StreamExt;
 use serde::Deserialize;
 use serde_json::{json, Value};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use tokio::sync::watch;
@@ -125,6 +125,8 @@ struct RunParams {
     preview_mismatch_policy: String,
     #[serde(default)]
     subagent_models: HashMap<String, SubagentModelConfig>,
+    #[serde(default)]
+    disabled_tools: HashSet<String>,
 }
 
 fn default_subagent_max_parallel() -> i64 {
@@ -436,11 +438,14 @@ pub async fn run(
     } else {
         tools::defs()
     };
-    if team_mode {
+    tool_defs.retain(|def| !tool_disabled(&params, tool_def_name(def)));
+    if team_mode && !tool_disabled(&params, "delegate_task") {
         tool_defs.push(tools::delegate_def());
     }
     if !delegate_mode {
-        tool_defs.extend(params.mcp_tools.clone());
+        let mut dynamic = params.mcp_tools.clone();
+        dynamic.retain(|def| !tool_disabled(&params, tool_def_name(def)));
+        tool_defs.extend(dynamic);
     }
 
     let mut messages = match prepare_context(
@@ -685,7 +690,10 @@ pub async fn run(
             if parallel_mode {
                 let delegate_calls: Vec<&ToolCall> = calls
                     .iter()
-                    .filter(|call| call.function.name == "delegate_task")
+                    .filter(|call| {
+                        call.function.name == "delegate_task"
+                            && !tool_disabled(&params, &call.function.name)
+                    })
                     .collect();
                 if delegate_calls.len() > 1 {
                     for call in &delegate_calls {
@@ -751,7 +759,12 @@ pub async fn run(
                 let (tool_result, duration_ms) = if let Some((result, duration)) = precomputed {
                     (result, duration)
                 } else {
-                    let tool_result = if call.function.name == "delegate_task" {
+                    let tool_result = if tool_disabled(&params, &call.function.name) {
+                        ToolResult::fail(format!(
+                            "Tool {} is disabled in Settings → Tools.",
+                            call.function.name
+                        ))
+                    } else if call.function.name == "delegate_task" {
                         if team_mode {
                             run_delegate(&engine, &params, &mut cancel, &args, &call.id).await
                         } else {
@@ -1042,6 +1055,10 @@ fn tool_def_name(def: &Value) -> &str {
         .unwrap_or("")
 }
 
+fn tool_disabled(params: &RunParams, name: &str) -> bool {
+    params.disabled_tools.contains(name)
+}
+
 fn role_allows_tool(role: &str, name: &str) -> bool {
     if name == "delegate_task" || name == "ask_question" {
         return false;
@@ -1250,7 +1267,10 @@ fn subagent_tool_defs(role: &str, params: &RunParams) -> Vec<Value> {
     let mut all = tools::defs();
     all.extend(params.mcp_tools.clone());
     all.into_iter()
-        .filter(|def| subagent_tool_allowed(role, params, tool_def_name(def)))
+        .filter(|def| {
+            let name = tool_def_name(def);
+            !tool_disabled(params, name) && subagent_tool_allowed(role, params, name)
+        })
         .collect()
 }
 
@@ -1929,7 +1949,12 @@ async fn run_delegate(
                 );
                 let tool_started = util::now_millis();
                 let call_args = tools::parse_arguments(&call.function.arguments);
-                let tool_result = if subagent_tool_allowed(&role, params, &call.function.name) {
+                let tool_result = if tool_disabled(params, &call.function.name) {
+                    ToolResult::fail(format!(
+                        "Tool {} is disabled in Settings → Tools.",
+                        call.function.name
+                    ))
+                } else if subagent_tool_allowed(&role, params, &call.function.name) {
                     tools::execute(engine, &tool_ctx, &call.function.name, &call_args, cancel).await
                 } else {
                     ToolResult::fail(format!(

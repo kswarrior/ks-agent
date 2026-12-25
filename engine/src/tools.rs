@@ -115,6 +115,23 @@ pub fn delegate_def() -> Value {
     )
 }
 
+pub fn catalog() -> Vec<Value> {
+    let mut defs = defs();
+    defs.push(delegate_def());
+    defs.into_iter()
+        .filter_map(|def| {
+            let function = def.get("function")?;
+            Some(json!({
+                "name": function.get("name")?.as_str()?,
+                "description": function
+                    .get("description")
+                    .and_then(Value::as_str)
+                    .unwrap_or("")
+            }))
+        })
+        .collect()
+}
+
 pub fn defs() -> Vec<Value> {
     let mut out = Vec::new();
     out.push(json!({"type":"function","function":{
@@ -694,7 +711,12 @@ pub fn defs() -> Vec<Value> {
     out.push(tool("browser_new_tab", "Alias of browser_tab_new: open a new tab, optionally at a URL.", json!({"url":{"type":"string","description":"Initial URL (default about:blank)."},"active":{"type":"boolean","description":"Make the new tab active (default true)."}}), &[]));
     out.push(tool("browser_close_tab", "Alias of browser_tab_close: close a tab by tab_id or 1-based index.", json!({"tab_id":{"type":"string","description":"Optional tab id; defaults to the active tab."},"index":{"type":"integer","description":"1-based tab index.","minimum":1}}), &[]));
     out.push(tool("browser_switch_tab", "Alias of browser_tab_switch: switch the active tab by tab_id or 1-based index.", json!({"tab_id":{"type":"string","description":"Optional tab id; defaults to the active tab."},"index":{"type":"integer","description":"1-based tab index.","minimum":1}}), &[]));
-    out.push(tool("browser_list_tabs", "Alias of browser_tabs: list all tabs with ids, indices, URLs and titles.", json!({}), &[]));
+    out.push(tool(
+        "browser_list_tabs",
+        "Alias of browser_tabs: list all tabs with ids, indices, URLs and titles.",
+        json!({}),
+        &[],
+    ));
     out.push(tool("browser_duplicate_tab", "Open a new tab containing the same URL as the current (or selected) tab.", json!({"tab_id":{"type":"string","description":"Optional tab id; defaults to the active tab."}}), &[]));
     out.push(tool("browser_new_window", "Alias of browser_window_new: open a new browser window containing a tab at an optional URL.", json!({"url":{"type":"string","description":"Initial URL (default about:blank)."},"active":{"type":"boolean","description":"Make the new window/tab active (default true)."}}), &[]));
     out.push(tool("browser_close_window", "Close all tabs belonging to the selected tab's browser window, keeping at least one tab open.", json!({"tab_id":{"type":"string","description":"Optional tab id; defaults to the active tab."},"index":{"type":"integer","description":"1-based tab index.","minimum":1}}), &[]));
@@ -710,7 +732,12 @@ pub fn defs() -> Vec<Value> {
     out.push(tool("browser_wait_for_element", "Wait for a selector to reach a state (visible/attached/hidden/detached).", json!({"selector":{"type":"string","description":"CSS selector to wait for."},"state":{"type":"string","enum":["visible","attached","hidden","detached"],"description":"Expected selector state (default visible)."},"timeout_ms":{"type":"integer","description":"Timeout in milliseconds."},"tab_id":{"type":"string","description":"Optional tab id; defaults to the active tab."}}), &[]));
     out.push(tool("browser_wait_for_text", "Wait for text to appear (or disappear) on the page.", json!({"text":{"type":"string","description":"Text that must appear on the page."},"text_gone":{"type":"string","description":"Text that must disappear from the page."},"timeout_ms":{"type":"integer","description":"Timeout in milliseconds."},"tab_id":{"type":"string","description":"Optional tab id; defaults to the active tab."}}), &[]));
     out.push(tool("browser_wait_for_navigation", "Wait until the page navigates to a new URL or a URL containing the given substring.", json!({"url_contains":{"type":"string","description":"Substring expected in the new URL; when omitted any URL change matches."},"timeout_ms":{"type":"integer","description":"Timeout in milliseconds."},"tab_id":{"type":"string","description":"Optional tab id; defaults to the active tab."}}), &[]));
-    out.push(tool("browser_wait_for_popup", "Wait for a new tab/popup to open.", json!({"timeout_ms":{"type":"integer","description":"Timeout in milliseconds."}}), &[]));
+    out.push(tool(
+        "browser_wait_for_popup",
+        "Wait for a new tab/popup to open.",
+        json!({"timeout_ms":{"type":"integer","description":"Timeout in milliseconds."}}),
+        &[],
+    ));
     out.push(tool("browser_accept_dialog", "Accept a pending JavaScript dialog, optionally supplying prompt text.", json!({"prompt_text":{"type":"string","description":"Text for a prompt dialog."},"text":{"type":"string","description":"Alias for prompt_text."},"tab_id":{"type":"string","description":"Optional tab id; defaults to the active tab."}}), &[]));
     out.push(tool("browser_dismiss_dialog", "Dismiss a pending JavaScript dialog.", json!({"tab_id":{"type":"string","description":"Optional tab id; defaults to the active tab."}}), &[]));
     out.push(tool("browser_get_console_logs", "Alias of browser_console: read console messages captured for the selected tab.", json!({"type":{"type":"string","description":"Console type filter such as error, warning, log."},"limit":{"type":"integer","description":"Maximum entries (1-500).","minimum":1,"maximum":500},"clear":{"type":"boolean","description":"Clear captured messages after reading."},"tab_id":{"type":"string","description":"Optional tab id; defaults to the active tab."}}), &[]));
