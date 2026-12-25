@@ -138,5 +138,3 @@ func requestWithCookie(t *testing.T, h http.Handler, method, path string, body a
 	h.ServeHTTP(rec, req)
 	return rec
 }
-
-
