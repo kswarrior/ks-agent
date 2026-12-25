@@ -110,6 +110,11 @@ authentication once it is on.
 Previews are proxied through the agent's own origin at
 `/preview/<projectId>/` (HTTP + HMR WebSockets), so a single exposed port is
 enough. `KS_PREVIEW_BIND` controls the optional direct proxy bind address.
+The running preview can also be captured into chat: `preview_app` with
+`action=screenshot` renders the app in a dedicated browser tab at a phone
+(390×844), tablet (768×1024), desktop (1440×900) or custom viewport, saves the
+shot under `.ks-agent/media`, shows it inline and can add a vision-model
+description with `analyze=true`.
 
 ## Features
 
@@ -123,7 +128,12 @@ enough. `KS_PREVIEW_BIND` controls the optional direct proxy bind address.
   saved per chat and applied only to covered messages)
 - Builtin tools: file read/write/edit/patch, directory tree, glob, grep, find,
   git (init/status/diff/log/branch/commit/push/pull), shell with path jail,
-  webfetch/websearch, plan/task updates, previews, skills, questions, MCP tools
+  webfetch/websearch, plan/task updates, previews (with inline device-viewport
+  screenshots), skills, questions, MCP tools
+- Media: project images, GIFs and videos open, preview and analyze inline in
+  chat; vision analysis (images, GIF frames, video frames + audio) renders the
+  analyzed media alongside the description, with automatic previews for
+  formats browsers cannot display
 - AI browser: native Chromium/Chrome control over CDP (no Node browser runtime
   and no search API keys) with persistent profiles, multi-tab/window support,
   Bing/DuckDuckGo search + pagination (Google available but often
