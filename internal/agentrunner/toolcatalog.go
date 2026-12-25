@@ -312,14 +312,6 @@ func (m *Manager) DisabledToolNames() []string {
 	return normalizeToolNames(names)
 }
 
-func (m *Manager) disabledToolSet() map[string]bool {
-	out := map[string]bool{}
-	for _, name := range m.DisabledToolNames() {
-		out[name] = true
-	}
-	return out
-}
-
 // SetDisabledToolNames stores the globally disabled tool names.
 func (m *Manager) SetDisabledToolNames(names []string) ([]string, error) {
 	m.toolSettingsMu.Lock()

@@ -541,7 +541,7 @@ func (m *Manager) Start(opts StartOptions) (*model.Chat, error) {
 		"maxHistoryMessages": envInt("KS_MAX_HISTORY_MESSAGES", 120),
 		"system":             system, "messages": messages, "summary": summary,
 		"mcpTools": mcpTools, "disabled": disabledSets,
-		"disabledTools": m.disabledToolSet(),
+		"disabledTools": m.DisabledToolNames(),
 		"agentMode":     mode, "testFailurePolicy": testPolicy, "previewMismatchPolicy": previewPolicy,
 		"subagentModels": subagentParams, "subagentMaxSteps": subagentMaxSteps,
 		"subagentMaxParallel": subagentMaxParallel,

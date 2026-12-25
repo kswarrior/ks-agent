@@ -58,7 +58,7 @@ export function ToolsSettings() {
   }, [visibleTools])
 
   const total = settings?.tools.length ?? 0
-  const enabledCount = total - disabledSet.size
+  const enabledCount = (settings?.tools ?? []).filter((tool) => !disabledSet.has(tool.name)).length
 
   const markSaved = () => {
     setSaved(true)

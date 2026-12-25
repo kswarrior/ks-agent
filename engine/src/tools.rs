@@ -2599,6 +2599,27 @@ mod tests {
     use super::*;
 
     #[test]
+    fn catalog_lists_builtin_and_delegate_tools() {
+        let entries = catalog();
+        let names: Vec<&str> = entries
+            .iter()
+            .filter_map(|entry| entry.get("name"))
+            .filter_map(Value::as_str)
+            .collect();
+        assert_eq!(names.len(), 196);
+        assert!(names.contains(&"run_shell"));
+        assert!(names.contains(&"delegate_task"));
+        let shell = entries
+            .iter()
+            .find(|entry| entry.get("name").and_then(Value::as_str) == Some("run_shell"))
+            .expect("run_shell catalog entry");
+        assert!(shell
+            .get("description")
+            .and_then(Value::as_str)
+            .is_some_and(|text| !text.is_empty()));
+    }
+
+    #[test]
     fn media_tools_are_exposed_and_delegated() {
         let defs = defs();
         let names: Vec<&str> = defs
