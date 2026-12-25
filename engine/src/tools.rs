@@ -255,10 +255,25 @@ pub fn defs() -> Vec<Value> {
     }), &["command"]));
     out.push(tool(
         "preview_app",
-        "Start, stop or inspect the project web app in the live preview window.",
+        "Start, stop, inspect or screenshot the project web app in the live preview window. action=screenshot captures the running preview in a dedicated browser tab at a phone (390x844), tablet (768x1024), desktop (1440x900) or custom viewport and renders it inline in chat (saved under .ks-agent/media); analyze=true additionally describes the capture with the current vision model. The preview must be running (action=start) before capturing.",
         json!({
-            "action":{"type":"string","enum":["start","stop","status"]},"command":{"type":"string"},
-            "port":{"type":"integer"},"cwd":{"type":"string"}
+            "action":{"type":"string","enum":["start","stop","status","screenshot"]},"command":{"type":"string"},
+            "port":{"type":"integer"},"cwd":{"type":"string"},
+            "device":{"type":"string","enum":["phone","tablet","desktop","custom"],"description":"Viewport preset for action=screenshot. Default desktop."},
+            "width":{"type":"integer","minimum":200,"maximum":3840,"description":"Viewport width override, or required for device=custom."},
+            "height":{"type":"integer","minimum":200,"maximum":2160,"description":"Viewport height override, or required for device=custom."},
+            "scale":{"type":"number","minimum":0.25,"maximum":4,"description":"Device scale factor. Default 1."},
+            "mobile":{"type":"boolean","description":"Touch/mobile emulation. Defaults to true for phone and tablet, false otherwise."},
+            "full_page":{"type":"boolean","description":"Capture the full scrollable page. Default false."},
+            "format":{"type":"string","enum":["png","jpeg"],"description":"Screenshot format. Default png."},
+            "quality":{"type":"integer","minimum":1,"maximum":100,"description":"JPEG quality. Default 85."},
+            "path":{"type":"string","description":"Output path (.png/.jpg) inside the project. Defaults to .ks-agent/media."},
+            "url":{"type":"string","description":"Route or absolute http(s) URL of the preview to capture. Defaults to the preview root."},
+            "timeout_ms":{"type":"integer","minimum":1000,"maximum":180000,"description":"Page load wait for action=screenshot. Default 60000."},
+            "analyze":{"type":"boolean","description":"Analyze the capture with the current vision model. Default false."},
+            "prompt":{"type":"string","description":"What to look for when analyze=true."},
+            "detail":{"type":"string","enum":["low","high","auto"],"description":"Vision detail level."},
+            "max_dim":{"type":"integer","minimum":256,"maximum":4096,"description":"Maximum dimension sent to the model when analyze=true. Default 1600."}
         }),
         &["action"],
     ));
