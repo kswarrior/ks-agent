@@ -770,7 +770,7 @@ func (m *Manager) executeTool(ctx context.Context, raw json.RawMessage) (any, er
 	case p.Name == "lsp_diagnostics":
 		return m.lsp.CallTool(p.Name, p.Args, p.ProjectPath, p.ProjectID, disabled["lsp"]), nil
 	case p.Name == "preview_app" || p.Name == "open_preview":
-		return m.previewTool(p, false)
+		return m.previewTool(ctx, p)
 	case p.Name == "android_preview":
 		return m.androidTool(ctx, p)
 	case browser.IsTool(p.Name):
@@ -1179,7 +1179,7 @@ func extensionState(projects []string, name, projectID string, disabled map[stri
 	return "enabled"
 }
 
-func (m *Manager) previewTool(p toolParams, stop bool) (any, error) {
+func (m *Manager) previewTool(ctx context.Context, p toolParams) (any, error) {
 	project, err := m.store.GetProject(p.ProjectID)
 	if err != nil {
 		return model.ToolResult{OK: false, Output: err.Error()}, nil
@@ -1196,6 +1196,8 @@ func (m *Manager) previewTool(p toolParams, stop bool) (any, error) {
 	case "stop":
 		m.preview.Stop(project.ID)
 		return model.ToolResult{OK: true, Output: "Preview stopped."}, nil
+	case "screenshot", "capture":
+		return m.previewScreenshotTool(ctx, project, p)
 	default:
 		opts := preview.StartOptions{Command: str(p.Args["command"]), Cwd: str(p.Args["cwd"])}
 		if v, ok := p.Args["port"].(float64); ok {
@@ -1214,6 +1216,219 @@ func (m *Manager) previewTool(p toolParams, stop bool) (any, error) {
 		}
 		return model.ToolResult{OK: true, Output: out}, nil
 	}
+}
+
+// previewScreenshotTool captures the running project preview at a phone,
+// tablet, desktop or custom viewport and renders the screenshot inline in
+// chat, optionally analyzing it with the current vision model.
+func (m *Manager) previewScreenshotTool(ctx context.Context, project *model.Project, p toolParams) (any, error) {
+	if m.browser == nil {
+		return model.ToolResult{OK: false, Output: "Browser tools are not available in this server."}, nil
+	}
+	if browserDisabled := setOf(m.chatDisabledBrowser(p.ChatID)); browserDisabled["browser"] || browserDisabled["*"] {
+		return model.ToolResult{OK: false, Output: "Browser tools are disabled for this chat, and preview screenshots need the bundled Chromium. The user can re-enable browser tools in the chat extensions panel."}, nil
+	}
+	root := strings.TrimSpace(project.Path)
+	if root == "" {
+		root = strings.TrimSpace(p.ProjectPath)
+	}
+	if root == "" {
+		return model.ToolResult{OK: false, Output: "project path is unavailable"}, nil
+	}
+	status := m.preview.Status(project.ID, project.Path)
+	if status.Status == "starting" {
+		deadline := time.Now().Add(30 * time.Second)
+		for status.Status == "starting" && time.Now().Before(deadline) {
+			select {
+			case <-ctx.Done():
+				return model.ToolResult{OK: false, Output: ctx.Err().Error()}, nil
+			case <-time.After(400 * time.Millisecond):
+			}
+			status = m.preview.Status(project.ID, project.Path)
+		}
+	}
+	if status.Status != "running" {
+		state := status.Status
+		if state == "" {
+			state = "stopped"
+		}
+		detail := ""
+		if status.Error != nil && strings.TrimSpace(*status.Error) != "" {
+			detail = ": " + *status.Error
+		}
+		return model.ToolResult{OK: false, Output: fmt.Sprintf("preview is not running (status: %s%s). Start it first with preview_app action=start, then retry the screenshot.", state, detail)}, nil
+	}
+	base := ""
+	if status.URL != nil {
+		base = strings.TrimSpace(*status.URL)
+	}
+	if base == "" && status.Port > 0 {
+		base = fmt.Sprintf("http://localhost:%d/", status.Port)
+	}
+	if base == "" {
+		return model.ToolResult{OK: false, Output: "the preview URL is unavailable; restart the preview with preview_app action=start"}, nil
+	}
+	target := base
+	if raw := strings.TrimSpace(str(p.Args["url"])); raw != "" {
+		switch {
+		case strings.HasPrefix(raw, "http://"), strings.HasPrefix(raw, "https://"):
+			target = raw
+		case strings.HasPrefix(raw, "/"):
+			target = strings.TrimRight(base, "/") + raw
+		default:
+			target = strings.TrimRight(base, "/") + "/" + raw
+		}
+	}
+	capture := browser.PreviewCaptureOptions{
+		URL:       target,
+		Device:    str(p.Args["device"]),
+		Width:     argInt(p.Args, "width"),
+		Height:    argInt(p.Args, "height"),
+		Scale:     argFloat(p.Args, "scale"),
+		FullPage:  argBool(p.Args, "full_page") || argBool(p.Args, "fullpage"),
+		Format:    str(p.Args["format"]),
+		Quality:   argInt(p.Args, "quality"),
+		Path:      firstNonEmptyStr(str(p.Args["path"]), str(p.Args["filename"])),
+		TimeoutMS: argInt(p.Args, "timeout_ms"),
+		Analyze:   argBool(p.Args, "analyze"),
+		Prompt:    firstNonEmptyStr(str(p.Args["prompt"]), str(p.Args["question"])),
+		Detail:    str(p.Args["detail"]),
+		MaxDim:    argInt(p.Args, "max_dim"),
+	}
+	if capture.Scale <= 0 {
+		capture.Scale = argFloat(p.Args, "device_scale_factor")
+	}
+	if mobile, ok := p.Args["mobile"].(bool); ok {
+		capture.Mobile = &mobile
+	}
+	provider, mdl := m.toolModelFor(p)
+	opts := browser.ToolOptions{
+		ProjectRoot: root,
+		Confirm: func(confirmCtx context.Context, prompt browser.UserPrompt) (bool, error) {
+			return m.askBrowserConfirmation(confirmCtx, p, prompt)
+		},
+		Vision: media.VisionModel{
+			Name:    mdl.Name,
+			ModelID: mdl.ModelID,
+			Vision:  mdl.Vision,
+			Audio:   mdl.Audio,
+		},
+	}
+	if strings.TrimSpace(provider.BaseURL) != "" && strings.TrimSpace(mdl.ModelID) != "" {
+		providerCopy := *provider
+		modelCopy := *mdl
+		opts.Vision.Caller = func(callCtx context.Context, system string, content []map[string]any) (string, error) {
+			return m.completeMultimodal(callCtx, &providerCopy, &modelCopy, system, content)
+		}
+	}
+	toolCtx, cancel := m.runToolContext(ctx, p.RunID)
+	defer cancel()
+	result, err := m.browser.CapturePreview(toolCtx, capture, opts)
+	if err != nil {
+		return model.ToolResult{OK: false, Output: err.Error()}, nil
+	}
+	output, _ := result.(string)
+	if output == "" {
+		if data, merr := json.Marshal(result); merr == nil {
+			output = string(data)
+		} else {
+			output = fmt.Sprintf("%v", result)
+		}
+	}
+	if limit := m.cfg.ToolOutputLimit; limit > 0 && len(output) > limit*2 {
+		output = output[:limit*2] + "\n[... preview screenshot output truncated]"
+	}
+	return model.ToolResult{OK: true, Output: output}, nil
+}
+
+// chatDisabledBrowser returns the browser tool names disabled for a chat.
+func (m *Manager) chatDisabledBrowser(chatID string) []string {
+	disabled, _ := m.store.ListChatDisabled(chatID)
+	return disabled["browser"]
+}
+
+// toolModelFor resolves the provider and model for a delegated tool call,
+// falling back to the run's active provider/model when the call does not
+// carry complete credentials.
+func (m *Manager) toolModelFor(p toolParams) (*model.Provider, *model.ModelEntry) {
+	run := m.GetByID(p.RunID)
+	provider := &model.Provider{BaseURL: p.Provider.BaseURL, APIKey: p.Provider.APIKey}
+	mdl := &model.ModelEntry{
+		ID: p.Model.ID, Name: p.Model.Name, ModelID: p.Model.ModelID,
+		ContextWindow: p.Model.ContextWindow, Vision: p.Model.Vision, Audio: p.Model.Audio,
+	}
+	if strings.TrimSpace(mdl.ModelID) == "" && run != nil && run.activeModel != nil {
+		copied := *run.activeModel
+		mdl = &copied
+	}
+	if strings.TrimSpace(provider.BaseURL) == "" && run != nil && run.activeProvider != nil {
+		copied := *run.activeProvider
+		provider = &copied
+	}
+	return provider, mdl
+}
+
+// runToolContext ties a tool call's lifetime to the owning run so cancelling
+// the run also cancels in-flight tool work. The returned cancel func must be
+// called when the caller is done with the context.
+func (m *Manager) runToolContext(ctx context.Context, runID string) (context.Context, func()) {
+	run := m.GetByID(runID)
+	if run == nil || run.Ctx == nil {
+		return ctx, func() {}
+	}
+	toolCtx, cancel := context.WithCancel(ctx)
+	go func(runCtx, callCtx context.Context) {
+		select {
+		case <-runCtx.Done():
+			cancel()
+		case <-callCtx.Done():
+		}
+	}(run.Ctx, toolCtx)
+	return toolCtx, cancel
+}
+
+func argBool(args map[string]any, key string) bool {
+	switch v := args[key].(type) {
+	case bool:
+		return v
+	case string:
+		switch strings.ToLower(strings.TrimSpace(v)) {
+		case "1", "true", "yes", "on":
+			return true
+		}
+	}
+	return false
+}
+
+func argFloat(args map[string]any, key string) float64 {
+	switch v := args[key].(type) {
+	case float64:
+		return v
+	case float32:
+		return float64(v)
+	case int:
+		return float64(v)
+	case int64:
+		return float64(v)
+	case json.Number:
+		n, _ := v.Float64()
+		return n
+	case string:
+		var f float64
+		if _, err := fmt.Sscanf(strings.TrimSpace(v), "%f", &f); err == nil {
+			return f
+		}
+	}
+	return 0
+}
+
+func firstNonEmptyStr(values ...string) string {
+	for _, value := range values {
+		if strings.TrimSpace(value) != "" {
+			return strings.TrimSpace(value)
+		}
+	}
+	return ""
 }
 
 func argInt(args map[string]any, key string) int {
