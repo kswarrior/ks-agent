@@ -728,8 +728,16 @@ func analyzeGIFWithVision(ctx context.Context, cleanRel, full string, details *g
 	if err != nil {
 		return "", fmt.Errorf("GIF analysis failed with %s: %w", vision.label(), err)
 	}
-	return fmt.Sprintf(
+	text := fmt.Sprintf(
 		"GIF analysis\nFile: %s\nFrames analyzed: %d of %d\nModel: %s\n\n%s",
 		cleanRel, len(frames), details.Frames, vision.label(), strings.TrimSpace(result),
-	), nil
+	)
+	// The analyzed GIF also renders inline in chat.
+	marker := Marker{
+		Type:    "gif",
+		Path:    cleanRel,
+		Alt:     filepathBase(cleanRel),
+		Caption: fmt.Sprintf("%d frames · %.2fs · %dx%d", details.Frames, details.Duration, details.Width, details.Height),
+	}
+	return WithMarkers(text, marker), nil
 }
