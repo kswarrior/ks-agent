@@ -4,6 +4,7 @@ import * as providerStore from './providerStore'
 import { AndroidPreviewWindow } from './components/AndroidPreviewWindow'
 import { ChatView } from './components/ChatView'
 import { ConfirmModal, Modal } from './components/Modal'
+import { Onboarding } from './components/Onboarding'
 import { CreateProjectModal } from './components/ProjectForm'
 import { ExtensionsModal } from './components/ExtensionsModal'
 import { PreviewWindow } from './components/PreviewWindow'
@@ -231,6 +232,8 @@ export default function App() {
       cancelled = true
     }
   }, [])
+  const [showOnboarding, setShowOnboarding] = useState(false)
+  const [onboardingChecked, setOnboardingChecked] = useState(false)
   const [showCreate, setShowCreate] = useState(false)
   const [showSettings, setShowSettings] = useState(false)
   const [showExtensions, setShowExtensions] = useState(false)
@@ -1006,6 +1009,20 @@ export default function App() {
         setSkills(skillList)
         setMcpServers(mcpList)
         setLspServers(lspList)
+        const onboardingState = uiValues['onboarding']
+        const onboardingDone =
+          Boolean(
+            onboardingState &&
+              typeof onboardingState === 'object' &&
+              (onboardingState as { completed?: unknown }).completed === true
+          )
+        const freshInstall =
+          projectList.length === 0 && providerList.length === 0 && modelList.length === 0
+        if (!onboardingDone && freshInstall) {
+          setShowOnboarding(true)
+        } else if (!onboardingDone) {
+          void api.putUiState('onboarding', { completed: true, completedAt: Date.now() }).catch(() => undefined)
+        }
         savedSelectionRef.current = readActiveSelection(uiValues['active'])
         setActiveProjectId((current) => {
           if (current) return current
@@ -1017,7 +1034,10 @@ export default function App() {
       } catch (caught) {
         if (!cancelled) setBootError(caught instanceof Error ? caught.message : String(caught))
       } finally {
-        if (!cancelled) setProjectsLoading(false)
+        if (!cancelled) {
+          setProjectsLoading(false)
+          setOnboardingChecked(true)
+        }
       }
     })()
     return () => {
@@ -1433,11 +1453,31 @@ export default function App() {
     await refreshSettings()
   }
 
-  if (!authChecked) {
+  const finishOnboarding = async () => {
+    await api
+      .putUiState('onboarding', { completed: true, completedAt: Date.now() })
+      .catch(() => undefined)
+    setShowOnboarding(false)
+  }
+
+  if (!authChecked || !onboardingChecked) {
     return <div className="app-shell" style={{ alignItems: 'center', justifyContent: 'center', display: 'flex', height: '100vh' }} />
   }
   if (authRequired) {
     return <LoginGate onSignedIn={() => setAuthRequired(false)} />
+  }
+  if (showOnboarding) {
+    return (
+      <Onboarding
+        projects={projects}
+        providers={providers}
+        models={models}
+        browserProviderStorage={browserProviderStorage}
+        onCreateProject={createProject}
+        onRefreshSettings={refreshSettings}
+        onFinish={finishOnboarding}
+      />
+    )
   }
 
   return (
