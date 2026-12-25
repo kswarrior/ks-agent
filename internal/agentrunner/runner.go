@@ -872,21 +872,7 @@ func (m *Manager) executeBrowserTool(ctx context.Context, p toolParams) (any, er
 		// the browser cannot confine downloads, uploads or screenshots.
 		return model.ToolResult{OK: false, Output: "project path is unavailable"}, nil
 	}
-	run := m.GetByID(p.RunID)
-	provider := &model.Provider{BaseURL: p.Provider.BaseURL, APIKey: p.Provider.APIKey}
-	mdl := &model.ModelEntry{
-		ID: p.Model.ID, Name: p.Model.Name, ModelID: p.Model.ModelID,
-		ContextWindow: p.Model.ContextWindow, Vision: p.Model.Vision, Audio: p.Model.Audio,
-	}
-	if strings.TrimSpace(mdl.ModelID) == "" && run != nil && run.activeModel != nil {
-		copied := *run.activeModel
-		mdl = &copied
-	}
-	if strings.TrimSpace(provider.BaseURL) == "" && run != nil && run.activeProvider != nil {
-		copied := *run.activeProvider
-		provider = &copied
-	}
-
+	provider, mdl := m.toolModelFor(p)
 	opts := browser.ToolOptions{
 		ProjectRoot: root,
 		Confirm: func(confirmCtx context.Context, prompt browser.UserPrompt) (bool, error) {
@@ -910,19 +896,8 @@ func (m *Manager) executeBrowserTool(ctx context.Context, p toolParams) (any, er
 		}
 	}
 
-	toolCtx := ctx
-	if run != nil && run.Ctx != nil {
-		var cancel context.CancelFunc
-		toolCtx, cancel = context.WithCancel(ctx)
-		defer cancel()
-		go func(runCtx, callCtx context.Context) {
-			select {
-			case <-runCtx.Done():
-				cancel()
-			case <-callCtx.Done():
-			}
-		}(run.Ctx, toolCtx)
-	}
+	toolCtx, cancel := m.runToolContext(ctx, p.RunID)
+	defer cancel()
 
 	result, err := m.browser.ExecuteTool(toolCtx, p.Name, p.Args, opts)
 	if err != nil {
