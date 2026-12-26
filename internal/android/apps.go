@@ -8,7 +8,6 @@ import (
 	"strings"
 	"time"
 
-	"ks-agent/internal/apperr"
 	"ks-agent/internal/model"
 )
 
@@ -107,9 +106,9 @@ func parseDumpsysPackage(pkg, out string) packageInfo {
 		switch key {
 		case "versionName":
 			if info.VersionName == "" {
-				info.VersionName = strings.Fields(value)[0]
-				if len(strings.Fields(value)) == 0 {
-					info.VersionName = ""
+				fields := strings.Fields(value)
+				if len(fields) > 0 {
+					info.VersionName = fields[0]
 				}
 			}
 		case "versionCode":
@@ -160,9 +159,13 @@ func formatPackageInfo(info packageInfo) string {
 			lines = append(lines, label+": "+value)
 		}
 	}
-	add("Version", strings.TrimSpace(strings.TrimPrefix(info.VersionName+" ("+info.VersionCode+")", " ()")))
-	if info.VersionName != "" && info.VersionCode != "" {
-		lines[len(lines)-1] = fmt.Sprintf("Version: %s (code %s)", info.VersionName, info.VersionCode)
+	switch {
+	case info.VersionName != "" && info.VersionCode != "":
+		lines = append(lines, fmt.Sprintf("Version: %s (code %s)", info.VersionName, info.VersionCode))
+	case info.VersionName != "":
+		lines = append(lines, "Version: "+info.VersionName)
+	case info.VersionCode != "":
+		lines = append(lines, "Version code: "+info.VersionCode)
 	}
 	add("Min SDK", info.MinSDK)
 	add("Target SDK", info.TargetSDK)
@@ -541,5 +544,3 @@ func (m *Manager) deepLinkTool(ctx context.Context, opts ToolOptions) ToolOutcom
 	}
 	return okOut(summary)
 }
-
-var _ = apperr.BadRequest
