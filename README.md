@@ -93,6 +93,16 @@ KS_BROWSER_IDLE_TIMEOUT_SEC=1800
 KS_BROWSER_DOWNLOAD_DIR=/data/browser/downloads
 KS_BROWSER_UPLOAD_DIRS=/data/uploads      # path-list separated extra approved upload dirs
 KS_BROWSER_NO_SANDBOX=1                   # auto-enabled when running as root on Linux
+KS_ANDROID_SDK=/opt/android-sdk           # or ANDROID_HOME / ANDROID_SDK_ROOT
+KS_ANDROID_AVD_HOME=/data/android/avd
+KS_ANDROID_IMAGE=system-images;android-35;default;x86_64
+KS_ANDROID_RAM_MB=2048
+KS_ANDROID_CORES=2
+KS_ANDROID_BOOT_TIMEOUT_SEC=600
+KS_ANDROID_IDLE_TIMEOUT_SEC=180
+KS_ANDROID_BUILD_TIMEOUT_SEC=600
+KS_ANDROID_INSTALL_TIMEOUT_SEC=300
+KS_ANDROID_CMDLINE_TOOLS_URL=            # optional command-line tools download mirror
 KS_LOGIN_PASSWORD=secret                  # optional UI login password (KS_AUTH_PASSWORD alias)
 ```
 
@@ -141,6 +151,12 @@ description with `analyze=true`.
   downloads, screenshots with inline vision analysis, cookies/storage/session
   save-restore, console/network/dialog inspection, emulation, and human
   verification handling
+- Android emulator toolkit: live Android Preview plus `android_apps`,
+  `android_screen`, `android_input`, `android_ui`, `android_logs`,
+  `android_device` and `android_test` for app lifecycle, screenshots with
+  optional vision analysis, gestures, UI hierarchy selectors, logs/crashes/
+  network diagnostics, device controls, automated flows with assertions and
+  bug detection, and reproducible reports with screenshots
 - Provider presets with automatic model discovery (OpenAI-compatible, Ollama,
   and plain model-list adapters), manual Model ID fallback, auto-titled chats,
   message model/duration footer, context meter, and an in-app terminal backed by
