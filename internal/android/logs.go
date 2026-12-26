@@ -240,6 +240,16 @@ func packageFromProcess(process string) string {
 
 // parseCrashes extracts fatal exceptions, native crashes and ANR blocks from
 // logcat text. It is intentionally tolerant of both threadtime and raw output.
+// looksLikeExceptionMessage reports whether a log line carries a Java/Kotlin
+// exception summary rather than a thread name or stack frame.
+func looksLikeExceptionMessage(msg string) bool {
+	msg = strings.TrimSpace(msg)
+	if msg == "" || strings.HasPrefix(msg, "Process:") || strings.HasPrefix(msg, "at ") || strings.HasPrefix(msg, "Caused by:") {
+		return false
+	}
+	return strings.Contains(msg, "Exception") || strings.Contains(msg, "Error") || strings.Contains(msg, "Throwable")
+}
+
 func parseCrashes(raw string) []CrashRecord {
 	lines := strings.Split(strings.ReplaceAll(raw, "\r\n", "\n"), "\n")
 	entries := make([]LogEntry, len(lines))
@@ -304,10 +314,10 @@ func parseCrashes(raw string) []CrashRecord {
 						record.Process = m[1]
 					}
 				}
-				if j > i && (record.Message == "" || record.Message == "FATAL EXCEPTION") {
-					if j == i+1 || processFieldRe.MatchString(cur.Message) {
-						record.Message = strings.TrimSpace(cur.Message)
-					}
+				// Prefer the exception summary line over the thread name from a
+				// "FATAL EXCEPTION: main" header when the stack trace follows.
+				if j > i && cur.Message != "" && looksLikeExceptionMessage(cur.Message) && !looksLikeExceptionMessage(record.Message) {
+					record.Message = strings.TrimSpace(cur.Message)
 				}
 			}
 			if record.Process != "" {
