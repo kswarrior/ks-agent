@@ -278,6 +278,58 @@ Safety and human verification:
   continues only after `browser_verification_resume` confirms the challenge is
   gone.
 
+## Android emulator
+
+The Android toolkit drives a real Android emulator through `adb` and the
+emulator binary. If no SDK is found (`KS_ANDROID_SDK`, `ANDROID_HOME`,
+`ANDROID_SDK_ROOT`, common install paths, or the managed
+`.ks-agent/android/sdk` directory), command-line tools, a system image and an
+AVD are provisioned on demand under `.ks-agent/android/`. The first run needs
+Java and network access to download the SDK; KVM acceleration is recommended.
+Project builds use the Gradle wrapper (or Gradle) in the Android project.
+
+- **Lazy lifecycle**: `android_preview` keeps its compatible actions (`auto`,
+  `launch`, `start`, `build`, `install`, `restart`, `status`, `stop`,
+  `screenshot`, and input actions). The toolkit tools start the emulator only
+  on first use, reuse a ready emulator, and an idle reaper stops it after
+  `KS_ANDROID_IDLE_TIMEOUT_SEC` seconds (default 180) without activity,
+  releasing RAM. Explicit `stop` also wins.
+- **Android Preview window**: only non-`status`/non-`stop` `android_preview`
+  actions auto-open the live preview window; toolkit tools stay headless
+  unless the window is already open.
+- **Toolkit tools** (all usable directly by the agent):
+  - `android_apps`: list/info, install, launch, close/restart, deep links,
+    and confirmed uninstall/clear-data.
+  - `android_screen`: screenshots saved under `.ks-agent/media/android` and
+    rendered inline, optional vision analysis, screen state, and rotation.
+    `action=analyze` or `analyze=true` requires a Vision-enabled model and
+    fails clearly when the current model lacks vision (details are never
+    guessed); `output_dir` overrides the project-relative save directory.
+  - `android_input`: tap, long-press, swipe, scroll, drag, pinch via
+    `getevent`/`sendevent`, text/clear-text, keys, back/home/recents, rotate.
+  - `android_ui`: `uiautomator` hierarchy dump/find/tap/fill/clear/wait and
+    assertions using selectors (`text`, `text_contains`, `text_regex`,
+    `resource_id`, `content_desc`, `class`, `package`, flags, match index).
+    For `fill`, `value` or `input_text` is typed when `text` is the selector.
+  - `android_logs`: filtered logcat, crash/ANR extraction, error logs, network
+    diagnostics, and confirmed log clearing.
+  - `android_device`: device info, runtime permissions (grant, confirmed
+    revoke), notifications and shade, orientation lock/auto-rotate, dialog
+    detection and button taps, and lifecycle steps.
+  - `android_test`: reproducible multi-step flows with UI assertions, taps,
+    text, screenshots/analysis, app actions, waits, and crash/ANR plus error
+    log bug detection. Saves `report.json`, `report.md` and screenshots under
+    `.ks-agent/reports/android/<slug>-<id>/` (or `report_dir`), renders
+    screenshots inline, and returns `OK=false` when the flow fails without
+    marking the emulator session as crashed. `continue_on_failure`,
+    `detect_bugs` (default on), and `fail_on_errors` control flow behavior.
+- **Confirmations**: consequential actions (uninstall, clear app data, revoke
+  permission, clear logs) use the same confirmation-card flow as other agent
+  tools and are not performed when confirmation is unavailable or declined.
+- **Errors**: tool-level failures and failed assertions are reported in the
+  tool result and leave the emulator healthy; only emulator startup failures
+  mark the preview session as errored.
+
 ## Data and backups
 
 SQLite tables: `projects`, `chats`, `messages`, `chat_summaries`, `questions`,
