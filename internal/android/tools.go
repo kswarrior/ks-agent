@@ -179,6 +179,20 @@ func (m *Manager) ensureToolEmulator(s *session) error {
 	m.mu.Unlock()
 	if ready {
 		m.attachSessionToEmu(s, emu)
+		now := time.Now().UnixMilli()
+		s.mu.Lock()
+		wasReady := s.status == "running" && s.stage == "emulator ready"
+		s.status = "running"
+		s.stage = "emulator ready"
+		s.errText = ""
+		if s.readyAt == nil {
+			s.readyAt = &now
+		}
+		s.lastActive = time.Now()
+		s.mu.Unlock()
+		if !wasReady {
+			m.sessionLog(s, "Android emulator ready.")
+		}
 		return nil
 	}
 	logf := func(line string) { m.sessionLog(s, line) }
