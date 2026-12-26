@@ -23,13 +23,9 @@ func (m *Manager) toolInput(ctx context.Context, opts ToolOptions) ToolOutcome {
 	var message string
 	err := m.withToolDevice(opts.ProjectID, opts.ProjectPath, opts.RunID, func(callCtx context.Context, s *session, info sdkInfo, serial string) error {
 		if action == "clear_text" {
-			cmd := "if input keycombination 113 29 >/dev/null 2>&1; then input keyevent KEYCODE_DEL; else input keyevent KEYCODE_MOVE_END; i=0; while [ $i -lt 120 ]; do input keyevent KEYCODE_DEL; i=$((i+1)); done; fi"
-			if _, err := m.runDeviceADB(callCtx, 45*time.Second, info, serial, "shell", cmd); err != nil {
+			if err := m.clearTextDevice(callCtx, s, info, serial); err != nil {
 				return fmt.Errorf("Android clear_text failed: %w", err)
 			}
-			s.mu.Lock()
-			s.lastActive = time.Now()
-			s.mu.Unlock()
 			message = "Android input sent: clear_text"
 			return nil
 		}
@@ -66,6 +62,17 @@ func (m *Manager) toolInput(ctx context.Context, opts ToolOptions) ToolOutcome {
 		return failOut("%v", err)
 	}
 	return okOut(message)
+}
+
+func (m *Manager) clearTextDevice(ctx context.Context, s *session, info sdkInfo, serial string) error {
+	cmd := "if input keycombination 113 29 >/dev/null 2>&1; then input keyevent KEYCODE_DEL; else input keyevent KEYCODE_MOVE_END; i=0; while [ $i -lt 120 ]; do input keyevent KEYCODE_DEL; i=$((i+1)); done; fi"
+	if _, err := m.runDeviceADB(ctx, 45*time.Second, info, serial, "shell", cmd); err != nil {
+		return err
+	}
+	s.mu.Lock()
+	s.lastActive = time.Now()
+	s.mu.Unlock()
+	return nil
 }
 
 func (m *Manager) buildInput(ctx context.Context, s *session, info sdkInfo, serial, action string, args map[string]any) (Input, error) {
