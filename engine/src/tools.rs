@@ -307,6 +307,119 @@ pub fn defs() -> Vec<Value> {
         }),
         &[],
     ));
+    out.push(tool(
+        "android_apps",
+        "Manage apps on the Android emulator. The emulator starts lazily on first use and stops when idle. action=list (default, hides system apps unless include_system/all; optional filter/limit), info (dumpsys package info and running PID), install (Gradle module/apk or project app; reuse=true reuses the running emulator), launch (installed package/activity, or builds/installs/launches the project when package is omitted), close/stop (force-stop package or current app), restart, clear/clear_data (removes app data; requires user confirmation), uninstall (requires user confirmation), deep_link (opens uri, optional package/component/intent_action).",
+        json!({
+            "action":{"type":"string","enum":["list","info","install","launch","uninstall","close","stop","restart","clear","clear_data","deep_link"],"description":"App operation. Default list."},
+            "module":{"type":"string","description":"Gradle module for install/project launch."},
+            "apk":{"type":"string","description":"APK path for install/launch."},
+            "package":{"type":"string","description":"Android package name."},
+            "activity":{"type":"string","description":"Activity/component name."},
+            "component":{"type":"string","description":"Explicit component for deep_link."},
+            "reuse":{"type":"boolean","description":"Reuse running emulator instead of restarting."},
+            "include_system":{"type":"boolean","description":"Include system packages in list."},
+            "all":{"type":"boolean","description":"Alias for include_system."},
+            "filter":{"type":"string","description":"Substring filter for package list."},
+            "limit":{"type":"integer","description":"Maximum packages to list (default 200)."},
+            "uri":{"type":"string","description":"Deep link URI."},
+            "intent_action":{"type":"string","description":"Intent action for deep_link (default VIEW)."}
+        }),
+        &[],
+    ));
+    out.push(tool(
+        "android_screen",
+        "Capture and inspect the live Android emulator screen. action=screenshot (default) saves a JPEG under .ks-agent/media/android and renders it inline in chat; analyze=true or action=analyze additionally describes the screenshot with the current vision model (fails clearly when the model lacks vision; never guesses). action=state reports display size, density, rotation, Android version, foreground package/activity and session status; action=rotate cycles or locks display rotation (0-3).",
+        json!({
+            "action":{"type":"string","enum":["screenshot","capture","analyze","state","info","status","rotate"],"description":"Screen operation. Default screenshot."},
+            "analyze":{"type":"boolean","description":"Analyze the screenshot with the current vision model."},
+            "prompt":{"type":"string","description":"Question/instructions for screenshot analysis."},
+            "output_dir":{"type":"string","description":"Project-relative directory for saved screenshots (default .ks-agent/media/android)."},
+            "rotation":{"type":"integer","minimum":0,"maximum":3,"description":"Target rotation 0-3 for rotate (default next rotation)."}
+        }),
+        &[],
+    ));
+    out.push(tool(
+        "android_input",
+        "Send gestures, text and key events to the Android emulator. action=tap, long_press (duration_ms default 700), swipe (x,y,x2,y2,duration_ms), scroll (direction up/down/left/right with optional center/distance/duration_ms), drag (x,y,x2,y2), pinch (direction in/out, center/radius/steps via getevent/sendevent), text (submit=true presses Enter), clear_text (moves to end and deletes), key (KEYCODE name/number), back, home, recents, rotate (optional rotation 0-3). Coordinates are screen pixels.",
+        json!({
+            "action":{"type":"string","enum":["tap","long_press","longpress","swipe","scroll","drag","pinch","text","clear_text","key","back","home","recents","rotate"],"description":"Input action."},
+            "x":{"type":"integer"},"y":{"type":"integer"},"x2":{"type":"integer"},"y2":{"type":"integer"},
+            "duration_ms":{"type":"integer","description":"Gesture duration in milliseconds (1-10000)."},
+            "text":{"type":"string","description":"Text to type for action=text."},
+            "key":{"type":"string","description":"Key name (e.g. enter, back, KEYCODE_A) or keycode."},
+            "submit":{"type":"boolean","description":"Press Enter after text."},
+            "direction":{"type":"string","enum":["up","down","left","right","in","out"],"description":"Scroll or pinch direction."},
+            "distance":{"type":"integer","description":"Scroll distance in pixels."},
+            "center_x":{"type":"integer"},"center_y":{"type":"integer"},"radius":{"type":"integer"},"steps":{"type":"integer"},
+            "rotation":{"type":"integer","minimum":0,"maximum":3}
+        }),
+        &[],
+    ));
+    out.push(tool(
+        "android_ui",
+        "Inspect and interact with the Android app through its uiautomator UI hierarchy. Selectors: text (exact), text_contains, text_regex, resource_id, content_desc, content_desc_contains, class/class_name, package, clickable/enabled/focusable/focused/scrollable/checkable/checked, node_index, include_invisible. action=dump (default; full hierarchy with bounds and centers), find (list matching nodes), tap (tap first/matching node center; match_index, require_unique), fill (tap node, clear existing text, type text; use value/input_text when text is the selector, clear defaults true, submit=true presses Enter), clear (tap selector and delete field text), wait (poll until selector appears, or absent=true until gone; timeout_ms, interval_ms), assert (assert selector exists, or absent=true asserts absent; returns OK=false on failure; timeout_ms default 2000).",
+        json!({
+            "action":{"type":"string","enum":["dump","tree","inspect","find","query","tap","fill","set_text","type","clear","clear_text","wait","wait_for","assert","assert_exists"],"description":"UI operation. Default dump."},
+            "text":{"type":"string","description":"Exact selector text; for action=fill also the value to type when value is not provided."},
+            "value":{"type":"string","description":"Value to type for action=fill (allows text to remain a selector)."},
+            "input_text":{"type":"string","description":"Alias for value on action=fill."},
+            "text_contains":{"type":"string"},"text_regex":{"type":"string"},"resource_id":{"type":"string"},"content_desc":{"type":"string"},"content_desc_contains":{"type":"string"},"class":{"type":"string"},"package":{"type":"string"},
+            "clickable":{"type":"boolean"},"enabled":{"type":"boolean"},"focusable":{"type":"boolean"},"focused":{"type":"boolean"},"scrollable":{"type":"boolean"},"checkable":{"type":"boolean"},"checked":{"type":"boolean"},
+            "node_index":{"type":"integer"},"include_invisible":{"type":"boolean"},
+            "match_index":{"type":"integer","description":"Which match to act on (default 0)."},"require_unique":{"type":"boolean"},
+            "max_results":{"type":"integer"},"limit":{"type":"integer"},
+            "clear":{"type":"boolean","description":"Clear existing field text before fill (default true)."},"submit":{"type":"boolean"},
+            "timeout_ms":{"type":"integer"},"interval_ms":{"type":"integer"},"absent":{"type":"boolean"},"exists":{"type":"boolean"}
+        }),
+        &[],
+    ));
+    out.push(tool(
+        "android_logs",
+        "Read Android emulator logs and diagnostics. action=logcat (default; level/min_level V/D/I/W/E/F/A, tag substring, package (resolved to PID when running), grep substring, regex, lines/limit, tail), crashes (extracts crashes, native crashes and ANRs; optional package filter; tail), errors (error-level logs; optional package/tag/grep/regex), network (network-related log entries plus connectivity summary and INTERNET permission state; optional package), clear (clears logcat buffers; requires user confirmation).",
+        json!({
+            "action":{"type":"string","enum":["logcat","logs","crashes","crash","anr","errors","error","network","net","clear"],"description":"Log operation. Default logcat."},
+            "level":{"type":"string","description":"Minimum log level: V, D, I, W, E, F or A."},
+            "tag":{"type":"string","description":"Tag substring filter."},
+            "package":{"type":"string","description":"Android package name filter."},
+            "grep":{"type":"string","description":"Case-insensitive substring filter."},
+            "regex":{"type":"string","description":"Go regular expression filter."},
+            "tail":{"type":"integer","description":"Number of recent logcat lines to fetch."},
+            "lines":{"type":"integer","description":"Maximum matching lines to return."},
+            "limit":{"type":"integer","description":"Alias/limit for lines or records."}
+        }),
+        &[],
+    ));
+    out.push(tool(
+        "android_device",
+        "Inspect and control Android emulator device state. action=info (default; model, Android/API level, security patch, display, density, battery), permissions (list runtime/requested permissions for package), grant (package+permission), revoke (package+permission; requires confirmation), notifications (active notifications, optional package), notification_shade (state=open/close, panel=notifications/settings), orientation (with rotation=0-3 to lock, auto=true for automatic, or no args to read settings), dialogs (detects system/app dialogs from UI hierarchy; optional button/button_id to press), lifecycle (step=state or wake, sleep, unlock, home/background, foreground/launch/restart with package; reports wakefulness, keyguard and foreground process state).",
+        json!({
+            "action":{"type":"string","enum":["info","state","permissions","grant","revoke","notifications","notification_shade","shade","orientation","rotate","dialogs","dialog","lifecycle"],"description":"Device operation. Default info."},
+            "package":{"type":"string"},"permission":{"type":"string"},
+            "state":{"type":"string","enum":["open","close","shown","hidden"],"description":"Notification shade state."},
+            "panel":{"type":"string","enum":["notifications","settings","quick_settings"],"description":"Shade panel to expand."},
+            "rotation":{"type":"integer","minimum":0,"maximum":3},"auto":{"type":"boolean"},
+            "button":{"type":"string","description":"Dialog button text to press."},"button_id":{"type":"string","description":"Dialog button resource id to press."},
+            "step":{"type":"string","enum":["state","inspect","wake","wakeup","sleep","screen_off","unlock","dismiss_keyguard","dismiss","home","background","foreground","launch","restart"],"description":"Lifecycle step."},
+            "activity":{"type":"string"}
+        }),
+        &[],
+    ));
+    out.push(tool(
+        "android_test",
+        "Run a reproducible Android UI test flow on the emulator (and lazily start it if needed). action=run with steps: array of step objects, each with action plus arguments. Step actions: launch/launch_app/install/restart_app/close_app/app_info/apps_list/clear_data/uninstall/deep_link/open_url, tap/long_press/swipe/scroll/drag/pinch/text/clear_text/key/back/home/recents/rotate, wait (ms or selector), assert_ui/assert_ui_absent/wait_ui/tap_ui/fill_ui/clear_ui/find_ui/dump_ui with UI selector fields, screenshot/capture/analyze (saved into the report), logs/errors/crashes/network_logs/clear_logs, screen_state, device actions, assert_no_crashes and assert_no_errors. Saves report.json, report.md and screenshots under .ks-agent/reports/android/<slug>-<id>/ (or report_dir), detects failed assertions, crashes/ANRs and error logs, and returns OK=false when the flow fails. Screenshots render inline in chat.",
+        json!({
+            "action":{"type":"string","enum":["run"],"description":"Test operation. Default run."},
+            "title":{"type":"string","description":"Test flow title."},
+            "package":{"type":"string","description":"Target app package for launch/crash/error filtering."},
+            "steps":{"type":"array","items":{"type":"object"},"description":"Ordered flow steps with action and arguments."},
+            "continue_on_failure":{"type":"boolean","description":"Continue after failed steps (default false)."},
+            "detect_bugs":{"type":"boolean","description":"Collect crashes/ANRs and error logs after the flow (default true)."},
+            "fail_on_errors":{"type":"boolean","description":"Mark flow failed when error-level logs are detected (default false; crashes and failed assertions always fail)."},
+            "report_dir":{"type":"string","description":"Project-relative report base directory (default .ks-agent/reports/android)."}
+        }),
+        &[],
+    ));
     out.push(tool("update_plan", "Create or replace plan.md with a short checklist of high-level phases.", json!({
         "title":{"type":"string"},"steps":{"type":"array","items":{"type":"object","properties":{
             "text":{"type":"string"},"done":{"type":"boolean"}},"required":["text"]}}
@@ -797,6 +910,13 @@ pub async fn execute(
             | "preview_app"
             | "open_preview"
             | "android_preview"
+            | "android_apps"
+            | "android_screen"
+            | "android_input"
+            | "android_ui"
+            | "android_logs"
+            | "android_device"
+            | "android_test"
     ) || name.starts_with("mcp_");
     if delegated {
         return remote_tool(engine, ctx, name, args, cancel).await;
@@ -2621,7 +2741,7 @@ mod tests {
             .filter_map(|entry| entry.get("name"))
             .filter_map(Value::as_str)
             .collect();
-        assert_eq!(names.len(), 197);
+        assert_eq!(names.len(), 204);
         assert!(names.contains(&"run_shell"));
         assert!(names.contains(&"delegate_task"));
         let shell = entries
