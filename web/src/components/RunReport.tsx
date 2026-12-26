@@ -41,7 +41,16 @@ const CHANGE_ACTIONS: Record<string, ChangeAction> = {
 const MUTATING_TOOL_NAMES = new Set(Object.keys(CHANGE_ACTIONS))
 const GIT_WORK_TOOL_NAMES = new Set(['git_init', 'git_commit', 'git_push', 'git_pull', 'git_branch'])
 const PREVIEW_TOOL_NAMES = new Set(['preview_app', 'open_preview'])
-const ANDROID_TOOL_NAMES = new Set(['android_preview'])
+const ANDROID_TOOL_NAMES = new Set([
+  'android_preview',
+  'android_apps',
+  'android_screen',
+  'android_input',
+  'android_ui',
+  'android_logs',
+  'android_device',
+  'android_test'
+])
 const READ_ONLY_TOOL_NAMES = new Set([
   'read_file',
   'read_multiple_files',

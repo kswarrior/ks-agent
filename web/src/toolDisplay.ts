@@ -21,6 +21,13 @@ const TOOL_META: Record<string, ToolMeta> = {
   preview_app: { action: 'Preview', running: 'Starting preview' },
   open_preview: { action: 'Open preview', running: 'Opening preview' },
   android_preview: { action: 'Android', running: 'Running Android preview' },
+  android_apps: { action: 'Android apps', running: 'Managing Android apps' },
+  android_screen: { action: 'Android screen', running: 'Inspecting Android screen' },
+  android_input: { action: 'Android input', running: 'Sending Android input' },
+  android_ui: { action: 'Android UI', running: 'Inspecting Android UI' },
+  android_logs: { action: 'Android logs', running: 'Reading Android logs' },
+  android_device: { action: 'Android device', running: 'Managing Android device' },
+  android_test: { action: 'Android test', running: 'Running Android test' },
   update_plan: { action: 'Plan', running: 'Planning' },
   set_task_report: { action: 'Report', running: 'Updating report' },
   use_skill: { action: 'Skill', running: 'Loading skill' },
@@ -358,6 +365,111 @@ export function describeTool(
         .filter(Boolean)
         .join(' · ')
       return { primary: action === 'auto' ? 'Android preview' : `Android ${action}`, detail }
+    }
+    case 'android_apps': {
+      const action = argsString(args, 'action') || 'list'
+      const detail = [
+        argsString(args, 'package'),
+        argsString(args, 'module'),
+        argsString(args, 'apk'),
+        argsString(args, 'uri'),
+        argsString(args, 'filter')
+      ]
+        .filter(Boolean)
+        .join(' · ')
+      return { primary: `Apps ${action}`, detail }
+    }
+    case 'android_screen': {
+      const action = argsString(args, 'action') || 'screenshot'
+      const detail = [
+        action === 'screenshot' || action === 'capture' || action === 'analyze'
+          ? argsString(args, 'output_dir')
+          : '',
+        args.analyze === true && action !== 'analyze' ? 'analyze' : '',
+        argsString(args, 'prompt'),
+        action === 'rotate' && args.rotation !== undefined ? `rotation ${String(args.rotation)}` : ''
+      ]
+        .filter(Boolean)
+        .join(' · ')
+      return { primary: `Screen ${action}`, detail }
+    }
+    case 'android_input': {
+      const action = argsString(args, 'action') || 'tap'
+      const coords =
+        args.x !== undefined && args.y !== undefined
+          ? `(${String(args.x)}, ${String(args.y)})`
+          : ''
+      const target =
+        args.x2 !== undefined && args.y2 !== undefined
+          ? `${coords} → (${String(args.x2)}, ${String(args.y2)})`
+          : coords
+      const text = argsString(args, 'text')
+      const detail = [
+        target,
+        argsString(args, 'direction'),
+        argsString(args, 'key'),
+        text ? (text.length > 48 ? `${text.slice(0, 48)}…` : text) : '',
+        action === 'rotate' && args.rotation !== undefined ? `rotation ${String(args.rotation)}` : ''
+      ]
+        .filter(Boolean)
+        .join(' · ')
+      return { primary: `Input ${action}`, detail }
+    }
+    case 'android_ui': {
+      const action = argsString(args, 'action') || 'dump'
+      const selector = [
+        argsString(args, 'resource_id'),
+        argsString(args, 'content_desc'),
+        argsString(args, 'text'),
+        argsString(args, 'text_contains'),
+        argsString(args, 'class'),
+        argsString(args, 'package'),
+        argsString(args, 'value') || argsString(args, 'input_text')
+      ]
+        .filter(Boolean)
+        .join(' · ')
+      return { primary: `UI ${action}`, detail: selector }
+    }
+    case 'android_logs': {
+      const action = argsString(args, 'action') || 'logcat'
+      const detail = [
+        argsString(args, 'package'),
+        argsString(args, 'level') || argsString(args, 'min_level'),
+        argsString(args, 'tag'),
+        argsString(args, 'grep') || argsString(args, 'regex')
+      ]
+        .filter(Boolean)
+        .join(' · ')
+      return { primary: `Logs ${action}`, detail }
+    }
+    case 'android_device': {
+      const action = argsString(args, 'action') || 'info'
+      const detail = [
+        argsString(args, 'package'),
+        argsString(args, 'permission'),
+        argsString(args, 'state'),
+        argsString(args, 'panel'),
+        argsString(args, 'step'),
+        args.rotation !== undefined ? `rotation ${String(args.rotation)}` : '',
+        args.auto === true ? 'auto-rotate on' : args.auto === false ? 'auto-rotate off' : '',
+        argsString(args, 'button') || argsString(args, 'button_id')
+      ]
+        .filter(Boolean)
+        .join(' · ')
+      return { primary: `Device ${action}`, detail }
+    }
+    case 'android_test': {
+      const steps = Array.isArray(args.steps) ? args.steps : []
+      const title = argsString(args, 'title')
+      const detail = [
+        argsString(args, 'package'),
+        steps.length ? `${steps.length} step${steps.length === 1 ? '' : 's'}` : '',
+        args.continue_on_failure === true ? 'continue on failure' : '',
+        args.detect_bugs === false ? 'no bug detection' : ''
+      ]
+        .filter(Boolean)
+        .join(' · ')
+      return { primary: title || 'Android test flow', detail }
     }
     case 'grep':
     case 'glob':
