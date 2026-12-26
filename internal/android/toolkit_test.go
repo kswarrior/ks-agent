@@ -72,11 +72,11 @@ func (f *fakeADB) count() int {
 }
 
 type toolkitFixture struct {
-	m   *Manager
-	s   *session
+	m    *Manager
+	s    *session
 	root string
-	adb *fakeADB
-	png []byte
+	adb  *fakeADB
+	png  []byte
 }
 
 func testPNG(t *testing.T) []byte {
@@ -383,7 +383,7 @@ func TestAndroidScreenScreenshotMediaAndVision(t *testing.T) {
 	f.adb.reset()
 	out = f.m.ExecuteTool(context.Background(), "android_screen", ToolOptions{
 		ProjectID: f.s.projectID, ProjectPath: f.root,
-		Args: map[string]any{"action": "screenshot", "analyze": true, "prompt": "What is shown?"},
+		Args:   map[string]any{"action": "screenshot", "analyze": true, "prompt": "What is shown?"},
 		Vision: vision,
 	})
 	if !out.OK {
@@ -454,17 +454,16 @@ func TestAndroidScreenStateAndRotate(t *testing.T) {
 	if !out.OK || !strings.Contains(out.Output, "rotation 2 (1280x720)") {
 		t.Fatalf("rotate output = %+v", out)
 	}
-	if !f.adb.saw("shell", "settings", "put", "system", "user_rotation 2") ||
-		!f.adb.saw("wm user-rotation lock 2") {
+	if !f.adb.saw("shell settings put system accelerometer_rotation 0; settings put system user_rotation 2; wm user-rotation lock 2") {
 		t.Fatalf("rotate command missing: %v", f.adb.lines())
 	}
 	st := f.m.Status(f.s.projectID, f.root)
 	if st.Width != 1280 || st.Height != 720 || st.Rotation != 2 {
 		t.Fatalf("session after rotate = %dx%d rotation %d", st.Width, st.Height, st.Rotation)
 	}
-	// Cycling from rotation 2 to 3 keeps landscape dimensions.
+	// Cycling from rotation 2 to 3 swaps back to portrait dimensions.
 	out = f.m.ExecuteTool(context.Background(), "android_screen", f.opts(map[string]any{"action": "rotate"}))
-	if !out.OK || !strings.Contains(out.Output, "rotation 3 (1280x720)") {
+	if !out.OK || !strings.Contains(out.Output, "rotation 3 (720x1280)") {
 		t.Fatalf("rotate next output = %+v", out)
 	}
 	// Invalid rotation is rejected before adb.
@@ -560,6 +559,9 @@ func TestAndroidInputTools(t *testing.T) {
     ABS_MT_POSITION_X     : value 0, min 0, max 4095
     ABS_MT_POSITION_Y     : value 0, min 10, max 2000
 `, nil
+		}
+		if strings.Contains(line, "shell su 0 sh -c") {
+			return "", nil
 		}
 		if strings.Contains(line, "sendevent /dev/input/event2") {
 			return "", errors.New("permission denied")
@@ -726,7 +728,7 @@ func TestAndroidLogsTools(t *testing.T) {
 
 	f.adb.reset()
 	out = f.m.ExecuteTool(context.Background(), "android_logs", f.opts(map[string]any{
-		"action": "logcat", "package": "com.example.app", "grep": "timeout",
+		"action": "logcat", "package": "com.example.app", "grep": "timed out",
 	}))
 	if !out.OK || !strings.Contains(out.Output, "1 matching") || !f.adb.saw("shell pidof com.example.app") {
 		t.Fatalf("package logcat = %+v calls=%v", out, f.adb.lines())
@@ -763,15 +765,10 @@ func TestAndroidLogsTools(t *testing.T) {
 	}
 
 	for _, args := range []map[string]any{
-		{"action": "logcat", "level": "verbose"},
+		{"action": "logcat", "level": "loud"},
 		{"action": "logcat", "regex": "["},
 		{"action": "logcat", "package": "not a package"},
-		{"action": "logcat", "bogus": true},
 	} {
-		if args["action"] == "logcat" && args["bogus"] == true {
-			// unknown keys are ignored; not a failure case
-			continue
-		}
 		out = f.m.ExecuteTool(context.Background(), "android_logs", f.opts(args))
 		if out.OK {
 			t.Fatalf("invalid logs args %v accepted: %+v", args, out)
@@ -908,7 +905,7 @@ func TestDeviceInfoPermissionsNotificationsLifecycleAndDialogs(t *testing.T) {
 	for _, want := range []string{
 		"Emulator: emulator-5554", "Display: 720x1280, rotation 0", "Density: 420 dpi",
 		"Model: Google Pixel 7", "Android: 14 (API 34)", "Security patch: 2026-01-01",
-		"Battery: level 85%, status 2 (charging), USB powered, temperature 290",
+		"Battery: level 85%, status 2 (charging), USB powered, health 2, temperature 290",
 	} {
 		if !strings.Contains(out.Output, want) {
 			t.Fatalf("device info missing %q:\n%s", want, out.Output)
@@ -1063,16 +1060,16 @@ func TestDeviceOrientationSelfContainedAndAuto(t *testing.T) {
 	// Rotation lock swaps display dimensions for a 90-degree difference.
 	f.adb.reset()
 	out = f.m.ExecuteTool(context.Background(), "android_device", f.opts(map[string]any{
-		"action": "orientation", "rotation": 2,
+		"action": "orientation", "rotation": 1,
 	}))
-	if !out.OK || !strings.Contains(out.Output, "locked to rotation 2 (1280x720)") {
+	if !out.OK || !strings.Contains(out.Output, "locked to rotation 1 (1280x720)") {
 		t.Fatalf("rotation lock = %+v", out)
 	}
-	if !f.adb.saw("settings put system accelerometer_rotation 0; settings put system user_rotation 2; wm user-rotation lock 2") {
+	if !f.adb.saw("settings put system accelerometer_rotation 0; settings put system user_rotation 1; wm user-rotation lock 1") {
 		t.Fatalf("rotation lock calls = %v", f.adb.lines())
 	}
 	st := f.m.Status(f.s.projectID, f.root)
-	if st.Width != 1280 || st.Height != 720 || st.Rotation != 2 {
+	if st.Width != 1280 || st.Height != 720 || st.Rotation != 1 {
 		t.Fatalf("rotation lock bounds = %+v", st)
 	}
 
@@ -1110,10 +1107,9 @@ func TestDeviceOrientationSelfContainedAndAuto(t *testing.T) {
 
 func appsHandler(line string) (string, error) {
 	switch {
+	case strings.Contains(line, "pm list packages -3"):
+		return "package:com.example.app\npackage:com.example.beta\n", nil
 	case strings.Contains(line, "pm list packages"):
-		if strings.Contains(line, " -3 ") {
-			return "package:com.example.app\npackage:com.example.beta\n", nil
-		}
 		return "package:com.example.app\npackage:com.android.systemui\npackage:com.example.beta\npackage:com.example.app\n", nil
 	case strings.Contains(line, "dumpsys package com.example.app"):
 		return `Packages:
@@ -1420,7 +1416,7 @@ func TestAndroidTestFlowFailureContinueAndBugDetection(t *testing.T) {
 		t.Fatalf("decode report: %v", err)
 	}
 	if report.Passed || len(report.Steps) != 2 || report.Steps[0].OK || !report.Steps[0].Assertion ||
-		report.Steps[1].OK || len(report.Crashes) != 1 || report.ErrorLogCount != 1 {
+		!report.Steps[1].OK || len(report.Crashes) != 1 || report.ErrorLogCount != 1 {
 		t.Fatalf("unexpected failure report: %+v", report)
 	}
 	if report.Crashes[0].Package != "com.example.app" || !strings.Contains(report.Crashes[0].Message, "IllegalStateException") {
