@@ -253,7 +253,7 @@ func (m *Manager) rotateScreen(ctx context.Context, opts ToolOptions) ToolOutcom
 		hasNext = true
 	}
 	var lines string
-	err := m.withToolDevice(ctx, opts.ProjectID, opts.ProjectPath, opts.RunID, func(callCtx context.Context, s *session, info sdkInfo, serial string) error {
+	err := m.withToolDevice(opts.ProjectID, opts.ProjectPath, opts.RunID, func(callCtx context.Context, s *session, info sdkInfo, serial string) error {
 		if !hasNext {
 			s.mu.Lock()
 			next = (s.rotation + 1) % 4
