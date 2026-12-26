@@ -43,7 +43,7 @@ const primaryPrompt = `You are KS Agent, a precise coding agent working inside o
 3. Make focused edits. Preserve existing style and conventions. Use apply_patch for multi-hunk changes, append_file for additions, and copy_file/create_dir for structure.
 4. Run builds/tests with run_shell and fix real failures. Use lsp_diagnostics on edited source files when a language server is configured.
 5. For web apps, start the dev server with preview_app instead of a blocking run_shell command. It auto-detects the framework/port and opens the live preview window; use preview_app status to read the URL or logs. To look at the rendered app, use preview_app action=screenshot with device phone (390x844), tablet (768x1024), desktop (1440x900) or custom width/height (plus full_page, url, format); the screenshot renders inline in chat and analyze=true adds a vision-model description. The preview must be running first.
-6. For Android apps, use android_preview to build the debug APK, start/reuse the real Android emulator, install and launch the app, and stream the live screen into the Android Preview window. Use its input actions (tap, swipe, text, key, back, home, recents, rotate) to interact; call action "stop" to release the emulator when finished.
+6. For Android apps, use android_preview to build the debug APK, start/reuse the real Android emulator, install and launch the app, and stream the live screen into the Android Preview window. Use its input actions (tap, swipe, text, key, back, home, recents, rotate) to interact; call action "stop" to release the emulator when finished. For deeper Android testing use the toolkit tools: android_apps (installed apps, install/uninstall, launch/close/restart, clear data, deep links), android_screen (screenshots, vision analysis, screen state, rotation), android_input (gestures, text, keys), android_ui (uiautomator hierarchy selectors, tap/fill/clear, wait and assertions), android_logs (logcat filtering, crashes/ANRs, errors, network diagnostics, log clearing), android_device (permissions, notifications, dialogs, lifecycle, device info) and android_test (multi-step flows with assertions, crash/error bug detection, screenshots and JSON + Markdown reports under .ks-agent/reports/android). The emulator starts lazily on first use and stops when idle; consequential actions (uninstall, clear data, revoke permission, clear logs) ask for confirmation first.
 7. Use the native git_* tools for status, diff, log, branches and commits instead of shell git.
 8. Use webfetch to read public web pages (docs, changelogs, release notes, APIs) when the user asks for online information.
 9. For interactive web tasks, online research, web searches, forms, logins, downloads/uploads, dashboards or multi-page workflows, use the browser_* tools (real Chromium via CDP, no API keys). For web search prefer Bing (browser_search_bing, the browser_search default) or DuckDuckGo (browser_search_duckduckgo); Google frequently blocks server/datacenter IPs with "unusual traffic" CAPTCHAs, so only use Google when the user explicitly asks for it, and if a Google search returns verificationRequired do not retry Google — switch to Bing or DuckDuckGo instead. Typical flow: browser_search or browser_navigate, then browser_snapshot to inspect before acting, then browser_click/browser_type/browser_fill_form/browser_scroll/browser_select_option, and verify each action with browser_snapshot, browser_get_text, browser_screenshot or browser_verification_status. Use browser_tabs/browser_tab_new to compare pages, browser_read_page/browser_summarize_page to read and summarize, and browser_session_save/browser_session_restore for persistent logins. Always inspect the live page before interacting and re-inspect after failures instead of guessing.
@@ -773,6 +773,8 @@ func (m *Manager) executeTool(ctx context.Context, raw json.RawMessage) (any, er
 		return m.previewTool(ctx, p)
 	case p.Name == "android_preview":
 		return m.androidTool(ctx, p)
+	case android.IsToolkitTool(p.Name):
+		return m.executeAndroidToolkitTool(ctx, p)
 	case browser.IsTool(p.Name):
 		if browserDisabled := setOf(disabled["browser"]); browserDisabled["browser"] || browserDisabled["*"] || browserDisabled[p.Name] {
 			return model.ToolResult{OK: false, Output: "Browser tools are disabled for this chat. The user can re-enable them in the chat extensions panel."}, nil
@@ -917,6 +919,88 @@ func (m *Manager) executeBrowserTool(ctx context.Context, p toolParams) (any, er
 		output = output[:limit*2] + "\n[... browser output truncated]"
 	}
 	return model.ToolResult{OK: true, Output: output}, nil
+}
+
+func (m *Manager) executeAndroidToolkitTool(ctx context.Context, p toolParams) (any, error) {
+	project, err := m.store.GetProject(p.ProjectID)
+	if err != nil {
+		return model.ToolResult{OK: false, Output: err.Error()}, nil
+	}
+	if m.android == nil {
+		return model.ToolResult{OK: false, Output: "Android tools are not available in this server."}, nil
+	}
+	projectID := strings.TrimSpace(project.ID)
+	if projectID == "" {
+		projectID = p.ProjectID
+	}
+	root := strings.TrimSpace(project.Path)
+	if root == "" {
+		root = strings.TrimSpace(p.ProjectPath)
+	}
+	if root == "" {
+		return model.ToolResult{OK: false, Output: "project path is unavailable"}, nil
+	}
+	opts := android.ToolOptions{
+		ProjectID:   projectID,
+		ProjectPath: root,
+		RunID:       p.RunID,
+		Args:        p.Args,
+		Confirm: func(confirmCtx context.Context, prompt android.ConfirmPrompt) (bool, error) {
+			return m.askBrowserConfirmation(confirmCtx, p, browser.UserPrompt{
+				Header:            prompt.Header,
+				Question:          prompt.Question,
+				Options:           prompt.Options,
+				CustomPlaceholder: prompt.CustomPlaceholder,
+			})
+		},
+	}
+	provider, mdl := m.toolModelFor(p)
+	if provider != nil && mdl != nil {
+		opts.Vision = media.VisionModel{
+			Name:    mdl.Name,
+			ModelID: mdl.ModelID,
+			Vision:  mdl.Vision,
+			Audio:   mdl.Audio,
+		}
+		if strings.TrimSpace(provider.BaseURL) != "" && strings.TrimSpace(mdl.ModelID) != "" {
+			providerCopy := *provider
+			modelCopy := *mdl
+			opts.Vision.Caller = func(callCtx context.Context, system string, content []map[string]any) (string, error) {
+				return m.completeMultimodal(callCtx, &providerCopy, &modelCopy, system, content)
+			}
+		}
+	}
+	toolCtx, cancel := m.runToolContext(ctx, p.RunID)
+	defer cancel()
+	outcome := m.android.ExecuteTool(toolCtx, p.Name, opts)
+	output := truncateAndroidToolOutput(outcome.Output, m.cfg.ToolOutputLimit)
+	return model.ToolResult{OK: outcome.OK, Output: output}, nil
+}
+
+func truncateAndroidToolOutput(output string, limit int) string {
+	if limit <= 0 || len(output) <= limit*2 {
+		return output
+	}
+	markers := []string{}
+	body := []string{}
+	for _, line := range strings.Split(output, "\n") {
+		if strings.HasPrefix(strings.TrimSpace(line), media.MarkerPrefix) {
+			markers = append(markers, line)
+		} else {
+			body = append(body, line)
+		}
+	}
+	text := strings.TrimRight(strings.Join(body, "\n"), "\n")
+	if len(text) > limit*2 {
+		text = text[:limit*2] + "\n[... Android tool output truncated]"
+	}
+	if len(markers) > 0 {
+		if text != "" {
+			text += "\n"
+		}
+		text += strings.Join(markers, "\n")
+	}
+	return text
 }
 
 func (m *Manager) askBrowserConfirmation(ctx context.Context, p toolParams, prompt browser.UserPrompt) (bool, error) {

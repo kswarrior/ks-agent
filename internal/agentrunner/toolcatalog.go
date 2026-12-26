@@ -38,6 +38,13 @@ var fallbackBuiltinToolNames = []string{
 	"preview_app",
 	"open_preview",
 	"android_preview",
+	"android_apps",
+	"android_screen",
+	"android_input",
+	"android_ui",
+	"android_logs",
+	"android_device",
+	"android_test",
 	"update_plan",
 	"set_task_report",
 	"git_init",
@@ -238,6 +245,9 @@ var agentToolNames = map[string]bool{
 
 var previewToolNames = map[string]bool{
 	"preview_app": true, "open_preview": true, "android_preview": true,
+	"android_apps": true, "android_screen": true, "android_input": true,
+	"android_ui": true, "android_logs": true, "android_device": true,
+	"android_test": true,
 }
 
 var webToolNames = map[string]bool{
