@@ -1033,6 +1033,13 @@ fn is_write_tool(name: &str) -> bool {
             | "video_extract_frames"
             | "video_extract_audio"
             | "video_preview"
+            | "android_apps"
+            | "android_screen"
+            | "android_input"
+            | "android_ui"
+            | "android_logs"
+            | "android_device"
+            | "android_test"
     )
 }
 
@@ -1118,6 +1125,13 @@ fn role_allows_tool(role: &str, name: &str) -> bool {
                         | "webfetch"
                         | "websearch"
                         | "android_preview"
+                        | "android_apps"
+                        | "android_screen"
+                        | "android_input"
+                        | "android_ui"
+                        | "android_logs"
+                        | "android_device"
+                        | "android_test"
                 )
                 || name.starts_with("browser_")
                 || name.starts_with("mcp_")
@@ -1147,6 +1161,13 @@ fn role_allows_tool(role: &str, name: &str) -> bool {
                         | "webfetch"
                         | "websearch"
                         | "android_preview"
+                        | "android_apps"
+                        | "android_screen"
+                        | "android_input"
+                        | "android_ui"
+                        | "android_logs"
+                        | "android_device"
+                        | "android_test"
                 )
                 || name.starts_with("browser_")
                 || name.starts_with("mcp_")
@@ -1167,6 +1188,13 @@ fn role_allows_tool(role: &str, name: &str) -> bool {
                         | "webfetch"
                         | "websearch"
                         | "android_preview"
+                        | "android_apps"
+                        | "android_screen"
+                        | "android_input"
+                        | "android_ui"
+                        | "android_logs"
+                        | "android_device"
+                        | "android_test"
                 )
                 || name.starts_with("browser_")
                 || name.starts_with("mcp_")
@@ -1187,6 +1215,13 @@ fn role_allows_tool(role: &str, name: &str) -> bool {
                         | "webfetch"
                         | "websearch"
                         | "android_preview"
+                        | "android_apps"
+                        | "android_screen"
+                        | "android_input"
+                        | "android_ui"
+                        | "android_logs"
+                        | "android_device"
+                        | "android_test"
                 )
                 || name.starts_with("browser_")
                 || name.starts_with("mcp_")
@@ -1220,6 +1255,13 @@ fn role_allows_tool(role: &str, name: &str) -> bool {
                         | "preview_app"
                         | "open_preview"
                         | "android_preview"
+                        | "android_apps"
+                        | "android_screen"
+                        | "android_input"
+                        | "android_ui"
+                        | "android_logs"
+                        | "android_device"
+                        | "android_test"
                 )
                 || name.starts_with("browser_")
                 || name.starts_with("mcp_")
@@ -1292,7 +1334,7 @@ fn subagent_prompt(role: &str, params: &RunParams) -> String {
          - You cannot ask the user questions or create more subagents; make reasonable decisions and report assumptions.\n\
          - Batch related reads or independent tool calls into the same assistant turn whenever safe to conserve steps.\n\
          - For project images, GIFs and videos use the media tools (open_image, preview_image, analyze_image, describe_image, gif_*, video_*). Analyzed media is displayed inline in chat alongside the analysis (unsupported formats get an automatic preview). Vision/audio analysis requires the current model capability; never guess media content when a tool reports a capability error.\n\
-         - For Android apps, use android_preview to build the debug APK, start/reuse the real emulator, install/launch the app, inspect the live screen and interact (tap/swipe/text/key/back/home/recents/rotate); stop it when done to release emulator RAM.\n\
+         - For Android apps, use android_preview to build the debug APK, start/reuse the real emulator, install/launch the app, inspect the live screen and interact (tap/swipe/text/key/back/home/recents/rotate); stop it when done to release emulator RAM. Use the Android toolkit tools for deeper testing: android_apps (apps/lifecycle/deep links), android_screen (screenshots/vision/state/rotation), android_input (gestures/text/keys), android_ui (UI hierarchy selectors/tap/fill/wait/assert), android_logs (logcat/crashes/errors/network), android_device (permissions/notifications/dialogs/lifecycle/info) and android_test (multi-step flows with assertions, bug detection, screenshots and JSON/Markdown reports). The emulator starts lazily and stops when idle; consequential actions require confirmation.\n\
          - For web browsing and online research, use the browser_* tools. Search with browser_search, browser_search_bing or browser_search_duckduckgo (no API keys; Bing/DuckDuckGo preferred because Google often CAPTCHA-blocks server IPs — if Google returns verificationRequired, switch engine instead of retrying Google), open pages with browser_open_result or browser_navigate, inspect before acting with browser_snapshot, read with browser_read_page/browser_summarize_page, and interact with browser_click/browser_type/browser_fill_form/browser_scroll. Verify actions with snapshot or screenshots.\n\
          - Never solve or bypass CAPTCHAs, Cloudflare challenges, OTPs or logins. If a page requires human verification, stop and report exactly which page/challenge is pending so the user can complete it in the real browser window (browser_launch with headless=false, then browser_verification_resume); resume the task only after the user confirms completion. Consequential actions (purchases, payments, deletions, important form submissions, downloads/uploads outside approved paths, sensitive inputs) require explicit user confirmation; if confirmation is unavailable, do not perform them and report the blocker. Never echo passwords, tokens, cookie values or session secrets.\n\
          - Keep the final report focused: status, findings or files changed, commands run, and exact errors if any.",
@@ -1335,7 +1377,7 @@ fn subagent_prompt(role: &str, params: &RunParams) -> String {
             format!(
                 "ROLE: PREVIEW & MATCH (live app verification).\n\
                  Verify that the running web app matches the user's requested behavior and requirements.\n\
-                 Workflow: start or inspect the preview with preview_app (start/status) or open_preview if the app is already running; read the preview URL and logs; capture the rendered UI with preview_app action=screenshot (device phone/tablet/desktop/custom, width/height, full_page, url for a specific route, analyze=true for a vision description when the model supports it) to verify layout visually; use curl or webfetch against the preview URL to check pages, routes, status codes, rendered content and server errors; compare against the task requirements. For Android projects, start/build/install/launch with android_preview, inspect status/screenshot and interact with tap/swipe/text/key/back/home/recents/rotate actions to verify the UI and flows; stop the preview when done.\n\
+                 Workflow: start or inspect the preview with preview_app (start/status) or open_preview if the app is already running; read the preview URL and logs; capture the rendered UI with preview_app action=screenshot (device phone/tablet/desktop/custom, width/height, full_page, url for a specific route, analyze=true for a vision description when the model supports it) to verify layout visually; use curl or webfetch against the preview URL to check pages, routes, status codes, rendered content and server errors; compare against the task requirements. For Android projects, start/build/install/launch with android_preview, inspect status/screenshot and interact with tap/swipe/text/key/back/home/recents/rotate actions to verify the UI and flows; for deeper verification use the Android toolkit tools (android_apps, android_screen, android_input, android_ui, android_logs, android_device) and run reproducible multi-step checks with android_test (assertions, crash/error detection, screenshots and JSON/Markdown reports under .ks-agent/reports/android); consequential actions require confirmation; stop the preview when done.\n\
                  {policy_text}\n\
                  Finish with: status (matches / fixed / mismatch), preview URL, checks performed, and any remaining mismatch."
             )
