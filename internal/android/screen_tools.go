@@ -36,15 +36,18 @@ func parseWMSize(out string) (int, int, bool) {
 }
 
 func parseWMDensity(out string) (int, bool) {
-	match := wmDensityPattern.FindStringSubmatch(out)
-	if match == nil {
-		return 0, false
+	value := 0
+	found := false
+	for _, match := range wmDensityPattern.FindAllStringSubmatch(out, -1) {
+		density, err := strconv.Atoi(match[1])
+		if err != nil || density <= 0 {
+			continue
+		}
+		if strings.Contains(strings.ToLower(match[0]), "override") || !found {
+			value, found = density, true
+		}
 	}
-	value, err := strconv.Atoi(match[1])
-	if err != nil || value <= 0 {
-		return 0, false
-	}
-	return value, true
+	return value, found
 }
 
 // parseForegroundActivity extracts the resumed/foreground package and
