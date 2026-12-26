@@ -64,7 +64,7 @@ func parseDumpsysPackage(pkg, out string) packageInfo {
 			continue
 		}
 		switch {
-		case strings.HasSuffix(line, "permissions:"):
+		case strings.HasSuffix(strings.ToLower(line), "permissions:"):
 			section = strings.ToLower(line)
 			continue
 		case strings.HasSuffix(line, ":") && !strings.Contains(line, "="):

@@ -498,11 +498,11 @@ E/OtherTag(  2222): brief error
 	if entries[6].Parsed || entries[6].Message != "\tat com.example.Stack.trace(File.java:1)" {
 		t.Fatalf("continuation entry = %+v", entries[6])
 	}
-	if got := normalizeLogLevel("warn"); got != "W" {
-		t.Fatalf("normalizeLogLevel = %q", got)
+	if got, ok := normalizeLogLevel("warn"); !ok || got != "W" {
+		t.Fatalf("normalizeLogLevel = %q, %v", got, ok)
 	}
-	if got := normalizeLogLevel("error"); got != "E" {
-		t.Fatalf("normalizeLogLevel = %q", got)
+	if got, ok := normalizeLogLevel("error"); !ok || got != "E" {
+		t.Fatalf("normalizeLogLevel = %q, %v", got, ok)
 	}
 	if _, ok := normalizeLogLevel("bogus"); ok {
 		t.Fatal("invalid level accepted")
@@ -529,7 +529,7 @@ E/OtherTag(  2222): brief error
 	if got := filterLogEntries(entries, logFilter{PID: 1234}); len(got) != 6 {
 		t.Fatalf("pid filter = %d entries: %+v", len(got), got)
 	}
-	if got := filterLogEntries(entries, logFilter{Limit: 2}); len(got) != 2 || got[1].Level != "E" {
+	if got := filterLogEntries(entries, logFilter{Limit: 2}); len(got) != 2 || got[0].Level != "E" || got[1].Parsed {
 		t.Fatalf("limit filter = %+v", got)
 	}
 	if got := formatLogEntries(entries[:2], 10); !strings.Contains(got, "MyTag: debug message") || !strings.Contains(got, "1235 I MyTag: info message") {
@@ -708,50 +708,52 @@ add device 2: /dev/input/event1
 	}
 
 	s := &session{width: 720, height: 1280}
+	m := New(nil)
+	t.Cleanup(m.Close)
 	ctx := context.Background()
-	if _, err := buildInput(ctx, s, sdkInfo{}, "serial", "tap", map[string]any{}); err == nil {
+	if _, err := m.buildInput(ctx, s, sdkInfo{}, "serial", "tap", map[string]any{}); err == nil {
 		t.Fatal("tap without coordinates accepted")
 	}
-	tap, err := buildInput(ctx, s, sdkInfo{}, "serial", "tap", map[string]any{"x": 100, "y": 200})
+	tap, err := m.buildInput(ctx, s, sdkInfo{}, "serial", "tap", map[string]any{"x": 100, "y": 200})
 	if err != nil || tap.Type != "tap" || tap.X != 100 || tap.Y != 200 {
 		t.Fatalf("tap input = %+v, %v", tap, err)
 	}
-	longPress, err := buildInput(ctx, s, sdkInfo{}, "serial", "long_press", map[string]any{"x": 10, "y": 20, "duration_ms": 500})
+	longPress, err := m.buildInput(ctx, s, sdkInfo{}, "serial", "long_press", map[string]any{"x": 10, "y": 20, "duration_ms": 500})
 	if err != nil || longPress.Type != "swipe" || longPress.X != 10 || longPress.Y != 20 ||
 		longPress.X2 != 10 || longPress.Y2 != 20 || longPress.DurationMS != 500 {
 		t.Fatalf("long_press input = %+v, %v", longPress, err)
 	}
-	scroll, err := buildInput(ctx, s, sdkInfo{}, "serial", "scroll", map[string]any{"direction": "down"})
+	scroll, err := m.buildInput(ctx, s, sdkInfo{}, "serial", "scroll", map[string]any{"direction": "down"})
 	if err != nil || scroll.Type != "swipe" || scroll.X != 360 || scroll.Y != 1024 || scroll.X2 != 360 || scroll.Y2 != 256 || scroll.DurationMS != 300 {
 		t.Fatalf("scroll down input = %+v, %v", scroll, err)
 	}
-	scrollRight, err := buildInput(ctx, s, sdkInfo{}, "serial", "scroll", map[string]any{"direction": "right"})
+	scrollRight, err := m.buildInput(ctx, s, sdkInfo{}, "serial", "scroll", map[string]any{"direction": "right"})
 	if err != nil || scrollRight.X != 576 || scrollRight.Y != 640 || scrollRight.Y2 != 640 || scrollRight.X2 != 144 {
 		t.Fatalf("scroll right input = %+v, %v", scrollRight, err)
 	}
-	if _, err := buildInput(ctx, s, sdkInfo{}, "serial", "scroll", map[string]any{"direction": "sideways"}); err == nil {
+	if _, err := m.buildInput(ctx, s, sdkInfo{}, "serial", "scroll", map[string]any{"direction": "sideways"}); err == nil {
 		t.Fatal("invalid scroll direction accepted")
 	}
-	text, err := buildInput(ctx, s, sdkInfo{}, "serial", "text", map[string]any{"text": "hello"})
+	text, err := m.buildInput(ctx, s, sdkInfo{}, "serial", "text", map[string]any{"text": "hello"})
 	if err != nil || text.Type != "text" || text.Text != "hello" {
 		t.Fatalf("text input = %+v, %v", text, err)
 	}
-	if _, err := buildInput(ctx, s, sdkInfo{}, "serial", "text", map[string]any{"text": "line\nbreak"}); err == nil {
+	if _, err := m.buildInput(ctx, s, sdkInfo{}, "serial", "text", map[string]any{"text": "line\nbreak"}); err == nil {
 		t.Fatal("control character text accepted")
 	}
-	key, err := buildInput(ctx, s, sdkInfo{}, "serial", "key", map[string]any{"key": "enter"})
+	key, err := m.buildInput(ctx, s, sdkInfo{}, "serial", "key", map[string]any{"key": "enter"})
 	if err != nil || key.Key != "enter" {
 		t.Fatalf("key input = %+v, %v", key, err)
 	}
-	rotate, err := buildInput(ctx, s, sdkInfo{}, "serial", "rotate", map[string]any{"rotation": 2})
+	rotate, err := m.buildInput(ctx, s, sdkInfo{}, "serial", "rotate", map[string]any{"rotation": 2})
 	if err != nil || rotate.Rotation == nil || *rotate.Rotation != 2 {
 		t.Fatalf("rotate input = %+v, %v", rotate, err)
 	}
-	rotateNext, err := buildInput(ctx, s, sdkInfo{}, "serial", "rotate", map[string]any{})
+	rotateNext, err := m.buildInput(ctx, s, sdkInfo{}, "serial", "rotate", map[string]any{})
 	if err != nil || rotateNext.Rotation != nil {
 		t.Fatalf("rotate next input = %+v, %v", rotateNext, err)
 	}
-	if _, err := buildInput(ctx, s, sdkInfo{}, "serial", "explode", map[string]any{}); err == nil {
+	if _, err := m.buildInput(ctx, s, sdkInfo{}, "serial", "explode", map[string]any{}); err == nil {
 		t.Fatal("unknown input action accepted")
 	}
 }

@@ -298,13 +298,13 @@ func parseNotifications(out string) []UINotification {
 			record.ID = m[1]
 		}
 		if m := notifTagRe.FindStringSubmatch(header); m != nil {
-			record.Tag = strings.Trim(m[1], "{}[],")
+			record.Tag = strings.Trim(m[1], "{}[],()")
 			if strings.EqualFold(record.Tag, "null") {
 				record.Tag = ""
 			}
 		}
 		if m := channelKeyRe.FindStringSubmatch(header); m != nil {
-			record.Channel = m[1]
+			record.Channel = strings.Trim(m[1], "{}[],()")
 		}
 		for j := i + 1; j < len(lines) && j < i+220; j++ {
 			line := lines[j]
@@ -640,11 +640,14 @@ func extractDialogs(nodes []UINode) []UIDialog {
 			if text == "" || isDialogButton(node) {
 				continue
 			}
+			lowerID := strings.ToLower(node.ResourceID)
+			isMessageNode := strings.HasSuffix(lowerID, ":id/message") || strings.Contains(lowerID, "permission_message")
+			isTitleNode := strings.HasSuffix(lowerID, ":id/alerttitle")
 			lowerClass := strings.ToLower(node.ClassName)
 			if strings.Contains(lowerClass, "textview") || strings.HasSuffix(lowerClass, ".textview") {
-				if title == "" {
+				if title == "" && !isMessageNode {
 					title = text
-				} else if message == "" && text != title {
+				} else if message == "" && text != title && !isTitleNode {
 					message = text
 				}
 			}
