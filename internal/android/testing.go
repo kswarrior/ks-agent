@@ -452,7 +452,6 @@ func (m *Manager) runFlowStep(ctx context.Context, opts ToolOptions, reportDir s
 		out := m.toolApps(ctx, stepOpts)
 		return result, out, nil, "", firstNonEmptyTool(pkg, m.currentPackageAfter(opts))
 	case "clear_data", "clear_app_data":
-		result.Assertion = false
 		stepArgs["action"] = "clear"
 		return result, m.toolApps(ctx, stepOpts), nil, "", pkg
 	case "uninstall":
@@ -462,9 +461,7 @@ func (m *Manager) runFlowStep(ctx context.Context, opts ToolOptions, reportDir s
 		stepArgs["action"] = "deep_link"
 		return result, m.toolApps(ctx, stepOpts), nil, "", pkg
 	case "install", "install_app":
-		if toolStr(step, "action") == "install" {
-			stepArgs["action"] = "install"
-		}
+		stepArgs["action"] = "install"
 		out := m.toolApps(ctx, stepOpts)
 		return result, out, nil, "", firstNonEmptyTool(pkg, m.currentPackageAfter(opts))
 	case "launch", "launch_app", "launch_project":
@@ -560,10 +557,7 @@ func (m *Manager) flowScreenshot(ctx context.Context, opts ToolOptions, reportDi
 }
 
 func (m *Manager) collectFlowBugs(ctx context.Context, opts ToolOptions, pkg string) ([]CrashRecord, int, []string, error) {
-	if opts.Confirm == nil {
-		// No confirmation needed: logcat reads are non-destructive.
-		_ = opts
-	}
+	_ = ctx // uses the session context via withToolDevice
 	var crashes []CrashRecord
 	var errorCount int
 	var errorSamples []string

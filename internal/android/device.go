@@ -463,20 +463,7 @@ func (m *Manager) deviceNotificationShade(ctx context.Context, opts ToolOptions)
 func (m *Manager) deviceOrientation(ctx context.Context, opts ToolOptions) ToolOutcome {
 	_, hasRotation := opts.Args["rotation"]
 	_, hasAuto := opts.Args["auto"]
-	if hasRotation || hasAuto {
-		auto := toolBool(opts.Args, "auto", false)
-		if auto && !hasRotation {
-			var out string
-			err := m.withToolDevice(opts.ProjectID, opts.ProjectPath, opts.RunID, func(callCtx context.Context, s *session, info sdkInfo, serial string) error {
-				var runErr error
-				out, runErr = m.runDeviceADB(callCtx, 20*time.Second, info, serial, "shell", "settings", "put", "system", "accelerometer_rotation", "1")
-				return runErr
-			})
-			if err != nil {
-				return failOut("Cannot enable Android auto-rotate: %v%s", err, formatTail(out, 300))
-			}
-			return okOut("Android orientation set to automatic rotation.")
-		}
+	if hasRotation {
 		next := toolInt(opts.Args, "rotation", 0)
 		if next < 0 || next > 3 {
 			return failOut("rotation must be between 0 and 3")
@@ -503,6 +490,25 @@ func (m *Manager) deviceOrientation(ctx context.Context, opts ToolOptions) ToolO
 			return failOut("Cannot set Android orientation: %v", err)
 		}
 		return okOut(lines)
+	}
+	if hasAuto {
+		auto := toolBool(opts.Args, "auto", false)
+		value := "0"
+		message := "Android orientation set to manual rotation (auto-rotate off)."
+		if auto {
+			value = "1"
+			message = "Android orientation set to automatic rotation."
+		}
+		var out string
+		err := m.withToolDevice(opts.ProjectID, opts.ProjectPath, opts.RunID, func(callCtx context.Context, s *session, info sdkInfo, serial string) error {
+			var runErr error
+			out, runErr = m.runDeviceADB(callCtx, 20*time.Second, info, serial, "shell", "settings", "put", "system", "accelerometer_rotation", value)
+			return runErr
+		})
+		if err != nil {
+			return failOut("Cannot set Android orientation: %v%s", err, formatTail(out, 300))
+		}
+		return okOut(message)
 	}
 	var lines []string
 	err := m.withToolDevice(opts.ProjectID, opts.ProjectPath, opts.RunID, func(callCtx context.Context, s *session, info sdkInfo, serial string) error {
@@ -546,15 +552,17 @@ type UIDialog struct {
 	Buttons []UIDialogButton `json:"buttons,omitempty"`
 }
 
+// isSystemDialogPackage reports whether a package hosts Android system dialog
+// activities. SystemUI and Settings are intentionally excluded because they
+// render lots of non-dialog UI; their dialogs are detected by ids/classes and
+// package-specific markers below.
 func isSystemDialogPackage(pkg string) bool {
 	pkg = strings.ToLower(strings.TrimSpace(pkg))
+	if pkg == "" {
+		return false
+	}
 	if pkg == "android" {
 		return true
-	}
-	for _, marker := range []string{"permissioncontroller", "packageinstaller", "systemui", "settings"} {
-		if strings.Contains(pkg, marker) {
-			return false // systemui/settings have lots of non-dialog UI; handled by ids/classes below
-		}
 	}
 	return strings.Contains(pkg, "permissioncontroller") || strings.Contains(pkg, "packageinstaller")
 }
@@ -576,15 +584,24 @@ func isDialogButton(node UINode) bool {
 	return false
 }
 
-// extractDialogs identifies the active dialog from UI hierarchy nodes.
+// extractDialogs identifies the active dialog from visible UI hierarchy nodes.
 func extractDialogs(nodes []UINode) []UIDialog {
 	if len(nodes) == 0 {
+		return nil
+	}
+	visible := make([]UINode, 0, len(nodes))
+	for _, node := range nodes {
+		if node.Bounds.visible() {
+			visible = append(visible, node)
+		}
+	}
+	if len(visible) == 0 {
 		return nil
 	}
 	hasMarker := false
 	title, message, dialogPkg := "", "", ""
 	var buttons []UIDialogButton
-	for _, node := range nodes {
+	for _, node := range visible {
 		lowerID := strings.ToLower(node.ResourceID)
 		lowerClass := strings.ToLower(node.ClassName)
 		if strings.HasSuffix(lowerID, ":id/alerttitle") || strings.HasSuffix(lowerID, ":id/message") ||
@@ -601,12 +618,7 @@ func extractDialogs(nodes []UINode) []UIDialog {
 			hasMarker = true
 		}
 		if (strings.HasSuffix(lowerID, ":id/message") || strings.Contains(lowerID, "permission_message")) && message == "" && text != "" {
-			if strings.Contains(lowerID, "permission_message") && title == "" {
-				// Permission dialogs often show the prompt text as the main message.
-				message = text
-			} else {
-				message = text
-			}
+			message = text
 			hasMarker = true
 		}
 		if isDialogButton(node) {
@@ -623,7 +635,7 @@ func extractDialogs(nodes []UINode) []UIDialog {
 	// If no explicit title/message IDs were present (for example a custom
 	// AlertDialog layout), fall back to text nodes in the dialog window.
 	if title == "" || message == "" {
-		for _, node := range nodes {
+		for _, node := range visible {
 			text := strings.TrimSpace(node.Text)
 			if text == "" || isDialogButton(node) {
 				continue
@@ -639,7 +651,7 @@ func extractDialogs(nodes []UINode) []UIDialog {
 		}
 	}
 	if dialogPkg == "" {
-		for _, node := range nodes {
+		for _, node := range visible {
 			if node.Package != "" {
 				dialogPkg = node.Package
 				break
