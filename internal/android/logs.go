@@ -220,7 +220,6 @@ var (
 	anrInRe        = regexp.MustCompile(`ANR in\s+([A-Za-z0-9_.:]+)`)
 	amCrashRe      = regexp.MustCompile(`am_crash:\s*\[[^,]*,\s*\d+,\s*([A-Za-z0-9_.]+)`)
 	amAnrRe        = regexp.MustCompile(`am_anr:\s*\[[^,]*,\s*\d+,\s*([A-Za-z0-9_.]+)`)
-	fatalSignalRe  = regexp.MustCompile(`Fatal signal \d+.*?(?:in\s+([A-Za-z0-9_.]+))?`)
 	crashNativePkg = regexp.MustCompile(`>>>\s*([A-Za-z0-9_.]+)\s*<<<`)
 	pidNameRe      = regexp.MustCompile(`pid:\s*\d+,\s*tid:\s*\d+.*?name:\s*([^\s]+)`)
 )
@@ -267,9 +266,8 @@ func parseCrashes(raw string) []CrashRecord {
 		entry := entries[i]
 		msg := entry.Message
 		lowerMsg := strings.ToLower(msg)
-		tagLower := strings.ToLower(entry.Tag)
 
-		if strings.Contains(msg, "FATAL EXCEPTION") || strings.Contains(msg, "am_crash:") || strings.Contains(tagLower, "androidruntime") && strings.Contains(msg, "FATAL EXCEPTION") {
+		if strings.Contains(msg, "FATAL EXCEPTION") || strings.Contains(msg, "am_crash:") {
 			record := CrashRecord{Kind: "crash", Lines: []string{}}
 			if m := processFieldRe.FindStringSubmatch(msg); m != nil {
 				record.Process = m[1]
@@ -306,15 +304,10 @@ func parseCrashes(raw string) []CrashRecord {
 						record.Process = m[1]
 					}
 				}
-				if record.Message == "" || record.Message == "FATAL EXCEPTION" {
-					if cm := processFieldRe.FindStringSubmatch(cur.Message); cm != nil && j > i {
+				if j > i && (record.Message == "" || record.Message == "FATAL EXCEPTION") {
+					if j == i+1 || processFieldRe.MatchString(cur.Message) {
 						record.Message = strings.TrimSpace(cur.Message)
-						_ = cm
 					}
-				}
-				// Include the exception line as part of the summary when found.
-				if j == i+1 && record.Message == "" {
-					record.Message = strings.TrimSpace(cur.Message)
 				}
 			}
 			if record.Process != "" {

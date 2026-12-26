@@ -85,13 +85,16 @@ func parseDumpsysPackage(pkg, out string) packageInfo {
 			}
 			continue
 		}
-		if strings.HasPrefix(section, "requested permissions") {
-			perm := strings.TrimSpace(strings.TrimPrefix(line, "android.permission."))
-			if strings.HasPrefix(line, "android.permission.") {
-				perm = strings.TrimSpace(line)
-			} else {
-				perm = strings.TrimSpace(strings.Split(line, ":")[0])
+		if strings.HasPrefix(section, "grantedpermissions:") || strings.HasPrefix(section, "granted permissions") {
+			// Legacy dumpsys format lists fully granted permissions one per line.
+			perm := strings.TrimSpace(strings.Split(line, ":")[0])
+			if permissionNamePattern.MatchString(perm) {
+				info.Permissions[perm] = true
 			}
+			continue
+		}
+		if strings.HasPrefix(section, "requested permissions") {
+			perm := strings.TrimSpace(strings.Split(line, ":")[0])
 			if permissionNamePattern.MatchString(perm) {
 				seen := false
 				for _, existing := range info.RequestedPerms {
