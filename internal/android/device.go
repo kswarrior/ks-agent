@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"regexp"
 	"sort"
-	"strconv"
 	"strings"
 	"time"
 )
@@ -875,5 +874,3 @@ func (m *Manager) deviceLifecycle(ctx context.Context, opts ToolOptions) ToolOut
 	}
 	return okOut(strings.Join(lines, "\n"))
 }
-
-var _ = strconv.Itoa

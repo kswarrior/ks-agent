@@ -508,14 +508,28 @@ func (m *Manager) uiTap(ctx context.Context, opts ToolOptions) ToolOutcome {
 }
 
 func (m *Manager) uiFill(ctx context.Context, opts ToolOptions) ToolOutcome {
-	sel, err := parseUISelector(opts.Args)
+	fillText := toolStrAny(opts.Args, "value", "input_text", "text_to_fill")
+	if fillText == "" {
+		if raw, ok := opts.Args["text"].(string); ok {
+			fillText = raw
+		}
+	}
+	selectorArgs := opts.Args
+	if _, hasValue := opts.Args["value"]; !hasValue {
+		if _, hasInput := opts.Args["input_text"]; !hasInput {
+			if _, hasToFill := opts.Args["text_to_fill"]; !hasToFill {
+				// Treat `text` as the value to type unless a dedicated value
+				// field was supplied; other selector fields identify the node.
+				selectorArgs = copyToolArgs(opts.Args)
+				delete(selectorArgs, "text")
+			}
+		}
+	}
+	sel, err := parseUISelector(selectorArgs)
 	if err != nil {
 		return failOut("%v", err)
 	}
-	text := toolStr(opts.Args, "text")
-	if raw, ok := opts.Args["text"].(string); ok {
-		text = raw
-	}
+	text := fillText
 	if err := validateTextInput(text); err != nil {
 		return failOut("%v", err)
 	}

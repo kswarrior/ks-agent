@@ -93,7 +93,16 @@ func parseDumpsysPackage(pkg, out string) packageInfo {
 				perm = strings.TrimSpace(strings.Split(line, ":")[0])
 			}
 			if permissionNamePattern.MatchString(perm) {
-				info.RequestedPerms = append(info.RequestedPerms, perm)
+				seen := false
+				for _, existing := range info.RequestedPerms {
+					if existing == perm {
+						seen = true
+						break
+					}
+				}
+				if !seen {
+					info.RequestedPerms = append(info.RequestedPerms, perm)
+				}
 			}
 			continue
 		}
