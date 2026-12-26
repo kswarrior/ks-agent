@@ -111,6 +111,12 @@ type Manager struct {
 	frameH      int
 	frameSerial string
 	frameTime   time.Time
+
+	// Injectable hooks for tests and deterministic tooling. Nil means use
+	// the real adb / emulator implementation.
+	adbRun     func(ctx context.Context, timeout time.Duration, info sdkInfo, args ...string) (string, error)
+	rawCapture func(ctx context.Context, info sdkInfo, serial string) ([]byte, error)
+	ensureHook func(ctx context.Context, s *session, logf func(string)) error
 }
 
 func New(cfg *config.Config) *Manager {
@@ -127,6 +133,20 @@ func New(cfg *config.Config) *Manager {
 	m.bootSem <- struct{}{}
 	m.frameSem <- struct{}{}
 	return m
+}
+
+func (m *Manager) runADB(ctx context.Context, timeout time.Duration, info sdkInfo, args ...string) (string, error) {
+	if m.adbRun != nil {
+		return m.adbRun(ctx, timeout, info, args...)
+	}
+	return runADBTimeout(ctx, timeout, info, args...)
+}
+
+func (m *Manager) ensureEmulatorReady(ctx context.Context, s *session, logf func(string)) error {
+	if m.ensureHook != nil {
+		return m.ensureHook(ctx, s, logf)
+	}
+	return m.ensureEmulator(ctx, s, logf)
 }
 
 func (m *Manager) ramMB() int {
@@ -459,7 +479,7 @@ func (m *Manager) startEmulator(s *session, ctx context.Context, logf func(strin
 		s.stage = "starting emulator"
 	}
 	s.mu.Unlock()
-	if err := m.ensureEmulator(ctx, s, logf); err != nil {
+	if err := m.ensureEmulatorReady(ctx, s, logf); err != nil {
 		return err
 	}
 	now := time.Now().UnixMilli()
@@ -572,7 +592,7 @@ func (m *Manager) launchSession(s *session, ctx context.Context, projectPath str
 	s.stage = "booting Android emulator"
 	s.mu.Unlock()
 
-	if err := m.ensureEmulator(ctx, s, logf); err != nil {
+	if err := m.ensureEmulatorReady(ctx, s, logf); err != nil {
 		return err
 	}
 	m.mu.Lock()
@@ -1218,7 +1238,7 @@ func (m *Manager) waitForBoot(ctx context.Context, s *session, emu *emulator, in
 			}
 		}
 		if serial != "" {
-			out, err := runADBTimeout(ctx, 8*time.Second, info, "-s", serial, "shell", "getprop", "sys.boot_completed")
+			out, err := m.runADB(ctx, 8*time.Second, info, "-s", serial, "shell", "getprop", "sys.boot_completed")
 			if err == nil && strings.TrimSpace(out) == "1" {
 				return serial, nil
 			}
@@ -1262,7 +1282,7 @@ func formatTail(text string, max int) string {
 
 func (m *Manager) postBootSetup(ctx context.Context, info sdkInfo, serial string) {
 	cmd := "settings put global window_animation_scale 0; settings put global transition_animation_scale 0; settings put global animator_duration_scale 0; wm dismiss-keyguard"
-	_, _ = runADBTimeout(ctx, 25*time.Second, info, "-s", serial, "shell", cmd)
+	_, _ = m.runADB(ctx, 25*time.Second, info, "-s", serial, "shell", cmd)
 }
 
 func (m *Manager) markEmulatorExited(emu *emulator, waitErr error) {
@@ -1342,7 +1362,7 @@ func runADBTimeout(parent context.Context, timeout time.Duration, info sdkInfo, 
 
 func (m *Manager) adbInstall(ctx context.Context, s *session, info sdkInfo, serial, apkPath string, logf func(string)) error {
 	timeout := m.installTimeout()
-	out, err := runADBTimeout(ctx, timeout, info, "-s", serial, "install", "-r", "-t", apkPath)
+	out, err := m.runADB(ctx, timeout, info, "-s", serial, "install", "-r", "-t", apkPath)
 	if err != nil {
 		if ctx.Err() != nil {
 			return ctx.Err()
@@ -1362,11 +1382,11 @@ func (m *Manager) adbInstall(ctx context.Context, s *session, info sdkInfo, seri
 
 func (m *Manager) adbLaunch(ctx context.Context, s *session, info sdkInfo, serial, pkg, activity string, forceStop bool, logf func(string)) error {
 	if forceStop {
-		_, _ = runADBTimeout(ctx, 20*time.Second, info, "-s", serial, "shell", "am", "force-stop", pkg)
+		_, _ = m.runADB(ctx, 20*time.Second, info, "-s", serial, "shell", "am", "force-stop", pkg)
 	}
 	component := componentFor(pkg, activity)
 	if activity != "" && strings.Contains(component, "/") {
-		out, err := runADBTimeout(ctx, 120*time.Second, info, "-s", serial, "shell", "am", "start", "-W", "-n", component)
+		out, err := m.runADB(ctx, 120*time.Second, info, "-s", serial, "shell", "am", "start", "-W", "-n", component)
 		if err != nil {
 			if ctx.Err() != nil {
 				return ctx.Err()
@@ -1380,7 +1400,7 @@ func (m *Manager) adbLaunch(ctx context.Context, s *session, info sdkInfo, seria
 		logf(tailText(out, 400))
 		return nil
 	}
-	out, err := runADBTimeout(ctx, 120*time.Second, info, "-s", serial, "shell", "monkey", "-p", pkg, "-c", "android.intent.category.LAUNCHER", "1")
+	out, err := m.runADB(ctx, 120*time.Second, info, "-s", serial, "shell", "monkey", "-p", pkg, "-c", "android.intent.category.LAUNCHER", "1")
 	if err != nil {
 		if ctx.Err() != nil {
 			return ctx.Err()
@@ -1396,7 +1416,7 @@ func (m *Manager) adbLaunch(ctx context.Context, s *session, info sdkInfo, seria
 }
 
 func (m *Manager) resolveActivity(ctx context.Context, info sdkInfo, serial, pkg string) string {
-	out, err := runADBTimeout(ctx, 20*time.Second, info, "-s", serial, "shell", "cmd", "package", "resolve-activity", "--brief", "-c", "android.intent.category.LAUNCHER", pkg)
+	out, err := m.runADB(ctx, 20*time.Second, info, "-s", serial, "shell", "cmd", "package", "resolve-activity", "--brief", "-c", "android.intent.category.LAUNCHER", pkg)
 	if err != nil {
 		return ""
 	}
@@ -1493,24 +1513,37 @@ func (m *Manager) captureFrame(requestCtx, sessionCtx context.Context, info sdkI
 	m.cacheMu.Unlock()
 	capCtx, cancel := context.WithTimeout(sessionCtx, 60*time.Second)
 	defer cancel()
-	if info.ADB == "" {
-		return nil, 0, 0, errors.New("adb is not available")
-	}
-	cmd := exec.CommandContext(capCtx, info.ADB, "-s", serial, "exec-out", "screencap")
-	cmd.Env = toolEnv(info)
-	var stdout, stderr bytes.Buffer
-	cmd.Stdout = &stdout
-	cmd.Stderr = &stderr
-	if err := cmd.Run(); err != nil {
-		if errors.Is(capCtx.Err(), context.DeadlineExceeded) {
-			return nil, 0, 0, errors.New("screencap timed out after 60s")
+	var raw []byte
+	if m.rawCapture != nil {
+		var err error
+		raw, err = m.rawCapture(capCtx, info, serial)
+		if err != nil {
+			if capCtx.Err() != nil {
+				return nil, 0, 0, capCtx.Err()
+			}
+			return nil, 0, 0, err
 		}
-		if capCtx.Err() != nil {
-			return nil, 0, 0, capCtx.Err()
+	} else {
+		if info.ADB == "" {
+			return nil, 0, 0, errors.New("adb is not available")
 		}
-		return nil, 0, 0, fmt.Errorf("%v: %s", err, strings.TrimSpace(stderr.String()))
+		cmd := exec.CommandContext(capCtx, info.ADB, "-s", serial, "exec-out", "screencap")
+		cmd.Env = toolEnv(info)
+		var stdout, stderr bytes.Buffer
+		cmd.Stdout = &stdout
+		cmd.Stderr = &stderr
+		if err := cmd.Run(); err != nil {
+			if errors.Is(capCtx.Err(), context.DeadlineExceeded) {
+				return nil, 0, 0, errors.New("screencap timed out after 60s")
+			}
+			if capCtx.Err() != nil {
+				return nil, 0, 0, capCtx.Err()
+			}
+			return nil, 0, 0, fmt.Errorf("%v: %s", err, strings.TrimSpace(stderr.String()))
+		}
+		raw = stdout.Bytes()
 	}
-	img, err := decodeScreenshot(stdout.Bytes())
+	img, err := decodeScreenshot(raw)
 	if err != nil {
 		return nil, 0, 0, err
 	}
@@ -1730,7 +1763,7 @@ func (m *Manager) Input(projectID, token string, in Input) error {
 			return apperr.BadRequest("rotation must be between 0 and 3")
 		}
 		remote = fmt.Sprintf("settings put system accelerometer_rotation 0; settings put system user_rotation %d; wm user-rotation lock %d >/dev/null 2>&1 || true", next, next)
-		out, err := runADBTimeout(sCtx, 20*time.Second, info, "-s", serial, "shell", remote)
+		out, err := m.runADB(sCtx, 20*time.Second, info, "-s", serial, "shell", remote)
 		if err != nil {
 			if sCtx.Err() != nil {
 				return apperr.Conflict("Android preview session is no longer active")
@@ -1748,7 +1781,7 @@ func (m *Manager) Input(projectID, token string, in Input) error {
 	default:
 		return apperr.BadRequest("unsupported input type %q (use tap, swipe, text, key, back, home, recents, rotate)", in.Type)
 	}
-	if _, err := runADBTimeout(sCtx, 25*time.Second, info, "-s", serial, "shell", remote); err != nil {
+	if _, err := m.runADB(sCtx, 25*time.Second, info, "-s", serial, "shell", remote); err != nil {
 		if sCtx.Err() != nil {
 			return apperr.Conflict("Android preview session is no longer active")
 		}

@@ -128,6 +128,13 @@ func (v VisionModel) label() string {
 	}
 }
 
+// RequireVision reports whether the current model can analyze images and has
+// a multimodal caller available. Callers must return this error instead of
+// guessing image content when the model lacks vision capability.
+func (v VisionModel) RequireVision() error {
+	return v.requireVision()
+}
+
 func (v VisionModel) requireVision() error {
 	if !v.Vision {
 		return fmt.Errorf(
