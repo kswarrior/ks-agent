@@ -2054,6 +2054,8 @@ async fn run_delegate(
             let content_run_id = params.run_id.clone();
             let content_id = id.clone();
             let content_role = role.clone();
+            let output_started = Arc::new(AtomicBool::new(false));
+            let output_started_ref = output_started.clone();
             let streamed = llm::stream_completion(llm::StreamOptions {
                 base_url: &provider.base_url,
                 api_key: &provider.api_key,
@@ -2069,6 +2071,7 @@ async fn run_delegate(
                 idle_timeout_ms: 600_000,
                 cancel: &mut *cancel,
                 on_content: Some(Box::new(move |text: &str| {
+                    output_started_ref.store(true, Ordering::SeqCst);
                     content_engine.emit(
                         &content_run_id,
                         json!({
@@ -2080,7 +2083,7 @@ async fn run_delegate(
                     );
                 })),
                 on_reasoning: None,
-                output_started: None,
+                output_started: Some(output_started.clone()),
             })
             .await;
             match streamed {
@@ -2099,7 +2102,13 @@ async fn run_delegate(
                         );
                         return ToolResult::fail("Subagent was cancelled");
                     }
-                    let allowed = llm::retryable(&error, &settings) && attempt < 1;
+                    let allowed = retry_allowed(
+                        &retry_config,
+                        attempt,
+                        output_started.load(Ordering::SeqCst),
+                        &error,
+                        &settings,
+                    );
                     if !allowed {
                         let message = format!("Subagent {} failed: {}", role, error.message);
                         emit_subagent_done(
@@ -2115,6 +2124,23 @@ async fn run_delegate(
                         return ToolResult::fail(message);
                     }
                     let delay = llm::retry_delay(&error, attempt, &settings);
+                    let mut event = llm::describe(&error, Some(attempt + 1), Some(true));
+                    if let Some(object) = event.as_object_mut() {
+                        object.insert("type".into(), json!("subagent_retry"));
+                        object.insert("id".into(), json!(id.as_str()));
+                        object.insert("role".into(), json!(role.as_str()));
+                        object.insert("attempt".into(), json!(attempt + 1));
+                        object.insert(
+                            "maxAttempts".into(),
+                            if retry_config.unlimited {
+                                Value::Null
+                            } else {
+                                json!(retry_config.max_retries)
+                            },
+                        );
+                        object.insert("delayMs".into(), json!(delay));
+                    }
+                    engine.emit(&params.run_id, event);
                     tokio::select! {
                         _ = cancel.changed() => {
                             emit_subagent_done(
@@ -2363,4 +2389,128 @@ fn emit_rpc_failure(engine: &Engine, params: &RunParams, message: &str) {
 #[allow(dead_code)]
 fn unused_tool_result(result: &ToolResult) -> Value {
     result.json()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn server_error() -> ProviderError {
+        ProviderError {
+            status: 500,
+            message: "server error".into(),
+            provider_message: "server error".into(),
+            title: "Server Error".into(),
+            code: None,
+            details: None,
+            retry_after_ms: None,
+            network: false,
+            timeout: false,
+            aborted: false,
+        }
+    }
+
+    #[test]
+    fn subagent_total_cap_enforced_atomically() {
+        let counter = AtomicU64::new(0);
+        assert!(reserve_subagent_slot(&counter, 2));
+        assert!(reserve_subagent_slot(&counter, 2));
+        assert!(!reserve_subagent_slot(&counter, 2));
+        assert_eq!(counter.load(Ordering::SeqCst), 2);
+        assert_eq!(normalize_subagent_max_total(0), 20);
+        assert_eq!(normalize_subagent_max_total(-4), 20);
+        assert_eq!(normalize_subagent_max_total(3), 3);
+    }
+
+    #[test]
+    fn only_read_only_explore_roles_run_in_parallel() {
+        assert!(role_is_parallel_safe("explore"));
+        for role in ["execute", "debug", "test", "preview", "general", ""] {
+            assert!(!role_is_parallel_safe(role), "{role} must not parallelize");
+        }
+        assert_eq!(delegate_role(r#"{"role":" EXPLORE "}"#), "explore");
+        assert_eq!(delegate_role("{}"), "general");
+    }
+
+    #[test]
+    fn read_tools_parallelize_but_write_and_side_effect_tools_do_not() {
+        for name in [
+            "read_file",
+            "read_multiple_files",
+            "grep",
+            "glob",
+            "tree",
+            "git_status",
+            "git_diff",
+            "websearch",
+        ] {
+            assert!(is_parallel_read_tool(name), "{name} should be parallel-safe");
+        }
+        for name in [
+            "write_file",
+            "edit_file",
+            "apply_patch",
+            "run_shell",
+            "delegate_task",
+            "ask_question",
+            "browser_click",
+            "mcp_server_tool",
+            "ext_pack_tool",
+        ] {
+            assert!(
+                !is_parallel_read_tool(name),
+                "{name} must stay sequential"
+            );
+        }
+    }
+
+    #[test]
+    fn delegate_prompt_includes_optional_parent_context() {
+        assert_eq!(delegate_prompt("  fix bug  ", "  "), "fix bug");
+        let prompt = delegate_prompt("fix bug", "file: src/lib.rs");
+        assert!(prompt.contains("## Parent context\nfile: src/lib.rs"));
+        assert!(prompt.contains("## Task\nfix bug"));
+    }
+
+    #[test]
+    fn subagent_retries_honor_configured_limits_and_stream_guard() {
+        let settings = json!({
+            "enabled": true,
+            "unlimited": false,
+            "maxRetries": 2,
+            "retryOnServerErrors": true
+        });
+        let config = parse_retry_config(&settings);
+        assert!(retry_allowed(&config, 0, false, &server_error(), &settings));
+        assert!(retry_allowed(&config, 1, false, &server_error(), &settings));
+        assert!(!retry_allowed(&config, 2, false, &server_error(), &settings));
+        assert!(!retry_allowed(&config, 0, true, &server_error(), &settings));
+
+        let disabled = json!({"enabled": false, "retryOnServerErrors": true});
+        assert!(!retry_allowed(
+            &parse_retry_config(&disabled),
+            0,
+            false,
+            &server_error(),
+            &disabled
+        ));
+
+        let unlimited = json!({"enabled": true, "unlimited": true, "retryOnServerErrors": true});
+        assert!(retry_allowed(
+            &parse_retry_config(&unlimited),
+            99,
+            false,
+            &server_error(),
+            &unlimited
+        ));
+
+        let no_retry_settings = json!({"enabled": true, "maxRetries": 2});
+        assert!(!retry_allowed(
+            &parse_retry_config(&no_retry_settings),
+            0,
+            false,
+            &server_error(),
+            &no_retry_settings
+        ));
+    }
 }

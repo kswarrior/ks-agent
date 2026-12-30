@@ -106,10 +106,11 @@ pub fn builtin_names() -> Vec<&'static str> {
 pub fn delegate_def() -> Value {
     tool(
         "delegate_task",
-        "Delegate a focused sub-task to a specialist subagent and wait for its result. Roles: explore (read-only codebase reconnaissance), execute (implement changes), debug (reproduce and fix bugs), test (run relevant tests/builds/lint and handle failures according to the configured policy), preview (start/inspect the live preview and check it matches the requirements), general (flexible worker). Give a self-contained task with relevant paths, context and acceptance criteria.",
+        "Delegate a focused sub-task to a specialist subagent and wait for its result. Roles: explore (read-only codebase reconnaissance), execute (implement changes), debug (reproduce and fix bugs), test (run relevant tests/builds/lint and handle failures according to the configured policy), preview (start/inspect the live preview and check it matches the requirements), general (flexible worker). Give a self-contained task with relevant paths, context and acceptance criteria. Use the optional context field for concise parent findings, paths and constraints so the subagent does not repeat discovery. Only explore subagents run concurrently; write-capable roles are serialized to avoid conflicting edits.",
         json!({
             "role":{"type":"string","enum":["explore","execute","debug","test","preview","general"]},
-            "task":{"type":"string"}
+            "task":{"type":"string"},
+            "context":{"type":"string","description":"Optional concise parent context (paths, findings, constraints) handed to the subagent."}
         }),
         &["role", "task"],
     )
