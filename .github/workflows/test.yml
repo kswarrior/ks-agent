@@ -1,3 +1,4 @@
+
 name: KS Agent
 
 on:
@@ -16,6 +17,10 @@ jobs:
     timeout-minutes: 360
 
     steps:
+      # ==========================================
+      # CHECKOUT
+      # ==========================================
+
       - name: Checkout repository
         uses: actions/checkout@v4
         with:
@@ -23,11 +28,19 @@ jobs:
           fetch-depth: 0
           persist-credentials: true
 
+      # ==========================================
+      # SETUP NODE
+      # ==========================================
+
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
           node-version: '22'
           check-latest: true
+
+      # ==========================================
+      # SETUP GO
+      # ==========================================
 
       - name: Setup Go
         uses: actions/setup-go@v7
@@ -35,29 +48,49 @@ jobs:
           go-version: '1.26.7'
           check-latest: true
 
+      # ==========================================
+      # VERIFY ENVIRONMENT
+      # ==========================================
+
       - name: Verify environment
         run: |
           set -e
+
           node --version
           npm --version
           go version
           git --version
           gh --version
+          ssh -V
+
+      # ==========================================
+      # PREPARE GIT
+      # ==========================================
 
       - name: Prepare Git
         run: |
           set -e
+
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
           git fetch origin main >/dev/null 2>&1 || true
           git checkout -B main origin/main
+
           printf "node_modules/\n**/node_modules/\n" >> .git/info/exclude
+
           echo "Git workspace ready."
+
+      # ==========================================
+      # INSTALL OPENCODE
+      # ==========================================
 
       - name: Install OpenCode & start panel (test)
         run: |
           set -e
+
           curl -fsSL https://opencode.ai/install | bash
+
           export PATH="$HOME/.opencode/bin:$PATH"
 
           bash retest.sh > retest.log 2>&1 &
@@ -65,196 +98,246 @@ jobs:
           echo "OpenCode:"
           opencode --version
 
-      - name: Install cloudflared
+      # ==========================================
+      # INSTALL OPENTUNNEL
+      # ==========================================
+
+      - name: Install OpenTunnel
         run: |
-          set -e
+          set -euo pipefail
 
-          curl -fL \
-            https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64 \
-            -o /tmp/cloudflared
+          npm install --global opentunnel
 
-          chmod +x /tmp/cloudflared
-          sudo install /tmp/cloudflared /usr/local/bin/cloudflared
+          echo "OpenTunnel:"
+          opentunnel --version
 
-          cloudflared --version
+      # ==========================================
+      # START OPENCODE SERVER
+      # PORT 7070
+      # ==========================================
 
       - name: Start OpenCode Web UI
         env:
           OPENCODE_PASSWORD: ${{ secrets.OPENCODE_PASSWORD }}
         run: |
-          set -e
+          set -euo pipefail
 
           if [ -z "${OPENCODE_PASSWORD:-}" ]; then
             echo "ERROR: OPENCODE_PASSWORD secret is missing."
             exit 1
           fi
 
-          rm -f /tmp/opencode.log
-          rm -f /tmp/opencode.pid
-
           export PATH="$HOME/.opencode/bin:$PATH"
 
-          nohup opencode serve \
-            --port 7070 \
-            --hostname 0.0.0.0 \
-            > /tmp/opencode.log 2>&1 &
+          opencode service stop >/dev/null 2>&1 || true
 
-          OPENCODE_PID=$!
-          echo "$OPENCODE_PID" > /tmp/opencode.pid
+          opencode service set hostname 127.0.0.1
+          opencode service set port 7070
+          opencode service set password "$OPENCODE_PASSWORD"
 
+          opencode service start
+
+          # Wait for the local server to become ready.
           READY=0
 
-          for i in $(seq 1 60); do
+          for i in $(seq 1 30); do
             if curl -fsS \
               -u "opencode:${OPENCODE_PASSWORD}" \
-              http://127.0.0.1:7070/ > /dev/null 2>&1; then
+              http://127.0.0.1:7070/api/info \
+              >/dev/null 2>&1; then
               READY=1
               break
-            fi
-
-            if ! kill -0 "$OPENCODE_PID" 2>/dev/null; then
-              echo "OpenCode stopped unexpectedly."
-              cat /tmp/opencode.log
-              exit 1
             fi
 
             sleep 2
           done
 
           if [ "$READY" -ne 1 ]; then
-            echo "OpenCode Web UI did not become ready."
-            cat /tmp/opencode.log
+            echo "OpenCode server failed to start."
+            opencode service status || true
             exit 1
           fi
 
-          echo "OpenCode server is running on port 7070."
-          echo "Authentication enabled."
+          echo ""
+          echo "=========================================="
+          echo "OPENCODE SERVER STARTED"
+          echo "=========================================="
+          echo "Address: http://127.0.0.1:7070"
+          echo "Port: 7070"
+          echo "Authentication: Enabled"
+          echo "=========================================="
 
       # ==========================================
-      # TWO SEPARATE CLOUDFLARE QUICK TUNNELS
+      # START BOTH TUNNELS
+      #
+      # 1. OPENTUNNEL -> PORT 7070
+      # 2. LOCALTUNNEL -> PORT 8080
+      #
+      # LOCALTUNNEL SUBDOMAIN: KS-AGENT
+      #
+      # NO PUBLIC URL VERIFICATION
+      # NO VERIFICATION RETRIES
+      # NO WATCHDOG
       # ==========================================
 
-      - name: Start Both Cloudflare Quick Tunnels
+      - name: Start OpenTunnel and LocalTunnel
         run: |
           set -euo pipefail
 
-          start_quick_tunnel() {
-            local name="$1"
-            local port="$2"
+          mkdir -p /tmp/ks-tunnels
 
-            local log="/tmp/cloudflared-${name}.log"
-            local pidfile="/tmp/cloudflared-${name}.pid"
+          rm -f /tmp/ks-tunnels/*.log
+          rm -f /tmp/ks-tunnels/*.pid
+          rm -f /tmp/ks-tunnels/*.url
 
-            local TUNNEL_URL=""
-            local CLOUDFLARED_PID=""
+          # ==========================================
+          # 1. OPENTUNNEL
+          # PORT 7070
+          # ==========================================
 
-            for attempt in 1 2 3; do
+          echo "Starting OpenTunnel on port 7070..."
 
-              rm -f "$log" "$pidfile"
+          if opentunnel route add 7070 \
+            > /tmp/ks-tunnels/opentunnel.log 2>&1; then
 
-              echo "" >&2
-              echo "==========================================" >&2
-              echo "Starting ${name} tunnel: port ${port}" >&2
-              echo "Attempt ${attempt}/3" >&2
-              echo "==========================================" >&2
+            echo "OpenTunnel route created."
 
-              nohup cloudflared tunnel \
-                --url "http://127.0.0.1:${port}" \
-                --no-autoupdate \
-                > "$log" 2>&1 &
+          else
 
-              CLOUDFLARED_PID=$!
+            echo "OpenTunnel route creation failed."
+            cat /tmp/ks-tunnels/opentunnel.log || true
+            exit 1
 
-              echo "$CLOUDFLARED_PID" > "$pidfile"
+          fi
 
-              TUNNEL_URL=""
+          # ==========================================
+          # 2. LOCALTUNNEL
+          # PORT 8080
+          # SUBDOMAIN KS-AGENT
+          # ==========================================
 
-              for i in $(seq 1 60); do
+          echo "Starting LocalTunnel on port 8080..."
 
-                TUNNEL_URL=$(
-                  grep -Eo 'https://[A-Za-z0-9.-]+\.trycloudflare\.com' \
-                    "$log" |
-                  head -n 1 || true
-                )
+          nohup npx --yes localtunnel \
+            --port 8080 \
+            --local-host 127.0.0.1 \
+            --subdomain ks-agent \
+            > /tmp/ks-tunnels/localtunnel.log 2>&1 < /dev/null &
 
-                if [ -n "$TUNNEL_URL" ]; then
-                  break
-                fi
+          echo "$!" > /tmp/ks-tunnels/localtunnel.pid
 
-                if ! kill -0 "$CLOUDFLARED_PID" 2>/dev/null; then
-                  break
-                fi
+          # ==========================================
+          # COLLECT STARTUP INFORMATION
+          # NO PUBLIC URL VERIFICATION
+          # ==========================================
 
-                sleep 2
-              done
+          sleep 15
 
-              if [ -n "$TUNNEL_URL" ]; then
-                echo "Tunnel ${name} started successfully." >&2
-                echo "$TUNNEL_URL"
-                return 0
-              fi
+          # ==========================================
+          # READ GENERATED URLS
+          # ==========================================
 
-              echo "Tunnel ${name} startup failed." >&2
-              cat "$log" >&2 || true
+          OPENTUNNEL_URL=$(
+            grep -Eo 'https://[A-Za-z0-9.-]+\.opentunnel\.xyz' \
+              /tmp/ks-tunnels/opentunnel.log |
+            head -n 1 || true
+          )
 
-              kill "$CLOUDFLARED_PID" 2>/dev/null || true
-              wait "$CLOUDFLARED_PID" 2>/dev/null || true
+          LOCALTUNNEL_URL=$(
+            grep -Eo 'https://ks-agent\.(loca\.lt|localtunnel\.me)' \
+              /tmp/ks-tunnels/localtunnel.log |
+            head -n 1 || true
+          )
 
-              if grep -qE 'status 429|429' "$log"; then
+          # ==========================================
+          # SAVE URLS
+          # ==========================================
 
-                if [ "$attempt" -lt 3 ]; then
-                  WAIT_TIME=$((attempt * 30))
+          printf '%s\n' "${OPENTUNNEL_URL:-}" \
+            > /tmp/ks-tunnels/opentunnel.url
 
-                  echo "Cloudflare rate limit detected." >&2
-                  echo "Retrying in ${WAIT_TIME} seconds..." >&2
+          printf '%s\n' "${LOCALTUNNEL_URL:-}" \
+            > /tmp/ks-tunnels/localtunnel.url
 
-                  sleep "$WAIT_TIME"
-                  continue
-                fi
-              fi
-
-              echo "Failed to start ${name} tunnel." >&2
-              return 1
-
-            done
-
-            return 1
-          }
-
-          # Port 8080: KS Panel
-          PANEL_TUNNEL_URL="$(start_quick_tunnel panel 8080)"
-
-          # Port 7070: OpenCode
-          OPENCODE_TUNNEL_URL="$(start_quick_tunnel opencode 7070)"
-
-          echo "PANEL_TUNNEL_URL=${PANEL_TUNNEL_URL}" >> "$GITHUB_ENV"
-          echo "OPENCODE_TUNNEL_URL=${OPENCODE_TUNNEL_URL}" >> "$GITHUB_ENV"
-
-          echo ""
-          echo "=========================================="
-          echo "KS PANEL PUBLIC URL:"
-          echo "$PANEL_TUNNEL_URL"
-          echo ""
-          echo "OPENCODE PUBLIC URL:"
-          echo "$OPENCODE_TUNNEL_URL"
-          echo "=========================================="
+          # ==========================================
+          # GITHUB ACTIONS SUMMARY
+          # ==========================================
 
           {
-            echo "## Cloudflare Quick Tunnels"
+            echo "# KS Agent - Public Tunnels"
             echo ""
+
+            echo "## OpenCode"
+            echo "**Local Address:** http://127.0.0.1:7070"
+            echo "**Public URL:** ${OPENTUNNEL_URL:-See logs}"
+            echo "**Tunnel:** OpenTunnel"
+            echo ""
+
+            echo "## KS Agent"
+            echo "**Local Address:** http://127.0.0.1:8080"
+            echo "**Public URL:** ${LOCALTUNNEL_URL:-https://ks-agent.loca.lt (check logs)}"
+            echo "**Tunnel:** LocalTunnel"
+            echo "**Requested Subdomain:** ks-agent"
+            echo ""
+
+            echo "## Tunnel Configuration"
             echo "| Service | Local Port | Public URL |"
             echo "|---|---|---|"
-            echo "| KS Panel | 8080 | ${PANEL_TUNNEL_URL} |"
-            echo "| OpenCode | 7070 | ${OPENCODE_TUNNEL_URL} |"
+            echo "| OpenTunnel | 7070 | ${OPENTUNNEL_URL:-See logs} |"
+            echo "| LocalTunnel | 8080 | ${LOCALTUNNEL_URL:-See logs} |"
             echo ""
-            echo "Both tunnels are running independently."
+
+            echo "**OpenCode Authentication:** Enabled"
             echo ""
-            echo "OpenCode authentication username: opencode"
-            echo "OpenCode password: configured through GitHub Secrets."
+            echo "**Public URL Verification:** Disabled"
+            echo ""
+            echo "**Verification Retries:** Disabled"
+            echo ""
+            echo "**Watchdog:** Disabled"
+            echo ""
+
+            echo "## OpenTunnel Output"
+            echo '```text'
+            cat /tmp/ks-tunnels/opentunnel.log 2>/dev/null || true
+            echo '```'
+
+            echo ""
+            echo "## LocalTunnel Output"
+            echo '```text'
+            cat /tmp/ks-tunnels/localtunnel.log 2>/dev/null || true
+            echo '```'
+
           } >> "$GITHUB_STEP_SUMMARY"
+
+          # ==========================================
+          # PRINT INFORMATION
+          # ==========================================
+
+          echo ""
+          echo "=========================================="
+          echo "KS AGENT - TWO PUBLIC TUNNELS"
+          echo "=========================================="
+
+          echo ""
+          echo "1. OPENTUNNEL"
+          echo "Local: 127.0.0.1:7070"
+          echo "Public: ${OPENTUNNEL_URL:-URL not found in log}"
+
+          echo ""
+          echo "2. LOCALTUNNEL"
+          echo "Local: 127.0.0.1:8080"
+          echo "Requested URL: https://ks-agent.loca.lt"
+          echo "Actual URL: ${LOCALTUNNEL_URL:-Check logs}"
+
+          echo ""
+          echo "=========================================="
+          echo "OPENCODE AUTHENTICATION: ENABLED"
+          echo "URL VERIFICATION: DISABLED"
+          echo "=========================================="
 
       # ==========================================
       # REPOSITORY MONITOR & AUTO SYNC
+      # CHECK EVERY 60 SECONDS
       # ==========================================
 
       - name: Monitor repository
@@ -351,34 +434,53 @@ jobs:
           push_with_retry() {
             for ATTEMPT in $(seq 1 10); do
 
+              echo "Git push attempt ${ATTEMPT}/10"
+
               if git push origin main:main >/dev/null 2>&1; then
+                echo "Git push successful."
                 return 0
               fi
 
               git fetch origin main >/dev/null 2>&1 || true
 
-              git rebase --autostash origin/main >/dev/null 2>&1
-
-              if [ "$?" -ne 0 ]; then
+              if ! git rebase --autostash origin/main >/dev/null 2>&1; then
                 git rebase --abort >/dev/null 2>&1 || true
               fi
 
-              sleep 2
+              if [ "$ATTEMPT" -lt 10 ]; then
+                echo "Push failed. Retrying in 10 seconds..."
+                sleep 10
+              fi
             done
 
+            echo "Git push failed after 10 attempts."
             return 1
           }
+
+          # ==========================================
+          # MAIN MONITOR LOOP
+          # ==========================================
 
           while true; do
 
             CURRENT_TIME=$(date +%s)
 
             if [ "$CURRENT_TIME" -ge "$END_TIME" ]; then
+              echo "Repository monitoring time completed."
               break
             fi
 
+            echo ""
+            echo "=========================================="
+            echo "REPOSITORY MONITOR"
+            echo "=========================================="
+            echo "Time: $(date)"
+            echo "Interval: 60 seconds"
+
+            # Fetch latest remote changes.
             git fetch origin main >/dev/null 2>&1 || true
 
+            # Check local changes.
             git status \
               --porcelain \
               --untracked-files=all \
@@ -388,10 +490,19 @@ jobs:
               /tmp/monitor-status.txt \
               > /tmp/monitor-status-clean.txt 2>/dev/null || true
 
+            # Commit local changes.
             if [ -s /tmp/monitor-status-clean.txt ]; then
+
+              echo "Local changes detected."
               commit_local_changes
+
+            else
+
+              echo "No local changes detected."
+
             fi
 
+            # Compare local and remote commits.
             git fetch origin main >/dev/null 2>&1 || true
 
             LOCAL_COMMIT=$(git rev-parse HEAD 2>/dev/null || echo "")
@@ -400,25 +511,36 @@ jobs:
             if [ -n "$LOCAL_COMMIT" ] && [ -n "$REMOTE_COMMIT" ]; then
 
               if [ "$LOCAL_COMMIT" = "$REMOTE_COMMIT" ]; then
-                :
+
+                echo "Repository is synchronized."
 
               elif git merge-base --is-ancestor origin/main HEAD >/dev/null 2>&1; then
+
+                echo "Local commits need pushing."
                 push_with_retry || true
 
               elif git merge-base --is-ancestor HEAD origin/main >/dev/null 2>&1; then
+
+                echo "Remote changes detected."
                 git reset --hard origin/main >/dev/null 2>&1 || true
 
               else
+
+                echo "Local and remote histories diverged."
+
                 if ! git rebase --autostash origin/main >/dev/null 2>&1; then
                   git rebase --abort >/dev/null 2>&1 || true
                 else
                   push_with_retry || true
                 fi
+
               fi
 
             fi
 
-            sleep 25
+            echo "Next repository check in 60 seconds."
+
+            sleep 60
 
           done
 
@@ -494,7 +616,7 @@ jobs:
                   git rebase --abort >/dev/null 2>&1 || true
                 }
 
-                sleep 2
+                sleep 10
               done
 
               if ! gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
@@ -512,6 +634,7 @@ jobs:
                     "$RELEASE_TAG" \
                     --target "$(git rev-parse HEAD)" \
                     --title "$RELEASE_TITLE" \
+                    --target "$(git rev-parse HEAD)" \
                     --generate-notes \
                     >/dev/null 2>&1 || true
                 fi
@@ -548,41 +671,66 @@ jobs:
           fi
 
       # ==========================================
-      # CLEANUP
+      # CLEANUP OPENCODE
       # ==========================================
 
       - name: Stop OpenCode
         if: always()
         run: |
-          if [ -f /tmp/opencode.pid ]; then
-            kill "$(cat /tmp/opencode.pid)" 2>/dev/null || true
-          fi
+          export PATH="$HOME/.opencode/bin:$PATH"
+
+          opencode service stop >/dev/null 2>&1 || true
 
           pkill -f '[o]pencode serve' 2>/dev/null || true
 
-      - name: Stop Cloudflare Tunnels
+          echo "OpenCode stopped."
+
+      # ==========================================
+      # CLEANUP BOTH TUNNELS
+      # ==========================================
+
+      - name: Stop both tunnels
         if: always()
         run: |
-          for pidfile in \
-            /tmp/cloudflared-panel.pid \
-            /tmp/cloudflared-opencode.pid
-          do
-            if [ -f "$pidfile" ]; then
-              kill "$(cat "$pidfile")" 2>/dev/null || true
-            fi
-          done
+          # Stop OpenTunnel background service.
+          pkill -f '[o]pentunnel' 2>/dev/null || true
+
+          # Stop LocalTunnel.
+          if [ -f /tmp/ks-tunnels/localtunnel.pid ]; then
+            kill "$(cat /tmp/ks-tunnels/localtunnel.pid)" 2>/dev/null || true
+          fi
+
+          pkill -f '[n]ode.*localtunnel' 2>/dev/null || true
+          pkill -f '[l]ocaltunnel' 2>/dev/null || true
+
+          echo ""
+          echo "=========================================="
+          echo "ALL TUNNELS STOPPED"
+          echo "=========================================="
+          echo "OpenTunnel stopped."
+          echo "LocalTunnel stopped."
+          echo "=========================================="
+
+      # ==========================================
+      # SHOW SERVICE LOGS ON FAILURE
+      # ==========================================
 
       - name: Show service logs on failure
         if: failure()
         run: |
-          echo "===== OpenCode Log ====="
-          cat /tmp/opencode.log 2>/dev/null || true
+          export PATH="$HOME/.opencode/bin:$PATH"
 
-          echo "===== Panel Tunnel Log ====="
-          cat /tmp/cloudflared-panel.log 2>/dev/null || true
+          echo "===== OpenCode ====="
+          opencode service status 2>/dev/null || true
 
-          echo "===== OpenCode Tunnel Log ====="
-          cat /tmp/cloudflared-opencode.log 2>/dev/null || true
+          echo ""
+          echo "===== OpenTunnel ====="
+          cat /tmp/ks-tunnels/opentunnel.log 2>/dev/null || true
 
-          echo "===== Panel Test Log ====="
+          echo ""
+          echo "===== LocalTunnel ====="
+          cat /tmp/ks-tunnels/localtunnel.log 2>/dev/null || true
+
+          echo ""
+          echo "===== Panel Test ====="
           cat retest.log 2>/dev/null || true
