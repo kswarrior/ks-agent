@@ -1019,7 +1019,7 @@ fn normalize_subagent_max_total(value: i64) -> usize {
 
 fn reserve_subagent_slot(counter: &AtomicU64, max_total: usize) -> bool {
     counter
-        .fetch_update(Ordering::SeqCst, Ordering::SeqCst, |current| {
+        .try_update(Ordering::SeqCst, Ordering::SeqCst, |current| {
             if current >= max_total as u64 {
                 None
             } else {
@@ -2462,6 +2462,20 @@ mod tests {
                 "{name} must stay sequential"
             );
         }
+    }
+
+    #[test]
+    fn role_tool_policy_blocks_writes_for_explore_and_allows_for_execute() {
+        assert!(role_allows_tool("explore", "read_file"));
+        assert!(role_allows_tool("explore", "websearch"));
+        assert!(!role_allows_tool("explore", "write_file"));
+        assert!(!role_allows_tool("explore", "run_shell"));
+        assert!(!role_allows_tool("explore", "browser_click"));
+        assert!(!role_allows_tool("explore", "delegate_task"));
+        assert!(role_allows_tool("execute", "write_file"));
+        assert!(role_allows_tool("execute", "apply_patch"));
+        assert!(!role_allows_tool("execute", "ask_question"));
+        assert!(!role_allows_tool("test", "git_push"));
     }
 
     #[test]
