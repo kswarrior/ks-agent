@@ -105,6 +105,8 @@ struct RunParams {
     subagent_max_steps: i64,
     #[serde(default = "default_subagent_max_parallel")]
     subagent_max_parallel: i64,
+    #[serde(default = "default_subagent_max_total")]
+    subagent_max_total: i64,
     #[serde(default = "default_context_chars")]
     max_context_chars: usize,
     #[serde(default = "default_history_messages")]
@@ -131,6 +133,10 @@ struct RunParams {
 
 fn default_subagent_max_parallel() -> i64 {
     5
+}
+
+fn default_subagent_max_total() -> i64 {
+    20
 }
 
 fn default_context_chars() -> usize {
@@ -475,6 +481,8 @@ pub async fn run(
     };
 
     let max_steps = params.max_steps.max(0);
+    let subagent_max_total = normalize_subagent_max_total(params.subagent_max_total);
+    let subagent_total = Arc::new(AtomicU64::new(0));
     let mut step = 0i64;
     loop {
         if max_steps > 0 && step >= max_steps {
@@ -693,6 +701,7 @@ pub async fn run(
                     .filter(|call| {
                         call.function.name == "delegate_task"
                             && !tool_disabled(&params, &call.function.name)
+                            && role_is_parallel_safe(&delegate_role(&call.function.arguments))
                     })
                     .collect();
                 if delegate_calls.len() > 1 {
@@ -718,6 +727,7 @@ pub async fn run(
                             let engine_ref = &engine;
                             let params_ref = &params;
                             let mut child_cancel = cancel.clone();
+                            let counter = subagent_total.clone();
                             running.push(async move {
                                 let started = util::now_millis();
                                 let result = run_delegate(
@@ -726,6 +736,8 @@ pub async fn run(
                                     &mut child_cancel,
                                     &args,
                                     &call_id,
+                                    counter.as_ref(),
+                                    subagent_max_total,
                                 )
                                 .await;
                                 (call_id, result, util::now_millis().saturating_sub(started))
@@ -736,6 +748,62 @@ pub async fn run(
                         };
                         parallel_results.insert(call_id, (result, duration));
                     }
+                }
+            }
+
+            // Single-agent turns that batch independent read-only calls (for
+            // example several read_file/grep/glob calls) execute them
+            // concurrently instead of serially. Write, shell, browser, MCP,
+            // extension, preview and question tools stay sequential.
+            let read_calls: Vec<&ToolCall> = calls
+                .iter()
+                .filter(|call| {
+                    !delegate_mode
+                        && is_parallel_read_tool(&call.function.name)
+                        && !tool_disabled(&params, &call.function.name)
+                        && !parallel_results.contains_key(&call.id)
+                })
+                .collect();
+            if read_calls.len() > 1 {
+                for call in &read_calls {
+                    engine.emit(
+                        &params.run_id,
+                        json!({
+                            "type": "tool_start",
+                            "call": {"id": call.id, "name": call.function.name, "arguments": call.function.arguments}
+                        }),
+                    );
+                }
+                let max_parallel = params.subagent_max_parallel.max(1) as usize;
+                let mut remaining = read_calls.into_iter();
+                let mut running = futures_util::stream::FuturesUnordered::new();
+                loop {
+                    while running.len() < max_parallel {
+                        let Some(call) = remaining.next() else {
+                            break;
+                        };
+                        let args = tools::parse_arguments(&call.function.arguments);
+                        let call_id = call.id.clone();
+                        let name = call.function.name.clone();
+                        let engine_ref = &engine;
+                        let ctx_ref = &tool_ctx;
+                        let mut child_cancel = cancel.clone();
+                        running.push(async move {
+                            let started = util::now_millis();
+                            let result =
+                                tools::execute(engine_ref, ctx_ref, &name, &args, &mut child_cancel)
+                                    .await;
+                            (
+                                call_id,
+                                result,
+                                util::now_millis().saturating_sub(started),
+                            )
+                        });
+                    }
+                    let Some((call_id, result, duration)) = running.next().await else {
+                        break;
+                    };
+                    parallel_results.insert(call_id, (result, duration));
                 }
             }
 
@@ -766,7 +834,16 @@ pub async fn run(
                         ))
                     } else if call.function.name == "delegate_task" {
                         if team_mode {
-                            run_delegate(&engine, &params, &mut cancel, &args, &call.id).await
+                            run_delegate(
+                                &engine,
+                                &params,
+                                &mut cancel,
+                                &args,
+                                &call.id,
+                                subagent_total.as_ref(),
+                                subagent_max_total,
+                            )
+                            .await
                         } else {
                             ToolResult::fail(
                                 "delegate_task is only available in Multi-Agent, Parallel, or Delegator mode",
@@ -930,6 +1007,124 @@ fn retry_settings(params: &RunParams) -> Value {
     } else {
         params.retry.clone()
     }
+}
+
+fn normalize_subagent_max_total(value: i64) -> usize {
+    if value <= 0 {
+        20
+    } else {
+        value as usize
+    }
+}
+
+fn reserve_subagent_slot(counter: &AtomicU64, max_total: usize) -> bool {
+    counter
+        .fetch_update(Ordering::SeqCst, Ordering::SeqCst, |current| {
+            if current >= max_total as u64 {
+                None
+            } else {
+                Some(current + 1)
+            }
+        })
+        .is_ok()
+}
+
+struct RetryConfig {
+    enabled: bool,
+    unlimited: bool,
+    max_retries: i64,
+}
+
+fn parse_retry_config(settings: &Value) -> RetryConfig {
+    RetryConfig {
+        enabled: settings
+            .get("enabled")
+            .and_then(Value::as_bool)
+            .unwrap_or(true),
+        unlimited: settings
+            .get("unlimited")
+            .and_then(Value::as_bool)
+            .unwrap_or(false),
+        max_retries: settings
+            .get("maxRetries")
+            .and_then(Value::as_i64)
+            .unwrap_or(2)
+            .max(0),
+    }
+}
+
+fn retry_allowed(config: &RetryConfig, attempt: i64, output_started: bool, error: &ProviderError, settings: &Value) -> bool {
+    config.enabled
+        && !output_started
+        && llm::retryable(error, settings)
+        && (config.unlimited || attempt < config.max_retries)
+}
+
+fn delegate_role(arguments: &str) -> String {
+    let args = tools::parse_arguments(arguments);
+    let role = args
+        .get("role")
+        .and_then(Value::as_str)
+        .unwrap_or("general")
+        .trim()
+        .to_ascii_lowercase();
+    if role.is_empty() {
+        "general".to_string()
+    } else {
+        role
+    }
+}
+
+/// Only genuinely read-only workers run concurrently. Write-capable roles are
+/// executed one at a time by the main loop so parallel agents cannot make
+/// conflicting edits in the shared project workspace.
+fn role_is_parallel_safe(role: &str) -> bool {
+    role == "explore"
+}
+
+fn delegate_prompt(task: &str, context: &str) -> String {
+    let context = context.trim();
+    if context.is_empty() {
+        task.trim().to_string()
+    } else {
+        format!(
+            "## Parent context\n{context}\n\n## Task\n{}",
+            task.trim()
+        )
+    }
+}
+
+fn is_parallel_read_tool(name: &str) -> bool {
+    matches!(
+        name,
+        "list_chat_extensions"
+            | "read_file"
+            | "read_multiple_files"
+            | "list_dir"
+            | "glob"
+            | "find_files"
+            | "tree"
+            | "grep"
+            | "get_file_info"
+            | "lsp_diagnostics"
+            | "use_skill"
+            | "open_image"
+            | "display_image"
+            | "analyze_image"
+            | "describe_image"
+            | "gif_info"
+            | "display_gif"
+            | "analyze_gif"
+            | "video_info"
+            | "display_video"
+            | "video_analyze"
+            | "git_status"
+            | "git_diff"
+            | "git_log"
+            | "git_branch"
+            | "webfetch"
+            | "websearch"
+    )
 }
 
 fn browser_is_write_tool(name: &str) -> bool {
@@ -1662,6 +1857,8 @@ async fn run_delegate(
     cancel: &mut watch::Receiver<bool>,
     args: &Value,
     parent_call_id: &str,
+    subagent_count: &AtomicU64,
+    subagent_max_total: usize,
 ) -> ToolResult {
     let raw_role = args
         .get("role")
@@ -1687,6 +1884,18 @@ async fn run_delegate(
     if task.is_empty() {
         return ToolResult::fail("delegate_task requires a non-empty task");
     }
+    if !reserve_subagent_slot(subagent_count, subagent_max_total) {
+        return ToolResult::fail(format!(
+            "Subagent limit reached: this run allows at most {subagent_max_total} delegated subagents. Continue with the results already collected or complete the remaining work in the main agent."
+        ));
+    }
+    let context = args
+        .get("context")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .trim()
+        .to_string();
+    let initial_prompt = delegate_prompt(&task, &context);
 
     let id = format!(
         "sub_{}_{}",
@@ -1729,10 +1938,11 @@ async fn run_delegate(
         &id,
         &mut message_seq,
         "user",
-        task.clone(),
+        initial_prompt,
     )];
     let mut context_summary: Option<ChatSummary> = None;
     let settings = retry_settings(params);
+    let retry_config = parse_retry_config(&settings);
     let max_steps = params.subagent_max_steps.max(0);
     let mut last_text = String::new();
     let mut completed_steps = 0i64;

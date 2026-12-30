@@ -282,7 +282,21 @@ pub fn trim_history(
     max_history_messages: usize,
 ) -> Vec<Value> {
     let groups = group_history(history);
-    let mut start = 0usize;
+    // Keep the leading user request pinned so trimming older tool traffic never
+    // silently drops the task itself when no summary covers it yet. Only pin
+    // when the leading user groups fit comfortably in half the budget.
+    let mut pinned = 0usize;
+    if groups
+        .first()
+        .is_some_and(|group| group.iter().all(|message| message.role == "user"))
+    {
+        pinned = 1;
+    }
+    let pinned_chars: usize = groups[..pinned].iter().map(|g| group_chars(g)).sum();
+    if pinned_chars > max_chars / 2 {
+        pinned = 0;
+    }
+    let mut start = pinned;
     let mut chars = context_chars(system, &groups);
     let mut count = history.len();
     while start < groups.len().saturating_sub(1)
@@ -293,7 +307,7 @@ pub fn trim_history(
         start += 1;
     }
     let mut out = vec![system.clone()];
-    for group in groups.iter().skip(start) {
+    for group in groups[..pinned].iter().chain(groups[start..].iter()) {
         for message in group {
             out.push(message_to_llm(message));
         }
@@ -401,5 +415,48 @@ mod tests {
         let transcript = summarize_transcript(&[message], 10_000, 10_000);
         assert!(transcript.contains("Video metadata"));
         assert!(!transcript.contains(MEDIA_MARKER_PREFIX));
+    }
+
+    #[test]
+    fn trim_history_pins_leading_user_request_when_old_groups_are_dropped() {
+        let system = json!({"role": "system", "content": "sys"});
+        let mut request = Message::new("user", "keep this original task");
+        request.id = "u1".into();
+        let mut assistant = Message::new("assistant", "calling tool");
+        assistant.id = "a1".into();
+        assistant.tool_calls = Some(vec![ToolCall {
+            id: "c1".into(),
+            kind: "function".into(),
+            function: ToolCallFunction {
+                name: "read_file".into(),
+                arguments: "{}".into(),
+            },
+        }]);
+        let mut tool = Message::new("tool", "x".repeat(2000));
+        tool.id = "t1".into();
+        tool.tool_call_id = Some("c1".into());
+        let mut final_msg = Message::new("assistant", "latest answer");
+        final_msg.id = "a2".into();
+
+        let trimmed = trim_history(&system, &[request, assistant, tool, final_msg], 500, 2);
+        let rendered = trimmed
+            .iter()
+            .map(|message| message["content"].as_str().unwrap_or(""))
+            .collect::<Vec<_>>();
+        assert_eq!(rendered[0], "sys");
+        assert_eq!(rendered[1], "keep this original task");
+        assert!(rendered.contains(&"latest answer"));
+        assert_eq!(trimmed.len(), 3);
+    }
+
+    #[test]
+    fn trim_history_does_not_duplicate_when_only_user_messages_exist() {
+        let system = json!({"role": "system", "content": "sys"});
+        let first = Message::new("user", "task one");
+        let second = Message::new("user", "task two");
+        let trimmed = trim_history(&system, &[first, second], 100, 1);
+        assert_eq!(trimmed.len(), 3);
+        assert_eq!(trimmed[1]["content"], "task one");
+        assert_eq!(trimmed[2]["content"], "task two");
     }
 }
