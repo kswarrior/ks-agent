@@ -83,6 +83,7 @@ KS_TOOL_OUTPUT_LIMIT_CHARS=30000
 KS_MAX_STEPS=0                    # default main-agent step limit; 0 = unlimited
 KS_MAX_CONTEXT_CHARS=0
 KS_MAX_HISTORY_MESSAGES=0
+KS_SUBAGENT_MAX_TOTAL=20                 # hard cap on delegated subagents per run
 KS_PREVIEW_BIND=0.0.0.0
 KS_PROVIDER_RETRIES=3
 KS_PROVIDER_RETRY_DELAY_MS=1000

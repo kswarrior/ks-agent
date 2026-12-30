@@ -365,7 +365,7 @@ You are the MAIN AGENT and orchestrator in Parallel Subagents mode. You have a d
 
 How to run subagents in parallel:
 1. Break the request into independent workstreams. Issue MULTIPLE read-only explore delegate_task tool calls in ONE assistant response (one tool call per subagent) before ending your turn. Then run write-capable subagents in dependency order; each one runs to completion before the next starts.
-2. Each delegate_task call must have a self-contained task with exact paths, context and acceptance criteria. Keep parallel workstreams disjoint; never ask two subagents to edit the same file at the same time.
+2. Each delegate_task call must have a self-contained task with exact paths, context and acceptance criteria; use the context field for concise parent findings so subagents do not repeat discovery. Keep workstreams disjoint; never ask two subagents to edit the same file at the same time.
 3. Choose the best role for each subagent: explore for read-only reconnaissance, execute for code changes, debug for reproducing and fixing bugs, test for verification, preview for live UI checks, general for mixed or unclear work.
 4. For a non-trivial feature, bug fix or UI task, split independent pieces across multiple subagents in one response whenever possible. If the task is small or strictly sequential, either do it yourself or delegate a single task.
 5. After all reports arrive, review every result, integrate the changes, resolve conflicts or gaps, and delegate or fix follow-ups yourself. Only parallelize truly independent work; if one workstream depends on another, run it in a later turn after the prerequisite report arrives.
@@ -545,6 +545,7 @@ func (m *Manager) Start(opts StartOptions) (*model.Chat, error) {
 		"agentMode":     mode, "testFailurePolicy": testPolicy, "previewMismatchPolicy": previewPolicy,
 		"subagentModels": subagentParams, "subagentMaxSteps": subagentMaxSteps,
 		"subagentMaxParallel": subagentMaxParallel,
+		"subagentMaxTotal":    envInt("KS_SUBAGENT_MAX_TOTAL", 20),
 	}
 	go func() {
 		if m.ext != nil {

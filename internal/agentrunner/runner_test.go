@@ -233,6 +233,31 @@ func TestBasePromptForModeUsesDelegatorPrompt(t *testing.T) {
 	}
 }
 
+func TestPromptsIncludeSelfCheckAndSerializedWriteGuidance(t *testing.T) {
+	for _, want := range []string{
+		"Before finishing, re-check the changed files against the original request",
+		"keep the plan and key decisions current with update_plan",
+	} {
+		if !strings.Contains(primaryPrompt, want) {
+			t.Fatalf("primary prompt missing self-check guidance %q", want)
+		}
+	}
+	for _, mode := range []string{"parallel", "delegate-parallel"} {
+		prompt := runModePrompt(mode, "autofix", "autofix")
+		lowerPrompt := strings.ToLower(prompt)
+		for _, want := range []string{
+			"read-only explore",
+			"write-capable subagents",
+			"serialized",
+			"context field",
+		} {
+			if !strings.Contains(lowerPrompt, want) {
+				t.Fatalf("%s prompt missing serialized-write guidance %q:\n%s", mode, want, prompt)
+			}
+		}
+	}
+}
+
 func TestNormalizeSubagentMaxParallel(t *testing.T) {
 	cases := map[int]int{
 		0:  5,
