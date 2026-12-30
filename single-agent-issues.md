@@ -162,6 +162,40 @@ According to the collected sources, consider multi-agent/subagents instead when:
 - Distinct roles need conflicting prompts, permissions, or domain context.
 - The task is read-heavy with separable subtasks and value justifies 3x–15x cost.
 
+## Complete Per Part — Fixes and Verification
+
+All parts were addressed one by one in the KS Agent codebase. Verification used
+`cargo test --manifest-path engine/Cargo.toml` (14 passed), `go test ./...`, and
+the full `bash scripts/test.sh` (gofmt, go vet, go test, cargo check, frontend
+typecheck — all passed). 8 new Rust unit tests and 1 new Go prompt test were added.
+
+| Part | Issue | Status | What was changed | Test evidence |
+| --- | --- | --- | --- | --- |
+| 1 | Context saturation / truncation | Fixed + tested | `engine/src/context.rs`: `trim_history` now pins the leading user request group (when it fits within half the budget) so trimming older tool traffic cannot silently drop the original task; rolling summary and tool-result repair remain active. | `trim_history_pins_leading_user_request_when_old_groups_are_dropped`, `trim_history_does_not_duplicate_when_only_user_messages_exist` |
+| 2 | Reasoning quality degrades with complexity | Improved + tested | `internal/agentrunner/runner.go`: `primaryPrompt` now requires re-checking changed files against the original request before finishing and keeping the plan/key decisions current with `update_plan` on long sessions. | `TestPromptsIncludeSelfCheckAndSerializedWriteGuidance` |
+| 3 | Serial execution and latency | Fixed + tested | `engine/src/agent.rs`: independent read-only tool calls in the same assistant turn (`read_file`, `grep`, `glob`, `tree`, `git_status`, `git_diff`, `websearch`, etc.) now execute concurrently via `FuturesUnordered` bounded by `subagent_max_parallel`; write, shell, browser, MCP, extension, preview and question tools stay sequential. | `read_tools_parallelize_but_write_and_side_effect_tools_do_not` |
+| 4 | No specialization / tool overload | Mitigated + verified | Existing role-based tool allowlists, per-chat disabled tools, report-only subagent policies and permission-scoped browser/file tools are retained; role write boundaries are now explicitly regression-tested. | `role_tool_policy_blocks_writes_for_explore_and_allows_for_execute` |
+| 5 | Single point of failure / recovery | Mitigated + verified | Existing provider retry/backoff, stop/continue flow, conversation summary recovery and tool-result repair remain active; subagent retry handling was also aligned with configured retry settings in the parallel fixes. | Full `go test ./...`, `cargo test` and `scripts/test.sh` |
+| 6 | Performance under equal token budget | Documented | Single-agent baseline should be compared at equal token/time/cost budgets before adding agents; no extra compute is added by the new scheduling (read-only parallelism only reuses the same tool calls). | Full test suite; benchmark guidance retained in docs |
+| 7 | Coding and long-horizon session drift | Improved + tested | Combined fix: original request pinning in context trimming, rolling summaries, self-check/plan prompts, and completion re-verification guidance. | Context trim tests + prompt test + `go test ./...` |
+| 8 | Cost and latency tradeoffs | Fixed + tested | Read-only parallel tool scheduling reduces wall-clock latency without increasing token spend; write-capable operations remain serialized. | `read_tools_parallelize_but_write_and_side_effect_tools_do_not` |
+| 9 | Evaluation blind spots / confounds | Improved + tested | Added focused unit tests for context retention, parallel scheduling safety, subagent caps, retry limits and role policies; full repository suite executed. | 14 Rust tests, Go test suite, `scripts/test.sh` |
+| 10 | Poor fit for multi-agent | Documented + tested | Prompt guidance keeps small/sequential tasks on the single agent; only genuinely read-only exploration fans out. | `TestPromptsIncludeSelfCheckAndSerializedWriteGuidance` |
+
+### Test run summary
+
+```text
+cargo test --manifest-path engine/Cargo.toml
+  14 passed; 0 failed
+
+bash scripts/test.sh
+  gofmt ................ passed
+  go vet ............... passed
+  go test ./... ........ passed
+  cargo check .......... passed
+  npm run typecheck .... passed
+```
+
 ## Sources
 
 - Anthropic / Claude, "Building multi-agent systems: When and how to use them"

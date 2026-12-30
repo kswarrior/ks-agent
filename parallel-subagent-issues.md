@@ -192,6 +192,40 @@ According to the collected sources, avoid parallel subagents when:
 - The task is creative or lacks clear verification criteria.
 - Cost, latency budget, or compliance constraints prohibit 3x–15x token spend.
 
+## Complete Per Part — Fixes and Verification
+
+All parts were addressed one by one in the KS Agent codebase. Verification used
+`cargo test --manifest-path engine/Cargo.toml` (14 passed), `go test ./...`, and
+the full `bash scripts/test.sh` (gofmt, go vet, go test, cargo check, frontend
+typecheck — all passed). 8 new Rust unit tests and 1 new Go prompt test were added.
+
+| Part | Issue | Status | What was changed | Test evidence |
+| --- | --- | --- | --- | --- |
+| 1 | Cost and token explosion / runaway spawning | Fixed + tested | `engine/src/agent.rs`: added hard total subagent budget `subagentMaxTotal` (default 20) with atomic `reserve_subagent_slot`; `internal/agentrunner/runner.go` passes `KS_SUBAGENT_MAX_TOTAL` (documented in `README.md`). Existing `subagentMaxParallel`, `subagentMaxSteps`, output truncation and non-nestable subagent rule remain active. | `subagent_total_cap_enforced_atomically` |
+| 2 | Latency and synchronization | Improved + tested | Only read-only `explore` subagents are launched concurrently through `FuturesUnordered` bounded by `subagent_max_parallel`; write-capable subagents run to completion one at a time so the slowest branch cannot force conflicting work. | `only_read_only_explore_roles_run_in_parallel` |
+| 3 | Context loss and handoff errors | Fixed + tested | `engine/src/tools.rs`: `delegate_task` schema now accepts optional `context`; `engine/src/agent.rs` `delegate_prompt` injects concise parent context above the task, reducing repeated discovery and lossy handoffs. Context trimming also pins the leading user request. | `delegate_prompt_includes_optional_parent_context`, context trim tests |
+| 4 | Error propagation and false consensus | Improved + tested | `engine/src/agent.rs`: subagent streaming retries now honor the configured retry settings (`enabled`, `maxRetries`, `unlimited`, retryable status/network rules) instead of a hardcoded 1 retry; retries are skipped after partial output (`output_started`) to avoid duplicate streams; `subagent_retry` events are emitted. | `subagent_retries_honor_configured_limits_and_stream_guard` |
+| 5 | Coordination and decomposition failures | Improved + tested | `internal/agentrunner/runner.go`: parallel and delegator-parallel prompts now require self-contained tasks, use of the `context` field, disjoint workstreams, dependency-ordered writes, and dependency handling; engine enforces read-only-only concurrency. | `TestPromptsIncludeSelfCheckAndSerializedWriteGuidance`, all existing prompt tests |
+| 6 | Parallel writes and shared-state conflicts | Fixed + tested | `engine/src/agent.rs`: `role_is_parallel_safe` returns true only for `explore`; `execute`, `debug`, `test`, `preview`, `general` delegates are executed sequentially by the main loop, preventing conflicting concurrent edits. Prompts updated to match. | `only_read_only_explore_roles_run_in_parallel`, prompt tests |
+| 7 | Evaluation, observability and debugging | Improved + tested | Existing per-subagent events/records remain; added `subagent_retry` retry event with attempt/maxAttempts/delay and preserved shared run IDs. Go event handler safely ignores new event type. | `subagent_retries_honor_configured_limits_and_stream_guard` + `internal/agentrunner/subagents_test.go` |
+| 8 | Security, prompt injection and attack surface | Mitigated + verified | Existing role-based tool allowlists, report-only write blocking, browser write classification and path-jail policy retained; regression test asserts explore cannot write, shell or click and execute cannot ask questions. | `role_tool_policy_blocks_writes_for_explore_and_allows_for_execute` |
+| 9 | Emergent behavior and control | Fixed + tested | Hard total subagent cap, bounded parallel concurrency, step limits, no nested subagents (`delegate_task` denied to subagents) and serialized writes together provide deterministic control. | `subagent_total_cap_enforced_atomically`, `only_read_only_explore_roles_run_in_parallel` |
+| 10 | Poor fit for parallel subagents | Documented + tested | Prompt guidance explicitly tells the main agent to handle small/sequential tasks itself or delegate a single task, and only fan out independent read-only exploration. | `TestPromptsIncludeSelfCheckAndSerializedWriteGuidance`, existing prompt tests |
+
+### Test run summary
+
+```text
+cargo test --manifest-path engine/Cargo.toml
+  14 passed; 0 failed
+
+bash scripts/test.sh
+  gofmt ................ passed
+  go vet ............... passed
+  go test ./... ........ passed
+  cargo check .......... passed
+  npm run typecheck .... passed
+```
+
 ## Sources
 
 - Anthropic Engineering, "How we built our multi-agent research system" (June 2025)
