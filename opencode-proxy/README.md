@@ -22,6 +22,7 @@ From the repository root:
 
 ```bash
 go run ./opencode-proxy
+# or: ./opencode-proxy/start.sh
 ```
 
 It listens on `127.0.0.1:6060` by default:

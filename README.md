@@ -52,6 +52,12 @@ Then in the UI:
 Ollama works with base URL `http://localhost:11434/v1` and no API key; discovery
 auto-detects both OpenAI-compatible `/v1/models` and native `/api/tags`.
 
+OpenCode free models can be exposed as an OpenAI-compatible provider with the
+bundled proxy: run `go run ./opencode-proxy` (or `./opencode-proxy/start.sh`),
+then use base URL `http://localhost:6060/v1` and any placeholder API key. It
+routes requests through the installed OpenCode CLI without extracting
+credentials. See [`opencode-proxy/README.md`](opencode-proxy/README.md).
+
 Development: `bash scripts/dev.sh` runs the Rust engine in debug mode, Vite on
 :5173, and the Go API on :8080 (Vite proxies `/api`).
 
@@ -345,6 +351,7 @@ backup zip itself is stored inside the project directory.
 cmd/ks-agent/        Go entrypoint and wiring
 internal/            Go server packages (httpapi, store, agentrunner, ...)
 engine/              Rust agent engine
+opencode-proxy/      Local OpenAI-compatible proxy for OpenCode free models
 web/                 React + TypeScript frontend (unchanged)
 scripts/             build, dev, test, smoke
 nodejs-backup/       frozen Node reference implementation (not built)
