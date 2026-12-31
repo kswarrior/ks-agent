@@ -71,7 +71,14 @@ func NewOpenCode(bin string, timeout time.Duration) (*OpenCode, error) {
 	if err != nil {
 		if strings.ContainsRune(bin, os.PathSeparator) {
 			path = bin
-		} else {
+		} else if home, homeErr := os.UserHomeDir(); homeErr == nil && bin == "opencode" {
+			candidate := filepath.Join(home, ".opencode", "bin", "opencode")
+			if stat, statErr := os.Stat(candidate); statErr == nil && !stat.IsDir() {
+				path = candidate
+				err = nil
+			}
+		}
+		if err != nil {
 			return nil, fmt.Errorf("OpenCode CLI %q not found in PATH (set OPENCODE_BIN to its path)", bin)
 		}
 	}
