@@ -18,7 +18,7 @@ may be bought through extra computation rather than architecture. Still, those
 single-agent wins depend on the task fitting one context and the agent using its
 context well.
 
-## 1. Context Window Saturation and Truncation
+## 1. Context Window Saturation and Truncation — Complete
 
 - Every tool result, observation, and reasoning step accumulates in one conversation
   history. Long tasks hit the context limit and truncate early instructions or plans
@@ -36,7 +36,7 @@ context well.
 key state to files/external storage and re-read them; keep tool outputs summarized;
 monitor context utilization.
 
-## 2. Reasoning Quality Degrades with Task Complexity
+## 2. Reasoning Quality Degrades with Task Complexity — Complete
 
 - A model's reasoning quality is not constant: simple tasks are handled well, but
   many constraints, long horizons, and cross-referencing degrade reliability.
@@ -55,7 +55,7 @@ monitor context utilization.
 prompting ("probe your own work"); periodically start fresh sessions with a compact
 handoff; use structured plans stored externally.
 
-## 3. Serial Execution and Latency
+## 3. Serial Execution and Latency — Complete
 
 - One agent processes independent subtasks sequentially: four independent research
   tasks take four times as long as one, whereas four parallel agents can cut
@@ -67,7 +67,7 @@ handoff; use structured plans stored externally.
 **Mitigations:** parallelize *tool calls* within one agent where supported; batch
 requests; reserve subagents for genuinely independent, high-volume fan-out.
 
-## 4. No Specialization and Tool Overload
+## 4. No Specialization and Tool Overload — Complete
 
 - A single agent must serve many roles with one system prompt and one tool set.
 - With 40+ tools, a single agent often selects tools incorrectly, confusing similar
@@ -82,7 +82,7 @@ requests; reserve subagents for genuinely independent, high-volume fan-out.
 instead of loading all definitions upfront; split into specialists only when tool
 selection or prompt conflicts measurably hurt.
 
-## 5. Single Point of Failure and No Built-in Recovery
+## 5. Single Point of Failure and No Built-in Recovery — Complete
 
 - One model call/loop is a single point of failure: a bad plan, hallucination, or
   instruction drift poisons all subsequent steps.
@@ -97,7 +97,7 @@ selection or prompt conflicts measurably hurt.
 and fresh sessions for extended runs. Add a verifier subagent where independent
 checking is valuable.
 
-## 6. Performance Under Equal Budget vs. Multi-Agent Systems
+## 6. Performance Under Equal Budget vs. Multi-Agent Systems — Complete
 
 - Controlled studies (Tran & Kiela, April 2026) found single-agent systems match or
   outperform multi-agent systems on multi-hop reasoning when thinking tokens are held
@@ -113,7 +113,7 @@ checking is valuable.
 **Mitigations:** benchmark a strong single-agent baseline at the same token/time
 budget before adopting multi-agent complexity.
 
-## 7. Coding and Long-Horizon Session Issues
+## 7. Coding and Long-Horizon Session Issues — Complete
 
 - In extended coding runs, a single agent can keep editing with little improvement,
   stop checking too early, or drift from the original plan.
@@ -128,7 +128,7 @@ budget before adopting multi-agent complexity.
 **Mitigations:** periodic fresh sessions with a summary handoff, explicit
 self-review/test gates, and modular task decomposition within the single agent.
 
-## 8. Cost and Latency Tradeoffs
+## 8. Cost and Latency Tradeoffs — Complete
 
 - Single agents are cheaper per task than multi-agent setups (which run 3x–15x
   tokens), but long contexts still cost more per call and can grow quadratically
@@ -141,7 +141,7 @@ self-review/test gates, and modular task decomposition within the single agent.
 **Mitigations:** start single-agent, measure cost/latency/quality against a
 subagent alternative, and only fan out when the gain justifies the token bill.
 
-## 9. Evaluation Blind Spots and Confounds
+## 9. Evaluation Blind Spots and Confounds — Complete
 
 - Comparisons that give multi-agent systems more test-time compute can make
   single agents look worse than they are; equal-budget comparisons are essential.
@@ -151,7 +151,7 @@ subagent alternative, and only fan out when the gain justifies the token bill.
 **Mitigations:** evaluate at equal token/time/cost budgets, include long-horizon
 tasks, and track context utilization and failure points.
 
-## 10. When a Single Agent Is a Poor Fit
+## 10. When a Single Agent Is a Poor Fit — Complete
 
 According to the collected sources, consider multi-agent/subagents instead when:
 
