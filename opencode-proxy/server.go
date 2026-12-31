@@ -13,12 +13,12 @@ import (
 )
 
 type chatRequest struct {
-	Model         string          `json:"model"`
+	Model         string            `json:"model"`
 	Messages      []json.RawMessage `json:"messages"`
 	Tools         []json.RawMessage `json:"tools,omitempty"`
-	ToolChoice    json.RawMessage `json:"tool_choice,omitempty"`
-	Stream        bool            `json:"stream,omitempty"`
-	StreamOptions *streamOptions  `json:"stream_options,omitempty"`
+	ToolChoice    json.RawMessage   `json:"tool_choice,omitempty"`
+	Stream        bool              `json:"stream,omitempty"`
+	StreamOptions *streamOptions    `json:"stream_options,omitempty"`
 }
 
 type streamOptions struct {

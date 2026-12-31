@@ -432,21 +432,21 @@ func chooseNonEmpty(primary, fallback string) string {
 }
 
 var blockedEnvKeys = map[string]bool{
-	"HOME":                   true,
-	"XDG_CONFIG_HOME":        true,
-	"XDG_DATA_HOME":          true,
-	"XDG_STATE_HOME":         true,
-	"XDG_CACHE_HOME":         true,
-	"OPENCODE":               true,
-	"OPENCODE_SESSION_ID":    true,
-	"OPENCODE_PASSWORD":      true,
-	"OPENCODE_SERVER":        true,
+	"HOME":                     true,
+	"XDG_CONFIG_HOME":          true,
+	"XDG_DATA_HOME":            true,
+	"XDG_STATE_HOME":           true,
+	"XDG_CACHE_HOME":           true,
+	"OPENCODE":                 true,
+	"OPENCODE_SESSION_ID":      true,
+	"OPENCODE_PASSWORD":        true,
+	"OPENCODE_SERVER":          true,
 	"OPENCODE_SERVER_PASSWORD": true,
-	"OPENCODE_TERMINAL":      true,
-	"OPENCODE_CONFIG":        true,
-	"OPENCODE_CONFIG_DIR":    true,
-	"OPENCODE_CONFIG_CONTENT": true,
-	"AI_AGENT":               true,
+	"OPENCODE_TERMINAL":        true,
+	"OPENCODE_CONFIG":          true,
+	"OPENCODE_CONFIG_DIR":      true,
+	"OPENCODE_CONFIG_CONTENT":  true,
+	"AI_AGENT":                 true,
 }
 
 func newIsolatedHome() (string, []string, error) {
