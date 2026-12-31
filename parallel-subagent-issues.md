@@ -28,7 +28,7 @@ Key reported numbers:
   by about **81%**, but every multi-agent design did **worse** than one agent by
   **39%–70%** on sequential planning.
 
-## 1. Cost and Token Explosion
+## 1. Cost and Token Explosion — Complete
 
 - Every subagent gets its own system prompt, task framing, tool definitions, and
   context, so each one re-pays setup cost.
@@ -46,7 +46,7 @@ Key reported numbers:
 budget per subagent, and critic-loop rounds; route to cheaper/smaller models for
 read-only workers; require a cost justification before fan-out.
 
-## 2. Latency and Synchronization
+## 2. Latency and Synchronization — Complete
 
 - Anthropic's lead agent executes subagent **waves synchronously**; one slow
   subagent stalls the whole batch. Asynchronous execution was listed as future work.
@@ -60,7 +60,7 @@ read-only workers; require a cost justification before fan-out.
 **Mitigations:** stream partial results, use timeouts and cancellation, split work
 into small batches, and only parallelize tasks above a break-even size.
 
-## 3. Context Loss and Handoff Errors
+## 3. Context Loss and Handoff Errors — Complete
 
 - Subagents do not see the lead agent's conversation history, prior tool output, or
   sibling subagent discoveries unless explicitly passed.
@@ -81,7 +81,7 @@ into small batches, and only parallelize tasks above a break-even size.
 define explicit subtask boundaries, output schemas, and shared contracts before
 fan-out; add a merge/verification step at every fan-in point.
 
-## 4. Error Propagation and False Consensus
+## 4. Error Propagation and False Consensus — Complete
 
 - Errors introduced by one worker propagate through the orchestrator's synthesis and
   can become confident, system-level failures.
@@ -99,7 +99,7 @@ fan-out; add a merge/verification step at every fan-in point.
 provenance; require independent verification before accepting any worker's claim;
 model error propagation when debugging failures.
 
-## 5. Coordination and Decomposition Failures
+## 5. Coordination and Decomposition Failures — Complete
 
 - Parallel subagents help only when subtasks are truly independent. If subagent B
   needs subagent A's findings, parallelism degenerates into sequential waiting plus
@@ -118,7 +118,7 @@ reads); encode clear objectives, output formats, tool lists, and done criteria i
 each subagent prompt; start with one agent and add agents only when measurable
 benefit exists.
 
-## 6. Parallel Writes and Shared-State Conflicts
+## 6. Parallel Writes and Shared-State Conflicts — Complete
 
 - Concurrent writes to shared files, databases, or state cause conflicting decisions
   and merge conflicts. Cognition's "Don't Build Multi-Agents" argues agents must
@@ -135,7 +135,7 @@ benefit exists.
 one agent or a serialized merge step make changes. If write parallelism is required,
 isolate branches/worktrees and require contract-first design plus integration tests.
 
-## 7. Evaluation, Observability, and Debugging
+## 7. Evaluation, Observability, and Debugging — Complete
 
 - Debugging spans many async traces; correlating failures across agents requires a
   shared trace ID and per-subagent spans.
@@ -151,7 +151,7 @@ isolate branches/worktrees and require contract-first design plus integration te
 strong single-agent baseline at equal token/time/cost budgets; include
 failure-attribution tooling and regression evals on real traces.
 
-## 8. Security, Prompt Injection, and Attack Surface
+## 8. Security, Prompt Injection, and Attack Surface — Complete
 
 - Every subagent, inter-agent message, and tool interface is an additional attack
   surface.
@@ -166,7 +166,7 @@ failure-attribution tooling and regression evals on real traces.
 messages, isolate untrusted browsing/retrieval workers, and add policy checks at
 handoffs and merge points.
 
-## 9. Unpredictable Emergent Behavior and Control
+## 9. Unpredictable Emergent Behavior and Control — Complete
 
 - Multi-agent interactions produce emergent behaviors that are hard to predict from
   individual agent prompts.
@@ -180,7 +180,7 @@ handoffs and merge points.
 time budgets), use deterministic routing where possible, and monitor for loops and
 runaway spawning.
 
-## 10. When Parallel Subagents Are a Poor Fit
+## 10. When Parallel Subagents Are a Poor Fit — Complete
 
 According to the collected sources, avoid parallel subagents when:
 
